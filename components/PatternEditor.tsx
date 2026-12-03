@@ -54,6 +54,8 @@ const GAP = 8; // cm between pieces
 const ROW_GAP = 14; // cm between rows of pieces: their names are written above them
 const MARGIN = 6; // cm round the pieces when they are framed
 const ZOOM = { min: 0.6, max: 80 }; // px per cm
+/** Room left to the toolbar above the pieces and to the view's buttons under them, when they are framed (px). */
+const INSET = { top: 48, bottom: 48 };
 /** Clasps: their colour, and (screen px) how close to a piece a click counts and to its outline it snaps. */
 const CLASP = { color: "#b83280", reach: 12, snap: 8 };
 /** Belts: their colour, how close to an edge a click takes it (screen px), and what their edges are called. */
@@ -66,7 +68,7 @@ const stretchLabel = (stretch: number) => {
 };
 
 /**
- * The accessories that can be put on a pattern, as the palette shows them: each is a tool —
+ * The accessories that can be put on a pattern, as the toolbar shows them: each is a tool —
  * choose it, then click on the pieces. To add one: an entry here, its tool below, and what
  * the simulation makes of it (lib/pattern/mesh.ts).
  */
@@ -105,6 +107,9 @@ interface View {
   y: number;
   s: number;
 }
+
+/** What the panel under the drawing lists. */
+type Dock = "seams" | "pieces" | "extras";
 
 type Drag =
   | { kind: "handle"; key: string; axis: Handle["axis"]; ox: number; oy: number; start: P2; startDelta: P2; moved: boolean }
@@ -174,7 +179,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   // Where each piece is drawn: in rows, as many as shows them largest in the room there is —
   // one above the other in a tall panel, side by side in a wide one (in one row they were a
   // strip across a tall panel, most of it empty).
-  const room = size && size.w > 0 && size.h > 0 ? size.w / size.h : 1;
+  const room = size && size.w > 0 && size.h > 0 ? size.w / Math.max(size.h - INSET.top - INSET.bottom, size.h / 2) : 1;
   const layout = useMemo(() => {
     const boxes = shownPieces(committed).map((piece) => {
       const b = bounds(outline(piece));
@@ -219,8 +224,9 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     const left = Math.min(...slots.map((sl) => sl.left)), right = Math.max(...slots.map((sl) => sl.left + sl.w));
     const top = Math.min(...slots.map((sl) => sl.top)), bottom = Math.max(...slots.map((sl) => sl.top + sl.h));
     const bw = right - left + 2 * m, bh = bottom - top + 2 * m + 4;
-    const s = Math.min(size.w / bw, size.h / bh);
-    return { s, x: left - m - (size.w / s - bw) / 2, y: top - m - 4 - (size.h / s - bh) / 2 };
+    const h = Math.max(size.h - INSET.top - INSET.bottom, size.h / 2), above = (size.h - h) * (INSET.top / (INSET.top + INSET.bottom));
+    const s = Math.min(size.w / bw, h / bh);
+    return { s, x: left - m - (size.w / s - bw) / 2, y: top - m - 4 - (h / s - bh) / 2 - above / s };
   }, [size, layout, editable]);
   if (!view && size && fit()) setView(fit());
   // The pieces put in other rows (the panel changed shape): framed again, they are elsewhere.
@@ -229,6 +235,15 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     setRows(layout.rows);
     setView(fit());
   }
+
+  /** Zooms about the middle of the drawing. */
+  const zoomBy = (factor: number) =>
+    setView((v) => {
+      if (!v || !size) return v;
+      const s = Math.min(ZOOM.max, Math.max(ZOOM.min, v.s * factor));
+      const cx = v.x + size.w / 2 / v.s, cy = v.y + size.h / 2 / v.s;
+      return { s, x: cx - size.w / 2 / s, y: cy - size.h / 2 / s };
+    });
 
   const toSheet = useCallback(
     (clientX: number, clientY: number): P2 => {
@@ -267,11 +282,13 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   const [placing, setPlacing] = useState<{ a: PiecePoint | null } | null>(null);
   const [hotClasp, setHotClasp] = useState<number | null>(null);
   const [selectedClasp, setSelectedClasp] = useState<number | null>(null);
-  // The "Ceinture" tool, the belt pointed at or selected, and the palette of accessories.
+  // The "Ceinture" tool, and the belt pointed at or selected.
   const [belting, setBelting] = useState(false);
   const [hotBelt, setHotBelt] = useState<number | null>(null);
   const [selectedBelt, setSelectedBelt] = useState<number | null>(null);
-  const [palette, setPalette] = useState(false);
+  // What the panel under the drawing lists (null: folded away), and the list of gestures, asked for.
+  const [dock, setDock] = useState<Dock | null>("seams");
+  const [help, setHelp] = useState(false);
   // A drawn pattern's own tools: "Couture" (`a`: its first edge, once clicked) and the menu of new pieces.
   const [seaming, setSeaming] = useState<{ a: { piece: string; edge: string } | null } | null>(null);
   // The edge under the pointer while a tool that takes edges is on (belt, seam): shown as what a click would make.
@@ -282,7 +299,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     setPlacing(next === "clasp" ? { a: null } : null);
     setBelting(next === "belt");
     setSeaming(next === "seam" ? { a: null } : null);
-    setPalette(false);
+    setHelp(false);
     setAdding(false);
     setAimed(null);
   };
@@ -307,6 +324,8 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     (e.target as Element).setPointerCapture(e.pointerId);
     drag.current = { kind: "pan", startClient: [e.clientX, e.clientY], startView: view, moved: false };
     setDragging("pan");
+    setAdding(false);
+    setHelp(false);
     setSelected(null);
     setSelectedClasp(null);
     setSelectedBelt(null);
@@ -336,6 +355,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     if (!clasp) return; // both ends on the same spot: wait for another click
     onClasps([...clasps, clasp]);
     setPlacing(null);
+    setDock("extras");
   };
   /** The edge of a drawn piece under the pointer (within the belts' reach), and the place pointed at on its piece. */
   const edgeAt = (clientX: number, clientY: number): { piece: string; edge: string; pos: P2 } | null => {
@@ -385,6 +405,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     const on = (b: Belt) => added.ring.some((r) => r.piece === b.piece && r.edge === b.edge);
     onBelts([...belts.filter((b) => !on(b)), belt]);
     setBelting(false);
+    setDock("extras");
   };
   const removeBelt = (index: number) => {
     onBelts(belts.filter((_, i) => i !== index));
@@ -455,7 +476,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
         onRedo();
         return;
       }
-      if ((placing || belting || palette || seaming || adding) && e.key === "Escape") return chooseTool(null);
+      if ((placing || belting || help || seaming || adding) && e.key === "Escape") return chooseTool(null);
       if (selectedBelt !== null && (e.key === "Delete" || e.key === "Backspace")) {
         e.preventDefault();
         onBelts(belts.filter((_, i) => i !== selectedBelt));
@@ -491,7 +512,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     return () => window.removeEventListener("keydown", onKey);
     // chooseTool and freeRemove are made anew at each render: what they read is listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, pattern, edits, onCommit, onUndo, onRedo, resetHandle, placing, belting, palette, seaming, adding, free, onFree, selectedClasp, clasps, onClasps, selectedBelt, belts, onBelts]);
+  }, [selected, pattern, edits, onCommit, onUndo, onRedo, resetHandle, placing, belting, help, seaming, adding, free, onFree, selectedClasp, clasps, onClasps, selectedBelt, belts, onBelts]);
 
   // ---- Drawing.
   const s = view?.s ?? 1;
@@ -548,85 +569,31 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-2.5">
-        <h2 className="mr-auto text-sm font-semibold">Patron 2D</h2>
-        <ToolButton onClick={onUndo} disabled={!canUndo} title="Annuler (⌘Z)">Annuler</ToolButton>
-        <ToolButton onClick={onRedo} disabled={!canRedo} title="Rétablir (⇧⌘Z)">Rétablir</ToolButton>
-        <ToolButton onClick={() => onCommit(NO_EDITS)} disabled={editCount === 0} title="Revenir au tracé d'origine (morphologie et coupe conservées)">
-          Réinitialiser{editCount ? ` (${editCount})` : ""}
-        </ToolButton>
-        {free && (
-          <>
-            <div className="relative">
-              <ToolButton onClick={() => { chooseTool(null); setAdding((a) => !a); }} active={adding} title="Ajouter une pièce au patron" aria-expanded={adding}>
-                Pièce +
-              </ToolButton>
-              {adding && (
-                <div className="absolute right-0 top-full z-20 mt-2 w-56 rounded-xl border border-line bg-panel p-2 shadow-lg" role="menu" aria-label="Nouvelle pièce">
-                  <p className="mb-1.5 px-0.5 text-[10.5px] leading-snug text-muted">Un rectangle (ou une demi-capuche), posé sur la zone du corps choisie : à retailler ensuite.</p>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(Object.keys(ZONES) as Zone[]).map((zone) => (
-                      <button
-                        key={zone}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => { onFree(addPiece(free, zone, measures)); setAdding(false); setView(null); }}
-                        className="rounded-lg border border-line bg-white/70 px-2 py-1.5 text-left text-xs font-medium transition-colors hover:border-ink"
-                      >
-                        {ZONES[zone]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-            <ToolButton onClick={() => chooseTool(seaming ? null : "seam")} active={!!seaming} title="Coudre deux bords : cliquer un bord, puis celui auquel il se coud">
-              {seaming ? "Couture · annuler" : "Couture"}
-            </ToolButton>
-          </>
+      {/* One line: what is edited, the history, the way out. The tools are on the drawing. */}
+      <div className="flex items-center gap-1 border-b border-line bg-panel px-4 py-2">
+        <h2 className="mr-auto min-w-0 truncate text-sm font-semibold">
+          Patron 2D <span className="font-normal text-muted">· {garment.name}</span>
+        </h2>
+        {editCount > 0 && (
+          <button
+            type="button"
+            onClick={() => onCommit(NO_EDITS)}
+            title="Revenir au tracé d'origine (morphologie et coupe conservées)"
+            className="mr-1 shrink-0 rounded-full px-2.5 py-1 text-xs text-muted underline-offset-2 transition-colors hover:text-ink hover:underline"
+          >
+            Rétablir le tracé ({editCount})
+          </button>
         )}
-        <div className="relative">
-          <ToolButton onClick={() => (tool && tool !== "seam" ? chooseTool(null) : (chooseTool(null), setPalette((p) => !p)))} active={(!!tool && tool !== "seam") || palette} title="Ajouter un accessoire sur le patron" aria-expanded={palette}>
-            {tool && tool !== "seam" ? `${ACCESSORIES.find((a) => a.id === tool)!.name} · annuler` : "Accessoires +"}
-          </ToolButton>
-          {palette && (
-            <div className="absolute right-0 top-full z-20 mt-2 w-72 rounded-xl border border-line bg-panel p-2 shadow-lg" role="menu" aria-label="Accessoires">
-              <div className="grid grid-cols-2 gap-2">
-                {ACCESSORIES.map((a) => {
-                  return (
-                    <button
-                      key={a.id}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => chooseTool(a.id)}
-                      title={a.what}
-                      className="flex flex-col items-start gap-1 rounded-lg border border-line bg-white/70 p-2.5 text-left transition-colors hover:border-ink"
-                    >
-                      <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden>
-                        {a.icon}
-                      </svg>
-                      <span className="text-xs font-semibold">{a.name}</span>
-                      <span className="text-[10.5px] leading-snug text-muted">{a.what}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="mt-2 px-0.5 text-[10.5px] leading-snug text-muted">Choisir un accessoire, puis cliquer sur le patron pour le poser. Il apparaît dans la liste, d&apos;où on le retire.</p>
-            </div>
-          )}
-        </div>
-        <ToolButton onClick={() => setView(fit())} title="Afficher toutes les pièces">Recadrer</ToolButton>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Fermer l'éditeur"
-          title="Fermer l'éditeur"
-          className="grid size-7 place-items-center rounded-full text-muted transition-colors hover:bg-white hover:text-ink"
-        >
-          <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-            <path d="M5 5l10 10M15 5L5 15" strokeLinecap="round" />
-          </svg>
-        </button>
+        <IconButton label="Annuler (⌘Z)" onClick={onUndo} disabled={!canUndo}>
+          <path d="M7 5 3.5 8.5 7 12M4 8.5h7.5a4.5 4.5 0 0 1 0 9H8" />
+        </IconButton>
+        <IconButton label="Rétablir (⇧⌘Z)" onClick={onRedo} disabled={!canRedo}>
+          <path d="M13 5l3.5 3.5L13 12M16 8.5H8.5a4.5 4.5 0 0 0 0 9H12" />
+        </IconButton>
+        <span className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />
+        <IconButton label="Fermer l'éditeur" onClick={onClose}>
+          <path d="M5 5l10 10M15 5L5 15" />
+        </IconButton>
       </div>
 
       <div ref={boxRef} className="relative min-h-0 flex-1 overflow-hidden">
@@ -746,6 +713,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                     setSelected(null);
                     setSelectedClasp(null);
                     setSelectedBelt(i);
+                    setDock("extras");
                   }}
                   onPointerEnter={() => setHotBelt(i)}
                   onPointerLeave={() => setHotBelt((k) => (k === i ? null : k))}
@@ -786,6 +754,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                   setSelected(null);
                   setSelectedBelt(null);
                   setSelectedClasp(i);
+                  setDock("extras");
                 },
                 onPointerEnter: () => setHotClasp(i),
                 onPointerLeave: () => setHotClasp((k) => (k === i ? null : k)),
@@ -825,8 +794,50 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
           </svg>
         )}
 
+        {/* The tools, on the drawing: each is chosen, then used by clicking on the pieces. */}
+        <div className="absolute left-3 top-3 z-10 flex items-center gap-0.5 rounded-full border border-line bg-panel/95 p-1 shadow-sm backdrop-blur" role="toolbar" aria-label="Outils">
+          {free && (
+            <>
+              <div className="relative">
+                <Tool label="Pièce" title="Ajouter une pièce au patron" active={adding} aria-expanded={adding} onClick={() => { chooseTool(null); setAdding((a) => !a); }}>
+                  <path d="M5 5h9l5 5v9H5z" />
+                  <path d="M12 10.5v6M9 13.5h6" />
+                </Tool>
+                {adding && (
+                  <div className="absolute left-0 top-full z-20 mt-2 w-56 rounded-xl border border-line bg-panel p-2 shadow-lg" role="menu" aria-label="Nouvelle pièce">
+                    <p className="mb-1.5 px-0.5 text-[11px] leading-snug text-muted">Un rectangle (ou une demi-capuche), posé sur la zone du corps choisie : à retailler ensuite.</p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(Object.keys(ZONES) as Zone[]).map((zone) => (
+                        <button
+                          key={zone}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => { onFree(addPiece(free, zone, measures)); setAdding(false); setDock("pieces"); setView(null); }}
+                          className="rounded-lg border border-line bg-white/70 px-2 py-1.5 text-left text-xs font-medium transition-colors hover:border-ink"
+                        >
+                          {ZONES[zone]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <Tool label="Couture" title="Coudre deux bords : cliquer un bord, puis celui auquel il se coud" active={!!seaming} onClick={() => chooseTool(seaming ? null : "seam")}>
+                <path d="M3.5 8c5 3.5 12 3.5 17 0M3.5 16c5-3.5 12-3.5 17 0" />
+                <path d="M8 10.5v3M12 11v2M16 10.5v3" />
+              </Tool>
+              <span className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />
+            </>
+          )}
+          {ACCESSORIES.map((a) => (
+            <Tool key={a.id} label={a.name} title={a.what} active={tool === a.id} onClick={() => chooseTool(tool === a.id ? null : a.id)}>
+              {a.icon}
+            </Tool>
+          ))}
+        </div>
+
         {issues.length > 0 && (
-          <div className="absolute inset-x-3 top-3 rounded-lg border border-[#e6b4ae] bg-[#fdecea]/95 px-3 py-2 text-xs text-[#8f2a1f] shadow-sm" role="alert">
+          <div className="absolute inset-x-3 top-14 rounded-lg border border-[#e6b4ae] bg-[#fdecea]/95 px-3 py-2 text-xs text-[#8f2a1f] shadow-sm" role="alert">
             {issues.map((i) => (
               <p key={i.message}>{i.message}</p>
             ))}
@@ -834,206 +845,299 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
           </div>
         )}
 
-        <div className="pointer-events-auto absolute bottom-3 left-3 max-h-[42%] w-60 overflow-y-auto rounded-lg border border-line bg-white/90 p-2.5 text-[11px] shadow-sm backdrop-blur">
-          <p className="mb-1.5 font-semibold uppercase tracking-[0.14em] text-muted">Coutures</p>
-          <ul className="space-y-1">
-            {checks.map((c) => (
-              <li
-                key={c.id}
-                className={`flex cursor-default items-baseline justify-between gap-2 rounded px-1 hover:bg-canvas ${shownSeam === c.id ? "bg-canvas" : ""}`}
-                onPointerEnter={() => setHoverSeam(c.id)}
-                onPointerLeave={() => setHoverSeam(null)}
-              >
-                <span>{c.label}</span>
-                <span className={`tabular-nums ${c.warn ? "font-semibold text-[#b2442f]" : "text-muted"}`}>
-                  {c.kind === "match" ? `${fmt(c.a)} / ${fmt(c.b)} · ${signed(c.diff)}` : `embu ${signed(c.diff)}`}
-                </span>
-                {free &&
-                  (() => {
-                    const drawn = freeSeams(free).find((x) => x.id === c.seam)?.seam;
-                    const button = "grid size-5 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-white hover:text-ink";
-                    return drawn ? (
-                      <span className="flex items-center">
-                        <button type="button" onClick={() => onFree(flipSeam(free, drawn))} title="Coudre dans l'autre sens (si la couture vrille)" aria-label={`Inverser la couture ${c.label}`} className={button}>
-                          ⇄
-                        </button>
-                        <button type="button" onClick={() => onFree(removeSeam(free, drawn))} title="Découdre" aria-label={`Supprimer la couture ${c.label}`} className={button}>
-                          ×
-                        </button>
-                      </span>
-                    ) : null;
-                  })()}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1.5 text-[10px] leading-snug text-muted">
-            {free ? (checks.length ? "Longueur des deux bords cousus (cm)." : "Aucune couture : outil « Couture », puis deux bords.") : "Devant / dos (cm). Embu : tête de manche − emmanchure."}
+        {/* What the tool chosen waits for, or the point under the pointer. */}
+        {(tool || (focus && focusDelta)) && (
+          <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-11rem)] rounded-lg border border-line bg-white/95 px-2.5 py-1.5 text-xs leading-snug shadow-sm">
+            {seaming ? (
+              <>
+                <span className="font-semibold">Couture</span> · {seaming.a ? "cliquer le bord auquel il se coud" : "cliquer un bord"}
+              </>
+            ) : belting ? (
+              <>
+                <span className="font-semibold">Ceinture</span> · cliquer un bord libre (taille, bas, encolure… pas une couture) : il devient élastique sur tout son tour
+              </>
+            ) : placing ? (
+              <>
+                <span className="font-semibold">Fermoir</span> ·{" "}
+                {placing.a ? "cliquer le point où il se raccroche — sur la même pièce d'une paire (×2), c'est l'autre exemplaire (Alt : le même)" : "cliquer son point de départ sur une pièce"}
+              </>
+            ) : (
+              focus &&
+              focusDelta && (
+                <>
+                  <span className="font-semibold">{focus.label}</span> · {pieceName(focus)} · <span className="tabular-nums">Δ {signed(focusDelta[0])} / {signed(focusDelta[1])} cm</span>
+                </>
+              )
+            )}
+            {tool && <span className="text-muted"> · Échap : annuler</span>}
           </p>
-          {free && (
-            <>
-              <p className="mb-1.5 mt-2.5 font-semibold uppercase tracking-[0.14em] text-muted">Pièces</p>
-              <ul className="space-y-1">
-                {free.pieces.map((piece) => (
-                  <li key={piece.id} className="flex items-center justify-between gap-2 px-1">
-                    <span className="min-w-0">
-                      <span className="block truncate">{piece.name}</span>
-                      {/* Where it is worn: the height of its top under the shoulder line (or the top of the arm). */}
-                      <span className="block text-[10px] text-muted">
-                        haut à {fmt(Math.max(0, -Math.max(...(pattern.pieces.find((q) => q.id === piece.id)?.edges.flatMap((e) => e.pts.map((pt) => pt[1])) ?? [0]))), 0)} cm
-                      </span>
-                    </span>
-                    <span className="flex items-center gap-0.5">
-                      {([[5, "↑", "Monter"], [-5, "↓", "Descendre"]] as const).map(([dy, sign, verb]) => (
-                        <button
-                          key={sign}
-                          type="button"
-                          onClick={() => onFree(movePiece(free, piece.id, dy))}
-                          title={`${verb} la pièce de 5 cm sur le corps (là où elle est dessinée, elle se porte)`}
-                          aria-label={`${verb} ${piece.name} de 5 cm`}
-                          className="grid size-5 place-items-center rounded-full text-muted transition-colors hover:bg-white hover:text-ink"
-                        >
-                          {sign}
-                        </button>
-                      ))}
-                      <select
-                        value={piece.zone}
-                        onChange={(e) => onFree(setZone(free, piece.id, e.target.value as Zone))}
-                        title="Où la pièce est posée sur le corps avant la couture"
-                        aria-label={`Zone du corps de ${piece.name}`}
-                        className="rounded border border-line bg-white px-1 py-0.5 text-[10.5px]"
-                      >
-                        {(Object.keys(ZONES) as Zone[]).map((zone) => (
-                          <option key={zone} value={zone}>
-                            {ZONES[zone]}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => { onFree(removePiece(free, piece.id)); setView(null); }}
-                        disabled={free.pieces.length <= 1}
-                        title="Supprimer la pièce"
-                        aria-label={`Supprimer la pièce ${piece.name}`}
-                        className="grid size-5 place-items-center rounded-full text-muted transition-colors hover:bg-white hover:text-ink disabled:opacity-30"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  </li>
+        )}
+
+        {/* The view, and the gestures for whoever asks. */}
+        <div className="absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-full border border-line bg-panel/95 p-1 shadow-sm backdrop-blur">
+          <IconButton label="Dézoomer" onClick={() => zoomBy(1 / 1.3)}>
+            <path d="M4.5 10h11" />
+          </IconButton>
+          <IconButton label="Zoomer" onClick={() => zoomBy(1.3)}>
+            <path d="M10 4.5v11M4.5 10h11" />
+          </IconButton>
+          <IconButton label="Recadrer : afficher toutes les pièces" onClick={() => setView(fit())}>
+            <path d="M4 7.5V4h3.5M12.5 4H16v3.5M16 12.5V16h-3.5M7.5 16H4v-3.5" />
+          </IconButton>
+          <span className="mx-0.5 h-4 w-px shrink-0 bg-line" aria-hidden />
+          <IconButton label="Gestes et raccourcis" aria-expanded={help} active={help} onClick={() => { setAdding(false); setHelp((h) => !h); }}>
+            <path d="M7.5 7.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8" />
+            <path d="M10 14.6v.1" />
+          </IconButton>
+          {help && (
+            <dl className="absolute bottom-full right-0 mb-2 grid w-80 grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-xl border border-line bg-panel p-3 text-xs shadow-lg">
+              {(free
+                ? [
+                    ["Glisser un point", "le déplacer"],
+                    ["Glisser le milieu d'un bord", "le courber"],
+                    ["Double-clic sur un bord", "nouveau point"],
+                    ["Suppr ou double-clic sur un point", "l'enlever"],
+                  ]
+                : [
+                    ["Glisser un point", "le déplacer, ici ou sur le vêtement en 3D (Maj : un seul axe)"],
+                    ["Double-clic ou Suppr", "remettre le point à sa place"],
+                    ["Flèches", "1 mm (Maj : 1 cm)"],
+                  ]
+              )
+                .concat([
+                  ["Glisser le fond", "déplacer la vue"],
+                  ["Molette", "zoom"],
+                  ["⌘Z · ⇧⌘Z", "annuler · rétablir"],
+                ])
+                .map(([gesture, effect]) => (
+                  <div key={gesture} className="contents">
+                    <dt className="font-medium">{gesture}</dt>
+                    <dd className="text-muted">{effect}</dd>
+                  </div>
                 ))}
-              </ul>
-            </>
+            </dl>
           )}
-          {clasps.length + belts.length > 0 && (
-            <>
-              <p className="mb-1.5 mt-2.5 font-semibold uppercase tracking-[0.14em] text-muted">Accessoires</p>
-              <ul className="space-y-1">
-                {worn.map(({ belt: b, ring }) => {
-                  const i = beltIndex(b);
-                  const length = ringLength(pattern, ring) * (1 + Math.min(0, b.stretch));
-                  const stretch = (by: number) =>
-                    onBelts(belts.map((x) => (x === b ? { ...x, stretch: Math.round(Math.max(BELT_STRETCH.min, Math.min(BELT_STRETCH.max, x.stretch + by)) * 100) / 100 } : x)));
-                  const button = "grid size-5 place-items-center rounded-full text-muted transition-colors hover:bg-white hover:text-ink";
-                  return (
-                    <li
-                      key={`belt${i}`}
-                      className={`flex items-center justify-between gap-2 rounded px-1 ${hotBelt === i || selectedBelt === i ? "bg-canvas" : ""}`}
-                      onPointerEnter={() => setHotBelt(i)}
-                      onPointerLeave={() => setHotBelt(null)}
-                    >
-                      <span className="flex items-start gap-1.5">
-                        <span className="mt-1.5 inline-block h-1 w-3 shrink-0 rounded-full" style={{ background: BELT.color }} aria-hidden />
-                        <span>
-                          Ceinture · {beltName(b)}
-                          <span className="block text-[10px] text-muted">
-                            {fmt(length)} cm · {stretchLabel(b.stretch)}
-                          </span>
-                        </span>
-                      </span>
-                      <span className="flex items-center gap-0.5">
-                        <button type="button" onClick={() => stretch(-BELT_STRETCH.step)} title="Plus serrée (moins élastique, puis froncée)" aria-label="Serrer la ceinture" className={button}>
-                          −
-                        </button>
-                        <button type="button" onClick={() => stretch(BELT_STRETCH.step)} title="Plus élastique" aria-label="Rendre la ceinture plus élastique" className={button}>
-                          +
-                        </button>
-                        <button type="button" onClick={() => removeBelt(i)} title="Supprimer la ceinture" aria-label="Supprimer la ceinture" className={button}>
-                          ×
-                        </button>
-                      </span>
-                    </li>
-                  );
-                })}
-                {clasps.map((c, i) => (
-                  <li
-                    key={i}
-                    className={`flex items-center justify-between gap-2 rounded px-1 ${hotClasp === i || selectedClasp === i ? "bg-canvas" : ""}`}
-                    onPointerEnter={() => setHotClasp(i)}
-                    onPointerLeave={() => setHotClasp(null)}
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <span className="inline-block size-2 rounded-full" style={{ background: CLASP.color }} aria-hidden />
-                      {claspName(c)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => removeClasp(i)}
-                      aria-label={`Supprimer le fermoir ${claspName(c)}`}
-                      title="Supprimer le fermoir"
-                      className="grid size-5 place-items-center rounded-full text-muted transition-colors hover:bg-white hover:text-ink"
-                    >
-                      ×
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+        </div>
+      </div>
+
+      {/* Under the drawing, across the panel: the seams, the pieces of a drawn pattern, the accessories — one list at a time, or none. */}
+      <div className="border-t border-line bg-panel">
+        <div className="flex items-center gap-5 px-4" role="tablist" aria-label="Détails du patron">
+          {(
+            [
+              { id: "seams", label: "Coutures", count: checks.length, warn: checks.some((c) => c.warn) },
+              ...(free ? [{ id: "pieces", label: "Pièces", count: free.pieces.length, warn: false }] : []),
+              { id: "extras", label: "Accessoires", count: clasps.length + belts.length, warn: false },
+            ] as { id: Dock; label: string; count: number; warn: boolean }[]
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={dock === t.id}
+              onClick={() => setDock(dock === t.id ? null : t.id)}
+              className="flex items-center gap-1.5 border-b-2 border-transparent py-2 text-xs font-medium text-muted transition-colors hover:text-ink aria-selected:border-ink aria-selected:text-ink"
+            >
+              {t.label}
+              <span className={`rounded-full px-1.5 py-px text-[10px] tabular-nums ${t.warn ? "bg-[#fdecea] font-semibold text-[#b2442f]" : "bg-canvas text-muted"}`} title={t.warn ? "Des bords cousus n'ont pas la même longueur" : undefined}>
+                {t.count}
+              </span>
+            </button>
+          ))}
+          <IconButton label={dock ? "Replier la liste" : "Déplier la liste"} className="ml-auto" onClick={() => setDock(dock ? null : "seams")}>
+            <path d={dock ? "M5 8l5 5 5-5" : "M5 12l5-5 5 5"} />
+          </IconButton>
         </div>
 
-        <div className="pointer-events-none absolute bottom-3 right-3 max-w-[60%] text-right text-[11px] text-muted">
-          {seaming ? (
-            <p className="rounded-md bg-white/90 px-2 py-1 text-ink shadow-sm">
-              <span className="font-medium">Couture</span> · {seaming.a ? "cliquer le bord auquel il se coud" : "cliquer un bord"} · Échap : annuler
-            </p>
-          ) : belting ? (
-            <p className="rounded-md bg-white/90 px-2 py-1 text-ink shadow-sm">
-              <span className="font-medium">Ceinture</span> · cliquer un bord libre du patron (taille, bas, encolure… pas une couture) : il devient élastique sur tout son tour · Échap : annuler
-            </p>
-          ) : placing ? (
-            <p className="rounded-md bg-white/90 px-2 py-1 text-ink shadow-sm">
-              <span className="font-medium">Fermoir</span> ·{" "}
-              {placing.a
-                ? "cliquer le point où il se raccroche — sur la même pièce d'une paire (×2), c'est l'autre exemplaire (Alt : le même)"
-                : "cliquer son point de départ sur une pièce"}{" "}
-              · Échap : annuler
-            </p>
-          ) : focus && focusDelta ? (
-            <p className="rounded-md bg-white/90 px-2 py-1 text-ink shadow-sm">
-              <span className="font-medium">{focus.label}</span> · {pieceName(focus)} · Δ {signed(focusDelta[0])} / {signed(focusDelta[1])} cm
-            </p>
-          ) : (
-            <p>
-              {free
-                ? "Glisser un point ou le milieu d'un bord (il se courbe) · double-clic sur un bord : nouveau point · Suppr ou double-clic sur un point : l'enlever · molette : zoom"
-                : "Glisser un point, ici ou sur le vêtement en 3D (Maj : axe) · double-clic : rétablir · flèches : 1 mm (Maj : 1 cm) · molette : zoom"}
-            </p>
-          )}
-        </div>
+        {dock && (
+          <div className="max-h-56 overflow-y-auto border-t border-line px-4 py-2 text-xs" role="tabpanel">
+            {dock === "seams" && (
+              <>
+                {checks.length > 0 && (
+                  <ul className="divide-y divide-line">
+                    {checks.map((c) => {
+                      const seam = pattern.seams.find((x) => x.id === c.seam);
+                      const drawn = free ? freeSeams(free).find((x) => x.id === c.seam)?.seam : undefined;
+                      return (
+                        <li
+                          key={c.id}
+                          className={`-mx-2 flex cursor-default items-center gap-3 rounded-md px-2 py-1.5 ${shownSeam === c.id ? "bg-white" : ""}`}
+                          onPointerEnter={() => setHoverSeam(c.id)}
+                          onPointerLeave={() => setHoverSeam(null)}
+                        >
+                          <span className="h-1 w-4 shrink-0 rounded-full" style={{ background: (seam && colorOf(seam.a.piece, seam.a.edge)) ?? "var(--color-muted)" }} aria-hidden />
+                          <span className="min-w-0 flex-1 truncate" title={c.label}>
+                            {c.label}
+                          </span>
+                          <span className="shrink-0 tabular-nums text-muted">
+                            {fmt(c.a)} / {fmt(c.b)} cm
+                          </span>
+                          <span
+                            className={`w-20 shrink-0 text-right tabular-nums ${c.warn ? "font-semibold text-[#b2442f]" : "text-muted"}`}
+                            title={c.kind === "match" ? "Écart de longueur entre les deux bords" : "Embu : tête de manche − emmanchure"}
+                          >
+                            {c.kind === "ease" ? "embu " : ""}
+                            {signed(c.diff)}
+                          </span>
+                          {free && drawn && (
+                            <span className="flex shrink-0 items-center">
+                              <IconButton small label={`Inverser la couture ${c.label} (si elle vrille)`} onClick={() => onFree(flipSeam(free, drawn))}>
+                                <path d="M4 7.5h11M12 4.5l3 3-3 3M16 12.5H5M8 9.5l-3 3 3 3" />
+                              </IconButton>
+                              <IconButton small label={`Découdre ${c.label}`} onClick={() => onFree(removeSeam(free, drawn))}>
+                                <path d="M5 5l10 10M15 5L5 15" />
+                              </IconButton>
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <p className="pt-1.5 text-[11px] leading-snug text-muted">
+                  {free
+                    ? checks.length
+                      ? "Longueur des deux bords cousus, et leur écart : ils se cousent bien quand il est nul."
+                      : "Aucune couture : outil « Couture », puis deux bords."
+                    : "Longueur du bord devant / dos, et leur écart. Embu : tête de manche − emmanchure."}
+                </p>
+              </>
+            )}
+
+            {dock === "pieces" && free && (
+              <ul className="divide-y divide-line">
+                {free.pieces.map((piece) => (
+                  <li key={piece.id} className="flex items-center gap-3 py-1.5">
+                    <span className="min-w-0 flex-1 truncate font-medium" title={piece.name}>
+                      {piece.name}
+                    </span>
+                    {/* Where it is worn: the height of its top under the shoulder line (or the top of the arm). */}
+                    <span className="flex shrink-0 items-center gap-0.5 text-muted" title="Hauteur du haut de la pièce sous la ligne d'épaule : là où elle est dessinée, elle se porte">
+                      <span className="mr-1 tabular-nums">
+                        haut à {fmt(Math.max(0, -Math.max(...(pattern.pieces.find((q) => q.id === piece.id)?.edges.flatMap((e) => e.pts.map((pt) => pt[1])) ?? [0]))), 0)} cm
+                      </span>
+                      <IconButton small label={`Monter ${piece.name} de 5 cm sur le corps`} onClick={() => onFree(movePiece(free, piece.id, 5))}>
+                        <path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9" />
+                      </IconButton>
+                      <IconButton small label={`Descendre ${piece.name} de 5 cm sur le corps`} onClick={() => onFree(movePiece(free, piece.id, -5))}>
+                        <path d="M10 4.5v11M5.5 11l4.5 4.5 4.5-4.5" />
+                      </IconButton>
+                    </span>
+                    <select
+                      value={piece.zone}
+                      onChange={(e) => onFree(setZone(free, piece.id, e.target.value as Zone))}
+                      title="Où la pièce est posée sur le corps avant la couture"
+                      aria-label={`Zone du corps de ${piece.name}`}
+                      className="w-36 shrink-0 rounded-md border border-line bg-white px-1.5 py-1 text-xs"
+                    >
+                      {(Object.keys(ZONES) as Zone[]).map((zone) => (
+                        <option key={zone} value={zone}>
+                          {ZONES[zone]}
+                        </option>
+                      ))}
+                    </select>
+                    <IconButton small label={`Supprimer la pièce ${piece.name}`} disabled={free.pieces.length <= 1} onClick={() => { onFree(removePiece(free, piece.id)); setView(null); }}>
+                      <path d="M5 5l10 10M15 5L5 15" />
+                    </IconButton>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {dock === "extras" && (
+              <>
+                <ul className="divide-y divide-line">
+                  {worn.map(({ belt: b, ring }) => {
+                    const i = beltIndex(b);
+                    const length = ringLength(pattern, ring) * (1 + Math.min(0, b.stretch));
+                    const stretch = (by: number) =>
+                      onBelts(belts.map((x) => (x === b ? { ...x, stretch: Math.round(Math.max(BELT_STRETCH.min, Math.min(BELT_STRETCH.max, x.stretch + by)) * 100) / 100 } : x)));
+                    return (
+                      <li
+                        key={`belt${i}`}
+                        className={`-mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 ${hotBelt === i || selectedBelt === i ? "bg-white" : ""}`}
+                        onPointerEnter={() => setHotBelt(i)}
+                        onPointerLeave={() => setHotBelt(null)}
+                      >
+                        <span className="h-1 w-4 shrink-0 rounded-full" style={{ background: BELT.color }} aria-hidden />
+                        <span className="min-w-0 flex-1 truncate">
+                          <span className="font-medium">Ceinture</span> · {beltName(b)}
+                        </span>
+                        <span className="shrink-0 tabular-nums text-muted">{fmt(length)} cm</span>
+                        <span className="flex shrink-0 items-center rounded-full border border-line bg-white">
+                          <IconButton small label="Serrer la ceinture (moins élastique, puis froncée)" onClick={() => stretch(-BELT_STRETCH.step)}>
+                            <path d="M4.5 10h11" />
+                          </IconButton>
+                          <span className="w-24 text-center tabular-nums">{stretchLabel(b.stretch)}</span>
+                          <IconButton small label="Rendre la ceinture plus élastique" onClick={() => stretch(BELT_STRETCH.step)}>
+                            <path d="M10 4.5v11M4.5 10h11" />
+                          </IconButton>
+                        </span>
+                        <IconButton small label="Supprimer la ceinture" onClick={() => removeBelt(i)}>
+                          <path d="M5 5l10 10M15 5L5 15" />
+                        </IconButton>
+                      </li>
+                    );
+                  })}
+                  {clasps.map((c, i) => (
+                    <li
+                      key={i}
+                      className={`-mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 ${hotClasp === i || selectedClasp === i ? "bg-white" : ""}`}
+                      onPointerEnter={() => setHotClasp(i)}
+                      onPointerLeave={() => setHotClasp(null)}
+                    >
+                      <span className="grid w-4 shrink-0 place-items-center" aria-hidden>
+                        <span className="size-2 rounded-full" style={{ background: CLASP.color }} />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">
+                        <span className="font-medium">Fermoir</span> · {claspName(c)}
+                      </span>
+                      <IconButton small label={`Supprimer le fermoir ${claspName(c)}`} onClick={() => removeClasp(i)}>
+                        <path d="M5 5l10 10M15 5L5 15" />
+                      </IconButton>
+                    </li>
+                  ))}
+                </ul>
+                {clasps.length + belts.length === 0 && <p className="py-1 text-[11px] leading-snug text-muted">Aucun accessoire : choisir « Fermoir » ou « Ceinture » dans les outils, puis cliquer sur le patron pour le poser.</p>}
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 });
 
-function ToolButton({ children, active, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean }) {
+/** A tool of the drawing's toolbar: its icon (24 × 24, drawn in lines) and its name. */
+function Tool({ label, active, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string; active?: boolean }) {
   return (
     <button
       type="button"
       {...rest}
-      aria-pressed={active}
-      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:border-ink disabled:opacity-40 disabled:hover:border-line ${active ? "border-ink bg-ink text-white" : "border-line bg-white"}`}
+      aria-pressed={!!active}
+      className="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-white aria-pressed:bg-ink aria-pressed:text-white"
     >
-      {children}
+      <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" aria-hidden>
+        {children}
+      </svg>
+      {label}
+    </button>
+  );
+}
+
+/** A round button that is only an icon (20 × 20, drawn in lines): its label is its tooltip. */
+function IconButton({ label, small, active, className, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string; small?: boolean; active?: boolean }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      {...rest}
+      className={`grid shrink-0 place-items-center rounded-full transition-colors hover:bg-white hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted ${small ? "size-6" : "size-7"} ${active ? "bg-white text-ink" : "text-muted"} ${className ?? ""}`}
+    >
+      <svg viewBox="0 0 20 20" className={small ? "size-3.5" : "size-4"} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {children}
+      </svg>
     </button>
   );
 }

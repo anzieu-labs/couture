@@ -7,6 +7,7 @@ import { CADENCE, RUN_CADENCE, type Posture } from "@/lib/avatar/motion";
 import type { P2 } from "@/lib/pattern/curves";
 import { constrain, withDelta } from "@/lib/pattern/edit";
 import type { ExportOptions } from "@/lib/pattern/export";
+import { FABRIC_WIDTH } from "@/lib/pattern/marker";
 import { DEFAULT_ALLOWANCES } from "@/lib/pattern/markings";
 import { GARMENTS } from "@/lib/pattern/garments";
 import type { DxfImport } from "@/lib/pattern/import/dxf";
@@ -18,6 +19,7 @@ import type { ViewPreset } from "@/lib/viewer/GarmentViewer";
 import { AssistantPanel } from "./AssistantPanel";
 import { FitLegend } from "./FitLegend";
 import { GarmentPicker } from "./GarmentPicker";
+import { DEFAULT_FABRIC, type FabricChoice } from "./MarkerSection";
 import { useAssistant, type AssistantHandlers } from "./hooks/useAssistant";
 import { FREE, useGarment } from "./hooks/useGarment";
 import { useLocalSpans } from "./hooks/useLocalSpans";
@@ -69,7 +71,7 @@ const BODY_SETTLE = 1100;
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * The workshop as it was left — mannequin, textile, garment and its settings — kept in this
+ * The workshop as it was left — mannequin, textile, fabric width, garment and its settings — kept in this
  * browser's local storage (no account) and found again when the page is opened: what the
  * assistant's conversation, kept the same way (hooks/useAssistant.ts), talks about. A saved
  * pattern of the library being worn is taken up again (hooks/useLibrary.ts). Not kept: the
@@ -112,7 +114,9 @@ export default function Studio() {
   const [posture, setPosture] = useState<Posture>("standing");
   const [fitMode, setFitMode] = useState<FitMode | null>(null);
   const [cutting, setCutting] = useState<ExportOptions>({ allowances: DEFAULT_ALLOWANCES, fold: true });
-  // The 2D pattern editor takes the place of the side panel, made half as wide again, while the
+  // The fabric the length to buy is worked out for (pattern tab).
+  const [fabric, setFabric] = useState<FabricChoice>(DEFAULT_FABRIC);
+  // The 2D pattern editor takes the place of the side panel, made half the screen wide, while the
   // pattern is edited (asked from the pattern tab, or when a pattern of one's own is started).
   const [editorOpen, setEditorOpen] = useState(false);
   const closeEditor = useCallback(() => setEditorOpen(false), []);
@@ -226,13 +230,13 @@ export default function Studio() {
     if (!remembered.current) return;
     const timer = setTimeout(() => {
       try {
-        localStorage.setItem(MEMORY, JSON.stringify({ morph, targets, textileId, custom, colorsById, garment: lastCatalogue.current, params: allParams, saved: savedId }));
+        localStorage.setItem(MEMORY, JSON.stringify({ morph, targets, textileId, custom, colorsById, garment: lastCatalogue.current, params: allParams, saved: savedId, laize: fabric.width }));
       } catch {
         // Storage full or refused: the workshop starts afresh next time.
       }
     }, 400);
     return () => clearTimeout(timer);
-  }, [morph, targets, textileId, custom, colorsById, garmentKind, allParams, savedId]);
+  }, [morph, targets, textileId, custom, colorsById, garmentKind, allParams, savedId, fabric.width]);
   const recall = useEffectEvent(() => {
     remembered.current = true;
     try {
@@ -255,6 +259,8 @@ export default function Studio() {
         );
       }
       if (kept.textileId === CUSTOM_TEXTILE || TEXTILES.some((t) => t.id === kept.textileId)) setTextileId(kept.textileId as string);
+      const laize = kept.laize;
+      if (isNumber(laize)) setFabric((f) => ({ ...f, width: clamp(Math.round(laize), FABRIC_WIDTH.min, FABRIC_WIDTH.max) }));
       garment.restore(kept.garment, kept.params, kept.saved);
     } catch {
       // Unreadable: the workshop as it starts.
@@ -547,7 +553,7 @@ export default function Studio() {
       {/* --------------------------------------------------------- Panel */}
       {/* Desktop: the panel on the left, the 3D view then the 2D pattern on its right; mobile: under the 3D view. */}
       <aside
-        className={`flex min-h-0 flex-1 flex-col border-line bg-panel md:order-first md:h-full md:flex-none md:border-r ${editing ? "md:w-[540px]" : "md:w-[360px]"} ${panelOpen ? "" : "md:hidden"}`}
+        className={`flex min-h-0 flex-1 flex-col border-line bg-panel md:order-first md:h-full md:flex-none md:border-r ${editing ? "md:w-1/2" : "md:w-[360px]"} ${panelOpen ? "" : "md:hidden"}`}
         aria-label="Atelier"
       >
         {/* The panel and, in its place, the garment or textile picker while one is chosen, or the 2D editor while the pattern is edited. */}
@@ -613,6 +619,9 @@ export default function Studio() {
                 progress={simProgress}
                 cutting={cutting}
                 onCutting={setCutting}
+                textile={textile}
+                fabric={fabric}
+                onFabric={setFabric}
                 editorOpen={editorOpen}
                 onEditor={setEditorOpen}
                 editCount={Object.keys(garment.edits).length}

@@ -8,6 +8,8 @@ import { layoutRow, pieceBlock, type Prim } from "@/lib/pattern/sheet";
 import { CUT_LABELS, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
 import type { DxfImport } from "@/lib/pattern/import/dxf";
 import type { BodyMeasures, Pattern } from "@/lib/pattern/types";
+import type { Textile } from "@/lib/textiles/catalog";
+import { MarkerSection, type FabricChoice } from "./MarkerSection";
 import { RangeField } from "./RangeField";
 import { seamColor, seamLegend } from "./seamColors";
 import { Section } from "./Section";
@@ -26,6 +28,10 @@ interface Props {
   progress: number;
   cutting: ExportOptions;
   onCutting: (o: ExportOptions) => void;
+  /** The textile worn and the fabric to buy: what the length to buy is worked out for. */
+  textile: Textile;
+  fabric: FabricChoice;
+  onFabric: (f: FabricChoice) => void;
   editorOpen: boolean;
   onEditor: (open: boolean) => void;
   /** Number of edited points. */
@@ -158,7 +164,7 @@ function ExportSection({ pattern, cutting, onCutting }: { pattern: Pattern | nul
 }
 
 export function PatternPanel({
-  pattern, garment, onPick, imported, onDismissImported, params, onParams, measures, progress, cutting, onCutting, editorOpen, onEditor, editCount, onResetEdits, issues,
+  pattern, garment, onPick, imported, onDismissImported, params, onParams, measures, progress, cutting, onCutting, textile, fabric, onFabric, editorOpen, onEditor, editCount, onResetEdits, issues,
 }: Props) {
   const simulating = progress > 0 && progress < 1;
   const read = garment.id === "free" ? imported : null;
@@ -289,6 +295,8 @@ export function PatternPanel({
       </Section>
 
       <ExportSection pattern={issues.length ? null : pattern} cutting={cutting} onCutting={onCutting} />
+
+      <MarkerSection pattern={issues.length ? null : pattern} cutting={cutting} textile={textile} fabric={fabric} onFabric={onFabric} />
 
       {/* The garment is sewn again by itself whenever the pattern, the body or the fabric changes. */}
       <p className="text-[11px] text-muted">{simulating ? `Couture et drapé… ${Math.round(progress * 100)} %` : "Le patron suit la morphologie du mannequin."}</p>
