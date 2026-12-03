@@ -1,1 +1,43 @@
-{}
+{
+  "workbench.colorCustomizations": {
+    "titleBar.activeBackground": "#1c1a17",
+    "titleBar.activeForeground": "#ebe7e0",
+    "titleBar.inactiveBackground": "#1c1a17cc",
+    "titleBar.inactiveForeground": "#7a736a",
+    "titleBar.border": "#c0643e",
+
+    "activityBar.background": "#1c1a17",
+    "activityBar.foreground": "#f7f5f1",
+    "activityBar.inactiveForeground": "#7a736a",
+    "activityBar.activeBorder": "#c0643e",
+    "activityBar.border": "#1c1a17",
+    "activityBarBadge.background": "#c0643e",
+    "activityBarBadge.foreground": "#ffffff",
+
+    "statusBar.background": "#c0643e",
+    "statusBar.foreground": "#ffffff",
+    "statusBar.border": "#c0643e",
+    "statusBarItem.hoverBackground": "#b2442f",
+    "statusBarItem.remoteBackground": "#b2442f",
+    "statusBarItem.remoteForeground": "#ffffff",
+    "statusBar.debuggingBackground": "#b2442f",
+    "statusBar.debuggingForeground": "#ffffff",
+    "statusBar.noFolderBackground": "#1c1a17",
+
+    "tab.activeBorderTop": "#c0643e",
+    "panelTitle.activeBorder": "#c0643e",
+    "focusBorder": "#c0643e99",
+    "progressBar.background": "#c0643e",
+    "badge.background": "#c0643e",
+    "badge.foreground": "#ffffff",
+    "button.background": "#c0643e",
+    "button.foreground": "#ffffff",
+    "button.hoverBackground": "#b2442f",
+    "textLink.foreground": "#c0643e",
+    "textLink.activeForeground": "#b2442f",
+    "sash.hoverBorder": "#c0643e",
+    "commandCenter.border": "#7a736a66",
+    "commandCenter.background": "#2a2723",
+    "commandCenter.foreground": "#ebe7e0"
+  }
+}
