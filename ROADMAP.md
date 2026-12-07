@@ -691,12 +691,34 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   vitesse : cape en laine, 5 000 à 9 400 croisements et jusqu'à 51 points de peau ; t-shirt, 30
   sommets sous la peau, 20 % d'allongement au pire.
   *À faire, dans l'ordre* :
-  1. **Sonde GPU rejouable** : la mesure ci-dessus en un geste (vêtements × repos / marche /
-     course, part de l'auto-collision), enregistrée avec les résultats du banc — aujourd'hui elle
-     se fait à la main dans la console.
-  2. **Budgets et seuils** au banc (`npm run bench`) : échec si le coût par image, les
-     croisements ou la peau visible dépassent la référence de plus d'une marge ; c'est le premier
-     pas des tests automatisés (§ 5).
+  1. ~~Sonde GPU rejouable~~ : fait (2026-12-07), `npm run bench:gpu` — la mesure ci-dessus en
+     une commande (vêtements × repos / marche / course, avec et sans auto-collision),
+     enregistrée avec les résultats du banc (`--label`, `--compare`) ; Chrome sans fenêtre piloté
+     par son protocole DevTools, sans dépendance (`tools/sim-bench/gpu.mjs`, `gpu-probe.js`).
+     Relevé du jour, mode mouvement compris (ms par image ; M3 Pro) :
+
+     | Vêtement (sommets) | repos | marche | course (mode mouvement) | course, simulation entière |
+     | --- | --- | --- | --- | --- |
+     | t-shirt (9 704) | 9,3 | 9,7 | 5,2 | 10,5 |
+     | robe (13 052) | 11,2 | 11,6 | 5,3 | 12,3 |
+     | cape (12 581) | 13,4 | 12,0 | 5,6 | 13,6 |
+
+     L'auto-collision fait 54 à 64 % du coût au repos et en marche. La cape au repos va de 13,4
+     à 16,8 ms d'un lancement à l'autre : au-dessus du budget dans le pire cas. *Reste* : pas de
+     seuil sur ces temps (un relevé à comparer, pas un contrôle).
+  2. ~~Budgets et seuils au banc~~ : fait (2026-12-07), `npm run bench:check` — échec si le
+     coût par image, l'allongement, les croisements, les sommets sous la peau, la peau visible
+     ou le glissement d'un scénario sortent de leur budget (`tools/sim-bench/budget.ts`,
+     référence versionnée `reference.json`). Ce que la mise au point a montré : le solveur est
+     déterministe, mais les mesures de contact sont chaotiques dans 24 scénarios sur 33 (tissu
+     0,01 % plus lourd : cape en laine en marche, 320 → 847 croisements au pire). La référence
+     est donc une plage prise sur 6 lancements décalés, le budget laisse sortir de la plage de
+     sa largeur plus une marge, et un scénario hors budget est relancé une fois avant d'échouer.
+     Conséquence pour toute comparaison avant / après (`--compare`) : sur ces scénarios, un
+     écart qui tient dans la plage de `reference.json` n'est pas un résultat. Détail et
+     vérifications : README du banc. *Reste* : le contrôle prend 17 min et la référence 35 ;
+     pas encore d'intégration continue ; le budget de temps (solveur CPU) est lâche, 30 à 70 %
+     selon le scénario — celui du GPU attend la sonde (1).
   3. ~~Mode mouvement~~ : fait, voir ci-dessous.
   4. Pour la marche de la cape (13 ms, près du budget) : auto-collision tous les 3 sous-pas
      (−25 % mesuré), et les pistes ci-dessous.
@@ -951,7 +973,10 @@ en place 3D par type dans `lib/garment/place.ts`.
 - [ ] Tests automatisés des parties de calcul (mesures, tracé du patron, maillage, solveur CPU).
   Premier pas : `tools/sim-bench` (`npm run bench`, `npm run bench:physics`, sonde GPU) mesure le
   solveur — étirement, croisements, pénétration, glissement, temps — sur les vêtements de
-  l'application et contre des valeurs analytiques ; voir son README. Pas encore de seuils ni d'intégration continue.
+  l'application et contre des valeurs analytiques ; voir son README. Seuils sur les vêtements
+  (2026-12-07) : `npm run bench:check` échoue quand une mesure sort de son budget (§ 3,
+  Performance). Pas encore de seuils sur les essais physiques (`bench:physics`), de tests des
+  mesures, du tracé et du maillage, ni d'intégration continue.
 - [ ] Mise en ligne en site statique (Vercel ou serveur Coolify).
 - [ ] Sauvegarde / partage d'un modèle (morphologie + patron + tissu) par lien.
 

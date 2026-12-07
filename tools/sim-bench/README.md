@@ -102,19 +102,145 @@ là où le vêtement le retient (ourlet tiré vers le bas, poitrine tirée de c�
 Les colonnes habituelles (`cross end`, `pen mm`, `strain`) disent dans quel état la prise laisse
 le vêtement : à comparer au même vêtement au repos.
 
-Les résultats (`results/`) ne sont pas versionnés : les temps dépendent de la machine.
+### Budgets (`npm run bench:check`)
+
+```sh
+npm run bench:check                            # échoue (code de sortie 1) si une mesure sort de son budget : ~17 min
+npm run bench:check -- --only cape --no-time   # une partie des scénarios, sans comparer les temps
+npm run bench -- --update-reference            # enregistre la référence (reference.json) : ~35 min
+npm run bench -- --update-reference --only skirt   # … pour une partie des scénarios, les autres gardent la leur
+npm run bench -- --check --jitter 5e-4         # le même contrôle sur un tissu 0,05 % plus lourd
+```
+
+`--check` compare les mesures de chaque scénario à celles de `reference.json` (versionné) et
+échoue si l'une sort de son budget (`budget.ts`). Un scénario sans référence, ou qui finit en NaN,
+échoue aussi. `--grab` et `--full` ont leurs scénarios dans la même référence.
+
+**La référence est une plage, pas une valeur.** Le solveur est déterministe (deux lancements
+donnent les mêmes mesures au dernier chiffre, temps mis à part : vérifié sur 10 scénarios), mais
+un tissu en contact est chaotique. Avec un tissu 0,01 % plus lourd, un t-shirt au repos ne bouge
+pas (allongement moyen 1,079 % dans les deux cas, 30 croisements) quand une cape en laine qui
+marche passe de 320 croisements au pire à 847 ; 24 des 33 scénarios ont au moins une mesure dont
+la plage dépasse le plancher de sa marge. Une valeur de référence et une marge feraient échouer
+ces scénarios sur n'importe quelle modification, même sans effet. La référence est donc prise sur
+6 lancements — le scénario tel quel, puis avec un tissu plus lourd ou plus léger de 0,01 à 0,1 %
+(`budget.ts` `JITTERS`, `Scenario.jitter`) — et garde pour chaque mesure la plus petite et la plus
+grande valeur : `"crossMax": [320, 1184]`.
+
+**Le budget** d'une mesure est le haut de sa plage, plus la largeur de la plage (ce que 6
+lancements n'ont pas montré), plus une marge :
+
+| Mesure | Marge |
+| --- | --- |
+| `ms/frame` | 25 % + 2 ms (sans la largeur de la plage, voir plus bas) |
+| `strain mean` | 10 % + 0,05 point |
+| `p99`, `p99 worst` | 15 % + 0,3 / 0,5 point |
+| `cross mean / max` | 25 % + 5 / 10 |
+| `pen verts` | 25 % + 3 sommets |
+| `skin thr. max` | 25 % + 2 points |
+| `limbs through %` | 10 points |
+| `drop cm` | 20 % + 0,5 cm |
+| sous le sol (`above floor` négatif) | 25 % + 0,2 cm |
+| `held p99 / max`, `back to` (`--grab`) | 15 % + 0,5 / 1 point, 25 % + 1 cm |
+
+Un scénario calme a une plage étroite et un budget serré (t-shirt au repos : allongement moyen
+1,08 %, budget 1,24 %) ; un scénario chaotique, le budget qu'il mérite. Quatre colonnes du tableau
+ne sont pas budgétées, parce qu'elles sont l'extrême d'un seul instant ou d'un seul point,
+qu'aucun nombre de lancements ne borne : `cross end` (à la fin, une cape est démêlée ou ne l'est
+pas : 0 le plus souvent, 98, 215 ou 779 sinon), `pen mm` et `skin thr. mm` (0 ou plusieurs
+millimètres), `skin through` à la fin.
+
+**Deuxième lancement.** Un scénario hors budget est relancé une fois, avec un décalage que la
+référence n'a pas vu (`RETRY_JITTER`) : hors budget encore, il échoue ; dans le budget, le premier
+lancement était du bruit et le contrôle le dit sans échouer. Au-delà d'un quart des scénarios hors
+budget (ou de 3), pas de deuxième lancement : ce n'est pas du bruit.
+
+Vérifié sur les 33 scénarios (2026-12-07, M3 Pro) :
+
+- le solveur inchangé passe (33 sur 33, temps compris) ;
+- un tissu décalé autrement que pour la référence (5 décalages de 0,05 à 0,2 %, soit 165
+  lancements de scénario) : avec le haut de la plage et la marge seule, toutes les colonnes
+  budgétées, 3 à 8 scénarios échouaient à chaque fois ; avec la règle ci-dessus, 2 sur 165 sortent
+  de leur budget (cape en laine en marche : 7 points de peau visibles au pire au lieu de 0 ; cape
+  en jersey sans fermoir : 1 617 croisements en moyenne pour une plage de 686 à 921), tous deux
+  dans le même lancement, et ils y rentrent au deuxième lancement. Un sixième décalage (0,3 %) :
+  rien hors budget ;
+- 8 sous-pas au lieu de 10 (`--cloth '{"substeps":8}'`) : 23 scénarios sur 33 échouent, par
+  l'allongement d'abord (t-shirt en jersey au repos : 1,50 % en moyenne pour un budget de 1,24 %).
+  Les 10 qui passent (capes en laine, pèlerines, jupe longue, squat, jupe assise…) sont ceux dont
+  la plage est large, ou sur qui deux sous-pas de moins pèsent moins que la marge. À 6 sous-pas,
+  aucun ne passait (mesuré avec la première règle, plus stricte) ;
+- deux scénarios seuls à 8 sous-pas : hors budget, relancés, hors budget encore, échec.
+
+Une mesure passée sous le bas de sa plage d'autant est signalée sans faire échouer : la référence
+est périmée (elle cacherait une régression ultérieure), à réenregistrer.
+
+`--update-reference` fait d'abord le lancement habituel, seul, puis les lancements décalés en
+parallèle, sur la moitié des cœurs moins un. Refusé avec `--cloth`, `--pcg`, `--hold` ou
+`--jitter` : la référence est celle du solveur tel qu'il est livré. À refaire après toute
+modification voulue du solveur, une fois l'écart lu (`--check` le donne) et accepté.
+
+**Temps.** Ils ne sont comparés que sur la machine de la référence (même modèle de processeur ;
+`--no-time` pour s'en passer, par exemple machine occupée). Leur plage est large : des lancements
+côte à côte sont par endroits plus lents que seuls (jusqu'à 30 % sur un scénario sans croisement),
+et le coût d'un scénario chaotique dépend de son état (cape au repos sur un corps mince : 69 à 128
+ms par image, pour 390 à 1 630 croisements). Seul, d'un lancement à l'autre, un scénario varie de
+−4 à +12 %. Le budget de temps arrête donc un ralentissement de 30 à 70 % selon le scénario
+(40 % pour le scénario médian ; 130 % pour la cape sur un corps mince), pas moins. Les mesures de tenue ne devraient pas dépendre de la machine (même arithmétique) : non
+vérifié ailleurs que sur celle-ci.
+
+Les résultats (`results/`) ne sont pas versionnés : les temps dépendent de la machine ; la
+référence des budgets (`reference.json`) l'est.
 Le lanceur est Node seul (`register.mjs` résout les imports sans extension) : les boucles du
 solveur tournent comme une fois empaquetées, ce qui n'est pas le cas sous `jiti` ou `tsx`
 (4 × plus lent sur les contacts).
 
-## 3. Solveur GPU dans le navigateur (`gpu-probe.js`)
+## 3. Solveur GPU dans le navigateur (`npm run bench:gpu`, ~1 min)
 
-Le solveur GPU ne tourne que dans un navigateur WebGPU. En développement (`npm run dev`),
-`window.__couture` est le viewer : coller `gpu-probe.js` dans la console puis
-`await coutureProbe()` donne, pour le vêtement affiché, le temps GPU par image simulée,
-l'allongement des arêtes et la hauteur du haut du vêtement. À comparer à
-`npm run bench -- --full` (mêmes réglages sur le solveur CPU) pour vérifier que les deux
-solveurs s'accordent.
+Le solveur GPU ne tourne que dans un navigateur WebGPU. `npm run bench:gpu` ouvre l'application
+(`npm run dev`, dans un autre terminal) dans un Chrome à lui, sans fenêtre, y fait passer les
+vêtements l'un après l'autre et relève le coût d'une image simulée dans chaque état :
+
+```sh
+npm run bench:gpu -- --label avant               # enregistre results/gpu-avant.json
+npm run bench:gpu -- --compare avant             # … après la modification : affiche les écarts
+npm run bench:gpu -- --garments cape,longskirt --cut femme   # d'autres vêtements du catalogue (lib/pattern/garments.ts)
+npm run bench:gpu -- --headed                    # avec la fenêtre, si ce Chrome n'a pas WebGPU sans elle
+```
+
+Chaque vêtement est enfilé par le sélecteur, drapé jusqu'au repos, puis mis en marche (110
+pas/min) et en course (170). Temps GPU par image simulée (1/60 s ; le temps réel en laisse 16,7,
+rendu compris), médiane de 7 lots de 10 images mises en file d'un coup :
+
+| Ligne | Ce qu'elle dit |
+| --- | --- |
+| `rest`, `walk` | comme l'application les simule ; `no self-coll.` : les mêmes sans les passes d'auto-collision — la différence est leur part |
+| `run (motion mode)` | la course comme l'application la fait : tissu tenu par ses attaches, sans auto-collision (`lib/sim/tether.ts`) |
+| `run, whole sim.` | la simulation entière que ce mode remplace, mesurée sur 70 images juste après : le coût des passes, pas celui d'une cape emmêlée par une longue course |
+
+Avec l'allongement des arêtes au repos (moyenne, 99ᵉ centile), à comparer à
+`npm run bench -- --full` (mêmes réglages sur le solveur CPU) pour vérifier que les deux solveurs
+s'accordent. Relevé du 2026-12-07 (M3 Pro, Chrome sans fenêtre, ms par image) :
+
+| Vêtement (sommets) | repos | sans auto-coll. | marche | sans auto-coll. | course | course, simulation entière |
+| --- | --- | --- | --- | --- | --- | --- |
+| t-shirt (9 704) | 9,3 | 4,2 | 9,7 | 4,4 | 5,2 | 10,5 |
+| robe (13 052) | 11,2 | 5,0 | 11,6 | 5,4 | 5,3 | 12,3 |
+| cape (12 581) | 13,4 | 4,8 | 12,0 | 5,3 | 5,6 | 13,6 |
+
+D'un lancement à l'autre : ± 0,5 ms pour le t-shirt et la robe ; la cape au repos va de 13,4 à
+16,8 ms (son coût dépend de l'état où le drapé la laisse, comme sur le solveur CPU). Pas de
+budget ni de seuil ici : un relevé à lire, `--compare` à l'appui.
+
+Sans dépendance : `gpu.mjs` lance Chrome (`CHROME=/chemin` pour un autre) avec un profil
+temporaire et le pilote par son protocole DevTools ; la mesure elle-même est `coutureBench()`
+dans `gpu-probe.js`, qui arrête la boucle d'images de la page et fait avancer le solveur
+elle-même (une page cachée ou ralentie mesure donc pareil), puis remet le vêtement du départ.
+
+À la main, dans la console de l'application en développement (`window.__couture` est le
+viewer) : coller `gpu-probe.js`, puis `await coutureBench()` pour le même relevé, ou
+`await coutureProbe()` pour le seul vêtement affiché (temps GPU par image, allongement des
+arêtes, hauteur du haut du vêtement).
 
 ## Ce que le banc a déjà montré
 

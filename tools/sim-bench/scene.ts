@@ -59,6 +59,8 @@ export interface Scenario {
   posture?: Posture;
   /** Solver parameter overrides. */
   cloth?: Partial<ClothParams>;
+  /** The fabric heavier by this share (1e-4: 0.01 %): a change that should not matter, to tell a measure's noise (budget.ts). */
+  jitter?: number;
   /** The cloth's elasticity by Newton and conjugate gradient instead of XPBD's sweeps (pcgGarment.ts), with these options. */
   pcg?: Partial<PcgGarmentOptions>;
   /** Garment settings other than the defaults (lib/pattern/garments.ts), e.g. { flare: 20 }. */
@@ -147,7 +149,7 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
   const def = garmentDef(sc.garment);
   const pattern = withBelts({ ...def.draft(body.measures, { ...def.defaults, ...sc.garmentParams }, NO_EDITS), clasps: sc.clasps ?? def.clasps }, sc.belts ?? def.belts ?? []);
   const cloth: Partial<ClothParams> = {
-    density: textile.weight / 1000,
+    density: (textile.weight / 1000) * (1 + (sc.jitter ?? 0)),
     bending: textile.bending,
     stretchWarp: textile.stretch.warp,
     stretchWeft: textile.stretch.weft,

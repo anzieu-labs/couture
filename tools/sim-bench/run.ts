@@ -1,7 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GRAB as HOLD } from "../../lib/sim/grab";
+import { check, JITTERS, machine, record, RETRY_JITTER, serialize, type Gap, type Reference } from "./budget";
 import { loadBody, runScenario, type Result, type Scenario } from "./scene";
 
 /**
@@ -9,7 +12,10 @@ import { loadBody, runScenario, type Result, type Scenario } from "./scene";
  * one): the app's garments sewn on the default mannequin, at rest and in motion.
  * See README.md for the measures and how to read them.
  *
- *   npm run bench -- [--label name] [--compare name] [--only regex] [--cloth json] [--pcg json] [--full] [--grab] [--hold json] [--verbose]
+ *   npm run bench -- [--check [--no-time]] [--update-reference] [--label name] [--compare name] [--only regex]
+ *                    [--cloth json] [--pcg json] [--full] [--grab] [--hold json] [--jitter share] [--verbose]
+ *
+ * (--out file: the results as JSON, for the runs --update-reference starts.)
  */
 
 const args = process.argv.slice(2);
@@ -88,9 +94,11 @@ const only = option("only");
 const cloth = JSON.parse(option("cloth") ?? "{}");
 /** Newton and conjugate gradient in place of XPBD's sweeps (pcgGarment.ts), e.g. --pcg '{"iterations":5}'. */
 const pcg = flag("pcg") ? JSON.parse(option("pcg")?.startsWith("{") ? option("pcg")! : "{}") : undefined;
+/** The fabric heavier by this share, e.g. --jitter 1e-4: what a change that should not matter does to the measures (budget.ts). */
+const jitter = Number(option("jitter") ?? 0);
 const scenarios = [...(flag("grab") ? GRAB : QUICK), ...(flag("full") ? FULL : [])]
   .filter((s) => !only || new RegExp(only).test(s.name))
-  .map((s) => ({ ...s, cloth: { ...s.cloth, ...cloth }, ...(pcg && { pcg }) }));
+  .map((s) => ({ ...s, cloth: { ...s.cloth, ...cloth }, ...(pcg && { pcg }), ...(jitter && { jitter }) }));
 
 /** Settings of the hold (lib/sim/grab.ts GRAB) for the --grab scenarios, e.g. --hold '{"force":1.5}'. */
 Object.assign(HOLD, JSON.parse(option("hold") ?? "{}"));
@@ -165,4 +173,99 @@ if (label) {
   const merged = [...previous.filter((p) => !results.some((r) => r.name === p.name)), ...results];
   writeFileSync(file, JSON.stringify(merged, null, 1));
   console.log(`\nSaved to tools/sim-bench/results/${label}.json`);
+}
+
+if (option("out")) writeFileSync(option("out")!, JSON.stringify(results));
+
+/**
+ * Budgets (budget.ts): --update-reference records in reference.json the range of each measure
+ * over this run and the same scenarios jittered, --check fails when a measure of this run
+ * exceeds the range recorded there by more than its margin.
+ */
+const referenceFile = join(here, "reference.json");
+const reference: Reference | null = existsSync(referenceFile) ? JSON.parse(readFileSync(referenceFile, "utf8")) : null;
+
+/** The same scenarios with each of the jitters, in processes of their own, a few at a time. */
+async function jittered(): Promise<Result[][]> {
+  const dir = mkdtempSync(join(tmpdir(), "sim-bench-"));
+  const selection = [...(flag("grab") ? ["--grab"] : []), ...(flag("full") ? ["--full"] : []), ...(only ? ["--only", only] : [])];
+  const run = (share: number) =>
+    new Promise<Result[]>((resolve, reject) => {
+      const out = join(dir, `${share}.json`);
+      const child = spawn(process.execPath, [...process.execArgv, process.argv[1], ...selection, "--jitter", String(share), "--out", out], { stdio: ["ignore", "ignore", "inherit"] });
+      child.on("error", reject);
+      child.on("exit", (code) => (code === 0 ? resolve(JSON.parse(readFileSync(out, "utf8"))) : reject(new Error(`the run jittered by ${share} failed`))));
+    });
+  const runs: Result[][] = [];
+  // Half the cores (the fast ones, where there are two kinds) but one. Runs side by side are
+  // slower in places (up to 30 % on a scenario, measured): the range of the timings is generous.
+  const atOnce = Math.max(1, Math.floor(availableParallelism() / 2) - 1);
+  try {
+    for (let i = 0; i < JITTERS.length; i += atOnce) runs.push(...(await Promise.all(JITTERS.slice(i, i + atOnce).map(run))));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return runs;
+}
+
+const show = (g: Gap, limit: string) =>
+  `    ${g.label.padEnd(15)} ${fmt(g.now, g.digits).padStart(9)}   reference ${[...new Set(g.reference.map((x) => fmt(x, g.digits)))].join(" to ")}, ${limit} ${fmt(g.limit, g.digits)}`;
+if (flag("update-reference")) {
+  // The reference is that of the solver as it ships.
+  const altered = Object.keys(cloth).length > 0 || pcg !== undefined || option("hold") !== undefined || jitter !== 0;
+  if (altered) {
+    console.error("\nReference not updated: the run has its own settings (--cloth, --pcg, --hold, --jitter).");
+    process.exitCode = 1;
+  } else {
+    const t0 = performance.now();
+    process.stdout.write(`\nThe same, jittered ${JITTERS.length} times… `);
+    const runs = [results, ...(await jittered())];
+    console.log(`${((performance.now() - t0) / 60000).toFixed(0)} min`);
+    const broken = [...new Set(runs.flat().filter((r) => !r.finite).map((r) => r.name))];
+    if (broken.length) {
+      console.error(`Reference not updated: NaN in ${broken.join(", ")}.`);
+      process.exitCode = 1;
+    } else {
+      writeFileSync(referenceFile, serialize(record(runs, reference)));
+      console.log(`Reference updated for ${results.length} scenario${results.length > 1 ? "s" : ""}: tools/sim-bench/reference.json`);
+    }
+  }
+} else if (flag("check")) {
+  const timed = !flag("no-time") && reference?.machine === machine();
+  console.log(`\nBudgets (tools/sim-bench/reference.json${timed ? "" : ", timings not compared"})`);
+  if (reference && !timed && !flag("no-time")) console.log(`  The reference's timings are those of another machine (${reference.machine}).`);
+  const judge = (r: Result) => check(r, reference?.scenarios[r.name] ?? {}, timed);
+  // Over its budget, a scenario is run again with a jitter the reference has not seen: over
+  // again, it fails; within, the first run was the scenario's noise (a cloth in contact is
+  // chaotic, see budget.ts) — unless too many are over for noise to be the cause.
+  const suspects = results.filter((r) => reference?.scenarios[r.name] && r.finite && judge(r).over.length);
+  const again = new Map<string, Result>();
+  if (suspects.length <= Math.max(3, results.length / 4))
+    for (const r of suspects) {
+      const t0 = performance.now();
+      process.stdout.write(`  ${r.name}, again… `);
+      const sc = scenarios.find((s) => s.name === r.name)!;
+      again.set(r.name, runScenario(bodyOf(sc), { ...sc, jitter: jitter + RETRY_JITTER }));
+      console.log(`${((performance.now() - t0) / 1000).toFixed(0)} s`);
+    }
+  let failed = 0, improved = 0;
+  for (const r of results) {
+    const known = reference?.scenarios[r.name] !== undefined;
+    const { over, under } = judge(r);
+    if (known && r.finite && !over.length && !under.length) continue;
+    console.log(`\n  ${r.name}`);
+    if (!known) console.log("    no reference: record one with --update-reference");
+    if (!r.finite) console.log("    NaN");
+    for (const g of over) console.log(show(g, "limit"));
+    for (const g of under) console.log(`${show(g, "better than")}   (not a failure)`);
+    const second = again.get(r.name);
+    const overAgain = second && (second.finite ? judge(second).over : null);
+    if (second) console.log(`    again, the fabric's weight changed by ${(100 * (jitter + RETRY_JITTER)).toFixed(3)} %: ${overAgain?.length === 0 ? "within budget (not a failure)" : overAgain ? "over again" : "NaN"}`);
+    for (const g of overAgain ?? []) console.log(show(g, "limit"));
+    if (!known || !r.finite || (over.length && overAgain?.length !== 0)) failed++;
+    else if (under.length) improved++;
+  }
+  console.log(`\n${results.length - failed} of ${results.length} scenario${results.length > 1 ? "s" : ""} within budget.`);
+  if (improved) console.log(`${improved} better than the reference by more than the margin: record ${improved > 1 ? "them" : "it"} with --update-reference.`);
+  if (failed) process.exitCode = 1;
 }
