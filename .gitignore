@@ -47,3 +47,6 @@ __pycache__/
 # simulation bench runs (machine-specific timings)
 /tools/sim-bench/results/
 .neon
+
+# NeDO weights fetched for the physics bench (tools/sim-bench/nedo-weights.py): third-party
+/tools/sim-bench/nedo-weights.json

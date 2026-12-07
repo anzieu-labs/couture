@@ -9,7 +9,7 @@ import { loadBody, runScenario, type Result, type Scenario } from "./scene";
  * one): the app's garments sewn on the default mannequin, at rest and in motion.
  * See README.md for the measures and how to read them.
  *
- *   npm run bench -- [--label name] [--compare name] [--only regex] [--cloth json] [--full] [--grab] [--hold json] [--verbose]
+ *   npm run bench -- [--label name] [--compare name] [--only regex] [--cloth json] [--pcg json] [--full] [--grab] [--hold json] [--verbose]
  */
 
 const args = process.argv.slice(2);
@@ -86,9 +86,11 @@ const resultsDir = join(here, "results");
 const only = option("only");
 /** Solver overrides for every scenario, e.g. --cloth '{"coarse":[]}' (to compare settings). */
 const cloth = JSON.parse(option("cloth") ?? "{}");
+/** Newton and conjugate gradient in place of XPBD's sweeps (pcgGarment.ts), e.g. --pcg '{"iterations":5}'. */
+const pcg = flag("pcg") ? JSON.parse(option("pcg")?.startsWith("{") ? option("pcg")! : "{}") : undefined;
 const scenarios = [...(flag("grab") ? GRAB : QUICK), ...(flag("full") ? FULL : [])]
   .filter((s) => !only || new RegExp(only).test(s.name))
-  .map((s) => ({ ...s, cloth: { ...s.cloth, ...cloth } }));
+  .map((s) => ({ ...s, cloth: { ...s.cloth, ...cloth }, ...(pcg && { pcg }) }));
 
 /** Settings of the hold (lib/sim/grab.ts GRAB) for the --grab scenarios, e.g. --hold '{"force":1.5}'. */
 Object.assign(HOLD, JSON.parse(option("hold") ?? "{}"));

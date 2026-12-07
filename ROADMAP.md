@@ -825,6 +825,18 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   raide, le tissu ne se dégageait plus des croisements de la couture.
   *Reste* : l'étirement se concentre là où le vêtement porte sur le corps (épaules : 10–20 %
   localement), la raideur effective d'une arête étant bornée par m / h² par balayage.
+  **Précisé (2026-12)** : la convergence des balayages n'en est pas la seule cause. Avec
+  l'étirement et la flexion résolus par un système linéaire à la place des balayages (gradient
+  conjugué, `npm run bench -- --pcg`, voir plus bas), l'allongement moyen est divisé par deux
+  mais le 99ᵉ centile reste (t-shirt en denim au repos : 10,2 → 9,8 % ; réglages GPU : 7,3 →
+  6,0 %), et il baisse avec le nombre de sous-pas autant pour un solveur que pour l'autre
+  (10 / 20 / 40 sous-pas : XPBD 10,2 / 5,8 / 4,6 %, gradient conjugué 9,8 / 5,5 / 4,5 %). Ce qui
+  porte le vêtement — le contact avec le corps, projeté après la résolution du tissu — fait donc
+  une part du pire allongement (mécanisme probable, pas isolé par une mesure : le tissu qui pend
+  descend pendant la résolution, puis seuls les sommets en contact sont repoussés). Davantage
+  d'itérations en reprennent une partie (20 au lieu
+  de 5 à 10 sous-pas : 5,7 %), pas tout. Le réduire pour de bon demande que le contact soit dans
+  la résolution, pas après.
   Essais non retenus : réappliquer les multiplicateurs du sous-pas précédent (« warm start ») —
   instable au-delà de la moitié avec un seul passage, gain 2 au mieux ; correction multigrille par
   agrégats rigides (les arêtes entre deux plaques résolues ensemble, plaques déplacées en bloc) —
@@ -837,6 +849,20 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   5 × plus d'arithmétique ; 12 % à grands pas de temps (1 × 100) ; flexion moins bien résolue, sol
   en pénalité traversé de 0,1 à 4 mm. Le départ « adaptatif » de l'article masque l'allongement
   mais la bande ne s'arrête plus. C'est aussi un Gauss-Seidel local : la limite en 1/N² reste.
+  Neural Deformable Optimizer (Zhou et al. 2026, <https://zhoujingyu.com/nedo/> ; prototype
+  `tools/sim-bench/nedo.ts`, `npm run bench:physics -- --nedo`, poids des auteurs) et son
+  équivalent classique, Newton à gradient conjugué préconditionné (`pcg.ts`, `--pcg`), écartés
+  le 2026-12-07. Tous deux minimisent le pas entier depuis la position où mène la vitesse : au
+  repos l'allongement est exact quel que soit le budget (bande en denim 0,094 % contre 0,75 %),
+  et au balancement le gradient conjugué tient 1 % sur la pire arête contre 15 % pour XPBD, à
+  100 itérations par image. Mais le réseau de NeDO coûte 100 000 multiplications par sommet et
+  par itération (sa démonstration WebGPU tient tout juste 4 000 sommets en temps réel sur un
+  M3 Pro) et devient erratique en mouvement sur nos tissus, 40 × plus raides que ceux de son
+  entraînement ; et le gradient conjugué mis à la place des balayages sur les vêtements
+  (`pcgGarment.ts`) ne réduit pas le pire allongement, ajoute des croisements — il relâche d'un
+  coup l'allongement qu'XPBD laisse à l'habillage — et coûte 3 à 4 × les balayages remplacés.
+  Aller plus loin serait un autre solveur : contacts et frottement dans le système, habillage
+  sans XPBD. Mesures : `tools/sim-bench/README.md`.
 
 ## 4. Autres vêtements
 

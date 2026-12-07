@@ -14,6 +14,7 @@ import { floorAt, RestDetector, SELF_DELAY, type ClothParams } from "../../lib/s
 import { TEXTILES } from "../../lib/textiles/catalog";
 import { loadMannequin, vertexNormals } from "./mannequin";
 import { crossings, penetration, segmentsThrough, skinThrough, speed, strain, type Strain } from "./metrics";
+import { PcgGarmentSolver, type PcgGarmentOptions } from "./pcgGarment";
 
 const FRAME_DT = 1 / 60;
 /** Frames timed at the end of a run: the drape at rest, or the motion under way. */
@@ -58,6 +59,8 @@ export interface Scenario {
   posture?: Posture;
   /** Solver parameter overrides. */
   cloth?: Partial<ClothParams>;
+  /** The cloth's elasticity by Newton and conjugate gradient instead of XPBD's sweeps (pcgGarment.ts), with these options. */
+  pcg?: Partial<PcgGarmentOptions>;
   /** Garment settings other than the defaults (lib/pattern/garments.ts), e.g. { flare: 20 }. */
   garmentParams?: Record<string, number>;
   /** Clasps on the pattern (lib/pattern/clasp.ts), instead of those the garment comes with; []: none. */
@@ -131,6 +134,7 @@ function instrument(solver: CpuClothSolver): Record<string, number> {
   const s = solver as unknown as Record<string, unknown>;
   wrap(s, "solveStretch", "stretch");
   wrap(s, "solveBending", "bending");
+  wrap(s, "solveElastic", "pcg");
   wrap(s, "solveSeams", "seams");
   wrap(s, "solveContacts", "contacts");
   if (s.self) wrap(s.self as Record<string, unknown>, "solve", "self");
@@ -163,7 +167,7 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
   if (sc.posture) animator.setPosture(sc.posture, 0);
   if (sc.walk) animator.setWalking(true, 0);
 
-  const solver = new CpuClothSolver(model, initial, sdf, skeleton.count);
+  const solver = sc.pcg ? new PcgGarmentSolver(model, initial, sdf, skeleton.count, sc.pcg) : new CpuClothSolver(model, initial, sdf, skeleton.count);
   const phaseTime = instrument(solver);
   const poseAt = (t: number, out: Float32Array) => animator.sample(t, out);
   const bones = new Float32Array(skeleton.count * BONE_STRIDE);

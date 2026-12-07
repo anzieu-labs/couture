@@ -4,6 +4,8 @@ import { BodySdf } from "../../lib/sim/bodySdf";
 import { CpuClothSolver } from "../../lib/sim/cloth";
 import { buildClothModel, DEFAULT_CLOTH, floorAt, PLINTH, tensileModuli, type ClothModel, type ClothParams } from "../../lib/sim/model";
 import { TEXTILES } from "../../lib/textiles/catalog";
+import { NEDO_DEFAULTS, NedoClothSolver, type NedoOptions } from "./nedo";
+import { PCG_DEFAULTS, PcgClothSolver, type PcgOptions } from "./pcg";
 import { VBD_DEFAULTS, VbdClothSolver, type VbdOptions } from "./vbd";
 
 /**
@@ -17,10 +19,15 @@ import { VBD_DEFAULTS, VbdClothSolver, type VbdOptions } from "./vbd";
  *    error from the fabric's real elasticity. The overshoot when the strip is let
  *    go from its unstretched state tells whether the solver rings;
  *  - cantilever: how far a strip held by one end bends, against the solver's converged answer;
+ *  - swing (--nedo, --pcg): the strip let go from the horizontal, hinged on its top edge, swings
+ *    down like a pendulum — large rotations and a load that changes at every step, where the
+ *    hanging strip only tells what a solver settles to;
  *  - fall: a piece of fabric dropped on the floor comes to rest on it, without going through.
  *
  *   npm run bench:physics
  *   npm run bench:physics -- --vbd     the same checks on a Vertex Block Descent prototype (vbd.ts), against XPBD
+ *   npm run bench:physics -- --nedo    the strip and the cantilever on a Neural Deformable Optimizer prototype (nedo.ts)
+ *   npm run bench:physics -- --pcg     … and on a Newton / preconditioned conjugate gradient prototype (pcg.ts)
  */
 
 const FRAME_DT = 1 / 60;
@@ -56,6 +63,8 @@ interface Solver {
    * there (the CPU times of this bench count the arithmetic instead).
    */
   passes: number;
+  /** Force a step's iterations leave unbalanced over the cloth's weight (nedo.ts), where the solver can tell. */
+  residual?: () => number;
 }
 type Make = (model: ClothModel, initial: Float32Array) => Solver;
 const xpbd: Make = (model, initial) => {
@@ -66,6 +75,15 @@ const xpbd: Make = (model, initial) => {
 const vbd = (opts: Partial<VbdOptions>): Make => (model, initial) => {
   const solver = new VbdClothSolver(model, initial, opts);
   return { pos: solver.pos, step: (dt) => solver.step(dt), passes: (opts.iterations ?? VBD_DEFAULTS.iterations) * solver.colours };
+};
+const nedo = (opts: Partial<NedoOptions>): Make => (model, initial) => {
+  const solver = new NedoClothSolver(model, initial, { ...opts, residual: true });
+  // One pass for the gradient, one for the network — which is 100 000 multiply-adds per vertex, not a sweep's few tens.
+  return { pos: solver.pos, step: (dt) => solver.step(dt), passes: 2 * (opts.iterations ?? NEDO_DEFAULTS.iterations), residual: () => solver.residual };
+};
+const pcg = (opts: Partial<PcgOptions>): Make => (model, initial) => {
+  const solver = new PcgClothSolver(model, initial, { ...opts, residual: true });
+  return { pos: solver.pos, step: (dt) => solver.step(dt), passes: solver.passes, residual: () => solver.residual };
 };
 
 interface Hang {
@@ -79,6 +97,8 @@ interface Hang {
   ms: number;
   /** GPU passes per simulated frame (Solver.passes × substeps). */
   passes: number;
+  /** Solver.residual, mean over the steps. */
+  residual: number;
 }
 
 function hang(textileId: string, substeps: number, spacing: number, length = 0.6, seconds = 4, overrides: Partial<ClothParams> = {}, make = xpbd): Hang {
@@ -117,7 +137,7 @@ function hang(textileId: string, substeps: number, spacing: number, length = 0.6
         jitter = Math.max(jitter, (1000 * Math.hypot(solver.pos[i] - last[i], solver.pos[i + 1] - last[i + 1], solver.pos[i + 2] - last[i + 2])) / FRAME_DT);
   }
   const expected = (100 * (params.density * 9.81 * length * length)) / (2 * tensileModuli(params).warp) / length;
-  return { elongation: elongation(), expected, peak, jitter, ms: (performance.now() - t0) / frames, passes: solver.passes * substeps };
+  return { elongation: elongation(), expected, peak, jitter, ms: (performance.now() - t0) / frames, passes: solver.passes * substeps, residual: solver.residual?.() ?? NaN };
 }
 
 /**
@@ -152,6 +172,58 @@ function droop(textileId: string, substeps: number, length: number, overrides: P
   const solver = make(model, initial);
   for (let f = 0; f < 6 / FRAME_DT; f++) solver.step(FRAME_DT);
   return (-100 * tip.reduce((s, v) => s + solver.pos[3 * v + 1], 0)) / tip.length;
+}
+
+/**
+ * Swing: the 60 cm strip let go from the horizontal, pinned along its top edge only (a hinge):
+ * it swings down and back for `seconds`. At the bottom of the first swing a rigid strip pulls
+ * on its hinge with 2.5 times its weight: the cloth should stretch by about that many times
+ * what it does hanging — the closed-form `expected` (% of the edges' length, mean over the
+ * strip: half of what the top edges take). Returns the largest mean and the largest single
+ * elongation of the mesh edges on the way (%), and how low the free end came (cm below the
+ * hinge: 60 for a strip that swings through the vertical unstretched).
+ */
+function swing(textileId: string, substeps: number, spacing: number, seconds: number, overrides: Partial<ClothParams> = {}, make = xpbd) {
+  const textile = TEXTILES.find((t) => t.id === textileId)!;
+  const length = 0.6;
+  const params: ClothParams = {
+    ...DEFAULT_CLOTH,
+    density: textile.weight / 1000,
+    bending: textile.bending,
+    stretchWarp: textile.stretch.warp,
+    stretchWeft: textile.stretch.weft,
+    thickness: textile.thickness / 1000,
+    substeps,
+    sewTime: 0,
+    selfInterval: 0,
+    ...overrides,
+  };
+  const { mesh, initial } = strip(0.12, length, spacing);
+  for (let i = 0; i < initial.length / 3; i++) initial.set([mesh.rest[2 * i], 0, -mesh.rest[2 * i + 1]], 3 * i);
+  const model = buildClothModel(mesh, initial, params);
+  const bottom: number[] = [];
+  for (let i = 0; i < model.vertexCount; i++) {
+    if (mesh.rest[2 * i + 1] > -1e-6) model.invMass[i] = 0;
+    if (mesh.rest[2 * i + 1] < -length + 1e-6) bottom.push(i);
+  }
+  const solver = make(model, initial);
+  let mean = 0, worst = 0, lowest = 0;
+  const t0 = performance.now();
+  const frames = Math.round(seconds / FRAME_DT);
+  for (let f = 0; f < frames; f++) {
+    solver.step(FRAME_DT);
+    let sum = 0;
+    for (let c = 0; c < model.edges.length / 2; c++) {
+      const a = 3 * model.edges[2 * c], b = 3 * model.edges[2 * c + 1];
+      const strain = Math.hypot(solver.pos[a] - solver.pos[b], solver.pos[a + 1] - solver.pos[b + 1], solver.pos[a + 2] - solver.pos[b + 2]) / model.edgeRest[c] - 1;
+      sum += strain;
+      worst = Math.max(worst, strain);
+    }
+    mean = Math.max(mean, sum / (model.edges.length / 2));
+    lowest = Math.max(lowest, -bottom.reduce((s, v) => s + solver.pos[3 * v + 1], 0) / bottom.length);
+  }
+  const expected = (100 * 2.5 * (params.density * 9.81 * length)) / tensileModuli(params).warp / 2;
+  return { mean: 100 * mean, worst: 100 * worst, lowest: 100 * lowest, expected, ms: (performance.now() - t0) / frames, residual: solver.residual?.() ?? NaN };
 }
 
 /**
@@ -285,5 +357,86 @@ function checkVbd() {
   }
 }
 
+/**
+ * The hanging strip and the cantilever on the two prototypes that minimise a whole step at
+ * once — the Neural Deformable Optimizer (nedo.ts) or Newton with preconditioned conjugate
+ * gradient (pcg.ts) — next to XPBD as the application runs it and to the VBD prototype.
+ * NeDO's network costs 100 000 multiply-adds per vertex and iteration: a run takes minutes on
+ * a CPU, hence the options to split them over several processes —
+ *
+ *   --runs 5x5,5x20        budgets, steps per frame × iterations per step (the NeDO article: 5 × 5 to 5 × 30)
+ *   --textiles denim       fabrics (and '{"stretchWarp":50}' as everywhere for one that is not in the catalogue)
+ *   --start adaptive       where the iterations start (nedo.ts, pcg.ts)
+ *   --seconds 4            simulated time of the hanging strip
+ *   --spacing 1            mesh of the hanging strip (cm)
+ *   --no-reference         without the XPBD and VBD rows
+ *   --no-hang, --no-cantilever, --no-swing
+ *   --solver '{"jacobi":false}'   other options of the conjugate gradient (PcgOptions)
+ */
+function checkPrimal(which: "nedo" | "pcg") {
+  const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+  const runs = (option("--runs") ?? (which === "nedo" ? "5x5,5x10,5x20,5x30" : "1x10,1x30,5x3,5x5,5x10,5x20,20x3")).split(",").filter(Boolean).map((r) => r.split("x").map(Number));
+  const textiles = (option("--textiles") ?? "denim,jersey").split(",");
+  const start = option("--start");
+  const tuning: Partial<PcgOptions> = JSON.parse(option("--solver") ?? "{}");
+  const seconds = Number(option("--seconds") ?? 4);
+  const spacing = Number(option("--spacing") ?? 1);
+  type Config = { name: string; substeps: number; make: Make };
+  const reference: Config[] = args.includes("--no-reference")
+    ? []
+    : [
+        { name: "XPBD 10 × (4 + 1)", substeps: 10, make: xpbd },
+        { name: "XPBD 20 × (4 + 1)", substeps: 20, make: xpbd },
+        { name: "VBD  20 × 5", substeps: 20, make: vbd({ iterations: 5 }) },
+      ];
+  const suffix = `${start ? `, ${start}` : ""}${Object.entries(tuning).map(([k, v]) => `, ${k} ${v}`).join("")}`;
+  const learned: Config[] = runs.map(([substeps, iterations]) => ({
+    name: `${which === "nedo" ? "NeDO" : "PCG "} ${substeps} × ${iterations}${suffix}`,
+    substeps,
+    make:
+      which === "nedo"
+        ? nedo({ iterations, start: (start ?? NEDO_DEFAULTS.start) as NedoOptions["start"] })
+        : pcg({ iterations, start: (start ?? PCG_DEFAULTS.start) as PcgOptions["start"], ...tuning }),
+  }));
+
+  if (!args.includes("--no-hang")) {
+    console.log(`Hanging strip, 60 cm, ${spacing} cm mesh, pinned at the top: elongation under its own weight (% of the length), ${seconds} s\n`);
+    console.log("textile  solver (steps × iterations)       measured   closed form   peak     jitter mm/s   force left / weight   ms/frame   GPU passes/frame");
+  }
+  for (const textile of args.includes("--no-hang") ? [] : textiles) {
+    for (const c of [...reference, ...learned]) {
+      const r = hang(textile, c.substeps, spacing, 0.6, seconds, overrides, c.make);
+      console.log(
+        `${textile.padEnd(8)} ${c.name.padEnd(31)} ${r.elongation.toFixed(3).padStart(10)} ${r.expected.toFixed(3).padStart(12)} ${r.peak.toFixed(3).padStart(8)} ${r.jitter.toFixed(2).padStart(11)} ${(Number.isNaN(r.residual) ? "" : r.residual.toExponential(1)).padStart(21)} ${r.ms.toFixed(1).padStart(10)} ${String(r.passes).padStart(12)}`,
+      );
+    }
+    console.log();
+  }
+  if (!args.includes("--no-swing")) {
+    console.log(`Swing, 60 cm strip let go from the horizontal, ${spacing} cm mesh, 2 s: largest elongation of the mesh edges on the way (%)\n`);
+    console.log("textile  solver (steps × iterations)       mean edge   about (rigid swing)   worst edge   free end lowest cm   force left / weight   ms/frame");
+  }
+  for (const textile of args.includes("--no-swing") ? [] : textiles) {
+    for (const c of [...reference, ...learned]) {
+      const r = swing(textile, c.substeps, spacing, 2, overrides, c.make);
+      console.log(
+        `${textile.padEnd(8)} ${c.name.padEnd(31)} ${r.mean.toFixed(3).padStart(11)} ${r.expected.toFixed(3).padStart(21)} ${r.worst.toFixed(2).padStart(12)} ${r.lowest.toFixed(1).padStart(20)} ${(Number.isNaN(r.residual) ? "" : r.residual.toExponential(1)).padStart(21)} ${r.ms.toFixed(1).padStart(10)}`,
+      );
+    }
+    console.log();
+  }
+  if (args.includes("--no-cantilever")) return;
+
+  console.log("Cantilever, 12 cm past the clamp: how far the tip comes down (cm); converged: XPBD with 160 substeps\n");
+  console.log("textile  solver (steps × iterations)       measured");
+  for (const textile of textiles) {
+    for (const c of [...reference, ...(reference.length ? [{ name: "XPBD converged", substeps: 160, make: xpbd }] : []), ...learned])
+      console.log(`${textile.padEnd(8)} ${c.name.padEnd(31)} ${droop(textile, c.substeps, 0.12, overrides, c.make).toFixed(2).padStart(10)}`);
+    console.log();
+  }
+}
+
 if (args.includes("--vbd")) checkVbd();
+else if (args.includes("--nedo")) checkPrimal("nedo");
+else if (args.includes("--pcg")) checkPrimal("pcg");
 else checkXpbd();
