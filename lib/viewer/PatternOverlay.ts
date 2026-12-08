@@ -4,7 +4,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { LineSegments2 } from "three/examples/jsm/lines/webgpu/LineSegments2.js";
 import type { P2 } from "../pattern/curves";
 import type { Handle, Pattern } from "../pattern/types";
-import { raycast, type PickMesh } from "./ClothGrab";
+import { raycast, SKIN_TOLERANCE, type PickMesh } from "./ClothGrab";
 
 /** The garment on screen, as the overlay needs it: its pattern and how its mesh maps to it. */
 export interface OverlayGarment {
@@ -33,7 +33,12 @@ const WIDTH = { seam: 3.5, plain: 1.5, hot: 7 };
 /** How much of the other lines is left to see while some edges are pointed at. */
 const DIMMED = 0.3;
 const NO_EDGES: ReadonlySet<string> = new Set();
+const NO_PIECES: ReadonlySet<string> = new Set();
+/** The pieces pointed at are tinted with the accent colour, this opaque. */
+const TINT = 0.3;
 type Lines = { mesh: LineSegments2; a: Uint32Array; b: Uint32Array; buffer: Float32Array };
+/** A tint over some pieces: the garment's vertex of each of its own (drawn twice: off either face of the fabric). */
+type Tint = { mesh: THREE.Mesh; vertices: Uint32Array; buffer: Float32Array };
 /** Points on screen (px), as in the 2D editor: half side of an anchor's square, radius of a curve control's disc, outline, picking radius. */
 const POINT_PX = { anchor: 5.5, control: 4.5, rim: 1.5, pick: 13 };
 /** How near the pointer an edge of the pattern must pass to be the one pointed at (pixels). */
@@ -83,6 +88,9 @@ interface Point {
  * mesh's rest coordinates) — pulling a shoulder point 2 cm along the cloth moves it 2 cm on
  * the pattern. The points follow the pattern as it is being edited, from either side.
  *
+ * The piece under the pointer is told (`onPiece`), and pieces can be tinted (`setPieces`):
+ * pointing at a piece on either side shows it on the other.
+ *
  * Positions come from the simulation as last seen on this side (`update`).
  *
  * Nothing is drawn while a garment is first being sewn and falling into its drape (`hold`):
@@ -96,6 +104,8 @@ export class PatternOverlay {
   onEdge?: (key: string | null) => void;
   /** The point under the pointer or being dragged changed. */
   onFocus?: (key: string | null) => void;
+  /** The piece of the pattern under the pointer changed (its id; null: none). */
+  onPiece?: (id: string | null) => void;
 
   private garment: OverlayGarment | null = null;
   private colorOf: EdgeColor | null = null;
@@ -110,6 +120,9 @@ export class PatternOverlay {
   /** The edges pointed at in the 2D editor (a seam of its list): drawn again, wider, over the others dimmed. */
   private hot: Lines | null = null;
   private highlight: ReadonlySet<string> = NO_EDGES;
+  /** The pieces pointed at, here or in the 2D editor (their ids): tinted. */
+  private tint: Tint | null = null;
+  private tinted: ReadonlySet<string> = NO_PIECES;
   /** Triangles at each vertex (CSR), for the normals the lines are lifted along. */
   private vertexTris: { start: Uint32Array; list: Uint32Array } | null = null;
   private points: Point[] = [];
@@ -120,11 +133,14 @@ export class PatternOverlay {
     rim: new THREE.MeshBasicMaterial({ color: INK, toneMapped: false }),
     focus: new THREE.MeshBasicMaterial({ color: ACCENT, toneMapped: false }),
     pick: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+    // Just off the fabric's faces, under the lines: pulled towards the eye where the two would fight.
+    tint: new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: TINT, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
   };
 
   private drag: { point: Point; pointer: number; plane: THREE.Plane; start: THREE.Vector3; du: THREE.Vector3; dv: THREE.Vector3; last: P2 } | null = null;
   private hover: string | null = null;
   private edge: string | null = null;
+  private piece: string | null = null;
   private moved: { clientX: number; clientY: number } | null = null;
   private readonly raycaster = new THREE.Raycaster();
   private readonly down = (e: PointerEvent) => this.onDown(e);
@@ -133,15 +149,17 @@ export class PatternOverlay {
   private readonly leave = () => {
     this.moved = null;
     this.setEdge(null);
+    this.setPiece(null);
   };
 
-  /** `occluders`: what may hide a point from the pointer (the cloth, the body), in the figure's frame. */
+  /** `cloth`, `body`: the garment as it can be pointed at and the body as posed, in the figure's frame — what may hide a point from the pointer. */
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
     private readonly dom: HTMLElement,
     private readonly figure: THREE.Object3D,
     private readonly controls: OrbitControls,
-    private readonly occluders: () => (PickMesh | null)[],
+    private readonly cloth: () => PickMesh | null,
+    private readonly body: () => PickMesh | null,
   ) {
     this.group.visible = false;
     figure.add(this.group);
@@ -183,6 +201,7 @@ export class PatternOverlay {
       this.cancel();
       this.setHover(null);
       this.setEdge(null);
+      this.setPiece(null);
     }
     this.rebuild();
   }
@@ -195,6 +214,8 @@ export class PatternOverlay {
     if (on) {
       this.cancel();
       this.setHover(null);
+      this.setEdge(null);
+      this.setPiece(null);
     } else if (this.group.visible) {
       this.place();
       this.drawLines();
@@ -223,6 +244,14 @@ export class PatternOverlay {
   setHighlight(edges: ReadonlySet<string>) {
     this.highlight = edges.size ? edges : NO_EDGES;
     this.rebuildHot();
+    this.drawLines();
+  }
+
+  /** Tints pieces of the pattern on the garment, told by their ids (the piece pointed at in the 2D editor, and its twins); none: an empty set. */
+  setPieces(pieces: ReadonlySet<string>) {
+    if (pieces.size === this.tinted.size && [...pieces].every((id) => this.tinted.has(id))) return;
+    this.tinted = pieces.size ? pieces : NO_PIECES;
+    this.rebuildTint();
     this.drawLines();
   }
 
@@ -256,6 +285,7 @@ export class PatternOverlay {
       this.setHover(point?.key ?? null);
       // An edge is pointed at where no point is (a point is on an edge).
       this.setEdge(point ? null : this.pickEdge(this.moved));
+      this.setPiece(this.pickPiece(this.moved));
       this.moved = null;
     }
   }
@@ -265,6 +295,7 @@ export class PatternOverlay {
   private clear() {
     for (const l of [this.seams, this.plain, this.hot]) this.drop(l);
     for (const p of this.points) this.group.remove(p.root);
+    this.dropTint();
     this.seams = this.plain = this.hot = null;
     this.points = [];
     this.vertexTris = null;
@@ -323,6 +354,43 @@ export class PatternOverlay {
     }
   }
 
+  private dropTint() {
+    if (!this.tint) return;
+    this.group.remove(this.tint.mesh);
+    this.tint.mesh.geometry.dispose();
+    this.tint = null;
+  }
+
+  /** The tinted pieces' triangles, drawn again just off either face of the fabric (their positions are written by drawLines). */
+  private rebuildTint() {
+    this.dropTint();
+    const g = this.garment;
+    if (!g || !this.colorOf || !this.tinted.size) return;
+    const on = g.pieceIds.map((id) => this.tinted.has(id));
+    const T = g.triangles, own = new Map<number, number>(), vertices: number[] = [], tris: number[] = [];
+    for (let t = 0; t < T.length; t += 3) {
+      if (!on[g.piece[T[t]]]) continue;
+      for (let k = 0; k < 3; k++) {
+        const v = T[t + k];
+        let i = own.get(v);
+        if (i === undefined) own.set(v, (i = vertices.push(v) - 1));
+        tris.push(i);
+      }
+    }
+    if (!tris.length) return;
+    const n = vertices.length, index = new Uint32Array(2 * tris.length);
+    index.set(tris);
+    for (let i = 0; i < tris.length; i++) index[tris.length + i] = n + tris[i];
+    const buffer = new Float32Array(6 * n);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(buffer, 3));
+    geometry.setIndex(new THREE.BufferAttribute(index, 1));
+    const mesh = new THREE.Mesh(geometry, this.materials.tint);
+    mesh.frustumCulled = false; // positions are rewritten with the simulation
+    this.group.add(mesh);
+    this.tint = { mesh, vertices: Uint32Array.from(vertices), buffer };
+  }
+
   private rebuild() {
     this.clear();
     const g = this.garment, colorOf = this.colorOf;
@@ -348,6 +416,7 @@ export class PatternOverlay {
     this.seams = this.lines(WIDTH.seam, sewn, 0);
     this.plain = this.lines(WIDTH.plain, open, dressed.filter((h) => h.anchor).length); // + the curve controls' tethers
     this.rebuildHot();
+    this.rebuildTint();
 
     // Points: placed by the pattern the garment was cut from, then moved with the pattern being edited.
     for (const h of dressed) {
@@ -430,6 +499,8 @@ export class PatternOverlay {
     const g = this.garment, P = this.positions, adj = this.vertexTris;
     if (!g || !P || !adj || !this.group.visible) return;
     const T = g.triangles, lift = g.thickness / 2 + LIFT;
+    // The tint's distance to the fabric's mid-surface, as a share of the lines'.
+    const tintLift = (g.thickness / 2 + LIFT / 2) / lift;
     const normal = [0, 0, 0];
     const normalAt = (v: number) => {
       let nx = 0, ny = 0, nz = 0;
@@ -456,6 +527,19 @@ export class PatternOverlay {
         }
       touch(l.mesh);
     }
+    // The tint: under the lines, half as far off the fabric.
+    const tint = this.tint;
+    if (!tint) return;
+    const n = tint.vertices.length, out = tint.buffer;
+    for (let i = 0; i < n; i++) {
+      const v = tint.vertices[i];
+      normalAt(v);
+      for (let axis = 0; axis < 3; axis++) {
+        out[3 * i + axis] = P[3 * v + axis] + normal[axis] * tintLift;
+        out[3 * (n + i) + axis] = P[3 * v + axis] - normal[axis] * tintLift;
+      }
+    }
+    tint.mesh.geometry.attributes.position.needsUpdate = true;
   }
 
   /** The point under the pointer, dragged, or pointed at in the 2D editor: outline and inside in the accent colour. */
@@ -490,7 +574,7 @@ export class PatternOverlay {
     const local = ray.clone().applyMatrix4(this.figure.matrixWorld.clone().invert());
     const under = hits.map((hit) => this.points.find((p) => p.pick === hit.object)!).sort((a, b) => local.distanceSqToPoint(a.at) - local.distanceSqToPoint(b.at));
     // What lies in front along the pointer's ray (the points under it are within a few cm of it).
-    const nearest = this.occluders().map((m) => (m && raycast(m, local.origin, local.direction)?.distance) ?? Infinity);
+    const nearest = [this.cloth(), this.body()].map((m) => (m && raycast(m, local.origin, local.direction)?.distance) ?? Infinity);
     return under.find((p) => nearest.every((d) => d >= p.at.distanceTo(local.origin) - OCCLUSION)) ?? null;
   }
 
@@ -518,8 +602,27 @@ export class PatternOverlay {
       }
     }
     if (!best) return null;
-    const nearest = this.occluders().map((m) => (m && raycast(m, local.origin, local.direction)?.distance) ?? Infinity);
+    const nearest = [this.cloth(), this.body()].map((m) => (m && raycast(m, local.origin, local.direction)?.distance) ?? Infinity);
     return nearest.every((d) => d >= best.distance - OCCLUSION) ? best.key : null;
+  }
+
+  /** The piece of the pattern under the pointer, on the garment: that of the cloth it meets first, unless the body is in front. */
+  private pickPiece(e: { clientX: number; clientY: number }): string | null {
+    const g = this.garment, cloth = this.cloth();
+    if (!this.group.visible || !g || !cloth) return null;
+    const local = this.ray(e).clone().applyMatrix4(this.figure.matrixWorld.clone().invert());
+    const hit = raycast(cloth, local.origin, local.direction);
+    if (!hit) return null;
+    const body = this.body();
+    const skin = body && raycast(body, local.origin, local.direction);
+    if (skin && skin.distance < hit.distance - SKIN_TOLERANCE) return null;
+    return g.pieceIds[g.piece[g.triangles[3 * hit.triangle]]] ?? null;
+  }
+
+  private setPiece(id: string | null) {
+    if (id === this.piece) return;
+    this.piece = id;
+    this.onPiece?.(id);
   }
 
   private setEdge(key: string | null) {

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Girth, GirthTargets } from "@/lib/avatar/fit";
 import type { Measurements } from "@/lib/avatar/measure";
+import { useUnits } from "./hooks/useSettings";
 
 interface Props {
   measurements: Measurements | null;
@@ -14,6 +15,7 @@ interface Props {
   fitting: boolean;
 }
 
+/** The measurements and the range each can be set in (cm). */
 const FIELDS: { key: "stature" | Girth; label: string; min: number; max: number }[] = [
   { key: "stature", label: "Stature", min: 150, max: 200 },
   { key: "bust", label: "Poitrine", min: 60, max: 160 },
@@ -23,6 +25,7 @@ const FIELDS: { key: "stature" | Girth; label: string; min: number; max: number 
 
 /** Measurements, readable and editable: typing a girth pins it and the body is fitted to it. */
 export function MeasurementsCard({ measurements, statureCm, onStature, targets, onTargets, saturated, fitting }: Props) {
+  const { symbol } = useUnits();
   return (
     <div>
       <div className="grid grid-cols-4 divide-x divide-line rounded-lg border border-line bg-white/60 text-center">
@@ -53,7 +56,7 @@ export function MeasurementsCard({ measurements, statureCm, onStature, targets, 
           ? "Ajustement du corps…"
           : saturated.length
             ? "Valeur hors de portée des ajustements : modifiez aussi la corpulence ou la musculature."
-            : "En cm. Saisissez une valeur pour la fixer ; le corps s'y adapte, même quand vous changez la silhouette."}
+            : `En ${symbol}. Saisissez une valeur pour la fixer ; le corps s'y adapte, même quand vous changez la silhouette.`}
       </p>
     </div>
   );
@@ -70,14 +73,16 @@ function Field(props: {
   onUnpin: () => void;
 }) {
   const { label, min, max, value, pinned, warn, onCommit, onUnpin } = props;
+  const u = useUnits();
   const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? (value ? String(Math.round(value)) : "");
+  // Shown and typed in the unit of the settings (whole cm, tenths of an inch); kept in cm.
+  const shown = draft ?? (value ? u.number(value, 0) : "");
 
   const commit = () => {
     if (draft === null) return;
     const v = Number(draft.replace(",", "."));
     setDraft(null);
-    if (Number.isFinite(v) && v > 0) onCommit(Math.min(max, Math.max(min, v)));
+    if (Number.isFinite(v) && v > 0) onCommit(Math.min(max, Math.max(min, u.toCm(v))));
   };
 
   return (
@@ -94,7 +99,7 @@ function Field(props: {
             if (e.key === "Escape") setDraft(null);
           }}
           className={`mt-0.5 w-full rounded bg-transparent text-center text-sm font-semibold tabular-nums outline-none focus:bg-white focus:ring-1 focus:ring-ink ${warn ? "text-amber-700" : ""}`}
-          aria-label={`${label} en cm`}
+          aria-label={`${label} en ${u.symbol}`}
         />
       </label>
       {pinned && (

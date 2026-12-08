@@ -4,6 +4,7 @@ import { GIRTH_LOCAL_CHANGE, type Girth, type GirthTargets } from "@/lib/avatar/
 import { LOCAL_TAPES, localChangeCm, type LocalSpan } from "@/lib/avatar/localMeasures";
 import type { Measurements } from "@/lib/avatar/measure";
 import { LOCAL_CHANGE_LABELS, MORPHOLOGY_SLIDERS, type Morphology, type SliderDef } from "@/lib/avatar/morphology";
+import { useUnits } from "./hooks/useSettings";
 import type { LocalTape } from "./hooks/useLocalSpans";
 import { MeasurementsCard } from "./MeasurementsCard";
 import { RangeField } from "./RangeField";
@@ -39,16 +40,16 @@ function sliderDisplay(s: SliderDef, v: number): string {
 /**
  * The measure a local change is named after, with the change at `v` (cm): as taken on the
  * body, moved by what the change has added since — the body is measured again once the
- * sliders rest.
+ * sliders rest. Null while it is being measured.
  */
-function tapeCm(tape: LocalTape | undefined, span: LocalSpan | undefined, v: number): string {
-  if (!tape) return "…";
-  const cm = tape.cm + (span ? localChangeCm(span, v) - localChangeCm(span, tape.at) : 0);
-  return `${cm.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} cm`;
+function tapeCm(tape: LocalTape | undefined, span: LocalSpan | undefined, v: number): number | null {
+  if (!tape) return null;
+  return tape.cm + (span ? localChangeCm(span, v) - localChangeCm(span, tape.at) : 0);
 }
 
 export function MorphologyPanel(props: Props) {
   const { value, onChange, measurements, presets, onPreset, targets, onTargets, saturated, fitting, showLocal, onShowLocal, localTapes, localSpans } = props;
+  const u = useUnits();
   const driven = new Set(
     (Object.keys(targets) as Girth[]).filter((k) => targets[k] !== undefined).map((k) => GIRTH_LOCAL_CHANGE[k]),
   );
@@ -92,7 +93,7 @@ export function MorphologyPanel(props: Props) {
               max={s.max}
               step={s.step}
               value={value[s.key]}
-              display={sliderDisplay(s, value[s.key])}
+              display={s.key === "statureCm" ? u.length(value.statureCm, 0) : sliderDisplay(s, value[s.key])}
               ends={s.ends && [s.ends[0], s.ends[2]]}
               onChange={(v) => onChange({ ...value, [s.key]: v })}
             />
@@ -115,11 +116,12 @@ export function MorphologyPanel(props: Props) {
         {showLocal && (
           <div className="mt-3 space-y-3.5">
             <p className="text-[11px] leading-relaxed text-muted">
-Mesures du corps en cm (survolez une valeur pour savoir où elle est prise). La stature reste la même : allonger une partie du corps raccourcit un peu les autres.
+Mesures du corps en {u.symbol} (survolez une valeur pour savoir où elle est prise). La stature reste la même : allonger une partie du corps raccourcit un peu les autres.
             </p>
             {Object.entries(LOCAL_CHANGE_LABELS).map(([key, label]) => {
               const v = value.local[key] ?? 0;
               const isDriven = driven.has(key);
+              const tape = tapeCm(localTapes[key], localSpans[key], v);
               return (
                 <RangeField
                   key={key}
@@ -133,7 +135,7 @@ Mesures du corps en cm (survolez une valeur pour savoir où elle est prise). La 
                   max={1}
                   step={0.02}
                   value={v}
-                  display={<span title={LOCAL_TAPES[key]?.what}>{tapeCm(localTapes[key], localSpans[key], v)}</span>}
+                  display={<span title={LOCAL_TAPES[key]?.what}>{tape === null ? "…" : u.length(tape)}</span>}
                   disabled={isDriven}
                   onChange={(x) => setLocal(key, x)}
                   onDoubleClick={() => setLocal(key, 0)}

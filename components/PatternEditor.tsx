@@ -3,13 +3,14 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BELT_STRETCH, ringLength, validBelts } from "@/lib/pattern/belt";
 import { distanceToPiece, piecePointAt, piecePointPosition, twinPoint, validClasps } from "@/lib/pattern/clasp";
-import type { P2 } from "@/lib/pattern/curves";
+import { polylineLength, resample, type P2 } from "@/lib/pattern/curves";
 import { constrain, SNAP, withDelta } from "@/lib/pattern/edit";
 import { addPiece, addSeam, flipSeam, freeSeams, insertPoint, movePiece, removePiece, removePoint, removeSeam, setZone, straighten, ZONES, type FreePattern } from "@/lib/pattern/free";
 import { cutPieces, type Allowances } from "@/lib/pattern/markings";
 import type { GarmentDef, GarmentParams } from "@/lib/pattern/garments";
 import { NO_EDITS, seamSideLength, type Belt, type BodyMeasures, type Clasp, type Handle, type Pattern, type PatternEdits, type Piece, type PiecePoint, type Zone } from "@/lib/pattern/types";
 import { outline, patternIssues } from "@/lib/pattern/validate";
+import { useUnits } from "./hooks/useSettings";
 import { edgeColorer } from "./seamColors";
 
 interface Props {
@@ -28,6 +29,9 @@ interface Props {
   onHighlight: (edges: ReadonlySet<string>) => void;
   /** The edge pointed at on the 3D garment (`piece/edge`), to be shown here as its seam is from the list. */
   hoverEdge: string | null;
+  /** The piece pointed at on the 3D garment (its id), to be shown here; and the pieces pointed at here or there (their ids), to be tinted on the garment. */
+  hoverPiece: string | null;
+  onPieces: (pieces: ReadonlySet<string>) => void;
   onCommit: (edits: PatternEdits) => void;
   /** Clasps added on the pattern, and how this editor changes them (the "Fermoir" tool). */
   clasps: readonly Clasp[];
@@ -50,9 +54,17 @@ interface Props {
 }
 
 const NO_HIGHLIGHT: ReadonlySet<string> = new Set();
+/** A piece pointed at, here or on the 3D garment: the accent colour over white, as light as the garment's tint (lib/viewer/PatternOverlay.ts). */
+const PIECE_TINT = "#ecd1c5";
 const GAP = 8; // cm between pieces
 const ROW_GAP = 14; // cm between rows of pieces: their names are written above them
 const MARGIN = 6; // cm round the pieces when they are framed
+/**
+ * The length of each segment of a piece, written along it: how far off the edge (screen px),
+ * the size of the figures, and the room along the edge a figure takes (px) — an edge shorter
+ * than its length written out has none, until the drawing is zoomed in.
+ */
+const LENGTHS = { off: 12, font: 11, figure: 6.5 };
 const ZOOM = { min: 0.6, max: 80 }; // px per cm
 /** Room left to the toolbar above the pieces and to the view's buttons under them, when they are framed (px). */
 const INSET = { top: 48, bottom: 48 };
@@ -115,8 +127,6 @@ type Drag =
   | { kind: "handle"; key: string; axis: Handle["axis"]; ox: number; oy: number; start: P2; startDelta: P2; moved: boolean }
   | { kind: "pan"; startClient: P2; startView: View; moved: boolean };
 
-const fmt = (v: number, digits = 1) => v.toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-const signed = (v: number) => `${v > 0.04 ? "+" : v < -0.04 ? "−" : "±"}${fmt(Math.abs(v))}`;
 
 function bounds(pts: P2[]) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -145,12 +155,68 @@ function shownPieces(pattern: Pattern) {
 }
 
 /**
+ * The segments of a piece whose length is written along them: its edges — a free edge that the
+ * centre line of a symmetric piece cuts in two (a hem, a neckline) being one. Halves that are
+ * sewn (`sewn`: a sleeve head's, each to its armhole) are told apart, as their seams are.
+ */
+function segments(piece: Piece, sewn: (edge: string) => boolean): { id: string; pts: P2[] }[] {
+  const E = piece.edges, n = E.length;
+  const half = (id: string) => /[+-]$/.test(id) && !sewn(id);
+  const halves = (a: string, b: string) => piece.symmetric && a !== b && half(a) && half(b) && a.slice(0, -1) === b.slice(0, -1);
+  // The loop may start between the two halves of an edge (a hem's): from the first of them, then.
+  const start = n > 1 && halves(E[n - 1].id, E[0].id) ? n - 1 : 0;
+  const out: { id: string; pts: P2[] }[] = [];
+  for (let k = 0; k < n; k++) {
+    const e = E[(start + k) % n], next = E[(start + k + 1) % n];
+    if (k < n - 1 && halves(e.id, next.id)) {
+      out.push({ id: e.id, pts: [...e.pts, ...next.pts.slice(1)] });
+      k++;
+    } else out.push(e);
+  }
+  return out;
+}
+
+/** Whether a point is inside a closed outline. */
+function within(loop: P2[], [x, y]: P2): boolean {
+  let inside = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const [ax, ay] = loop[i], [bx, by] = loop[j];
+    if (ay > y !== by > y && x < ax + ((y - ay) * (bx - ax)) / (by - ay)) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Where the length of a segment is written (piece cm, and the angle on the sheet in degrees):
+ * at its middle, along it, `off` inside the piece — outside where the piece is too narrow
+ * there. Null when the segment is shorter than `room`, what is written.
+ */
+function lengthMark(pts: P2[], loop: P2[], off: number, room: number): { x: number; y: number; angle: number; inside: boolean } | null {
+  if (pts.length < 2 || polylineLength(pts) < room) return null;
+  const r = resample(pts, 20), [mx, my] = r[10];
+  const tx = r[11][0] - r[9][0], ty = r[11][1] - r[9][1], l = Math.hypot(tx, ty);
+  if (l < 1e-9) return null;
+  const nx = -ty / l, ny = tx / l;
+  // The side with room for the figures; with none on either (a band), the one that is outside.
+  const roomy = [1, -1].find((side) => within(loop, [mx + side * 2.4 * off * nx, my + side * 2.4 * off * ny]));
+  const side = roomy ?? (within(loop, [mx + 0.2 * off * nx, my + 0.2 * off * ny]) ? -1 : 1);
+  // Read from the left, or from the bottom on an upright edge (the sheet's y runs down).
+  let angle = (Math.atan2(-ty, tx) * 180) / Math.PI;
+  if (angle > 89.5) angle -= 180;
+  else if (angle < -90.5) angle += 180;
+  return { x: mx + side * off * nx, y: my + side * off * ny, angle, inside: roomy !== undefined };
+}
+
+/**
  * Interactive 2D pattern editor: drag the draft's points and curve handles (on the right half).
  * The same points can be dragged on the garment in 3D (lib/viewer/PatternOverlay.ts): the edits
  * of a drag under way are shared (`live`), whichever side it happens on.
  * Memoised: the studio re-renders with the simulation progress, the editor need not.
  */
-export const PatternEditor = memo(function PatternEditor({ garment, measures, params, edits, live, onLive, focusKey, onFocus, onHighlight, hoverEdge, onCommit, clasps, onClasps, belts, onBelts, free, onFree, onUndo, onRedo, canUndo, canRedo, allowances, onClose }: Props) {
+export const PatternEditor = memo(function PatternEditor({ garment, measures, params, edits, live, onLive, focusKey, onFocus, onHighlight, hoverEdge, hoverPiece, onPieces, onCommit, clasps, onClasps, belts, onBelts, free, onFree, onUndo, onRedo, canUndo, canRedo, allowances, onClose }: Props) {
+  // Lengths are written in the unit of the settings; the pattern itself stays in cm.
+  const u = useUnits();
+  const signed = (cm: number) => `${cm > 0.04 ? "+" : cm < -0.04 ? "−" : "±"}${u.number(Math.abs(cm))}`;
   const liveRef = useRef<PatternEdits | null>(null);
   const shown = live ?? edits;
   const pattern = useMemo(() => garment.draft(measures, params, shown), [garment, measures, params, shown]);
@@ -276,6 +342,8 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   const [selected, setSelected] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [hoverSeam, setHoverSeam] = useState<string | null>(null);
+  // The piece under the pointer, on the drawing or in the list of pieces (its id).
+  const [hotPiece, setHotPiece] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState<string | "pan" | null>(null);
   // The "Fermoir" tool: null when off; `a`: its first end, once clicked.
@@ -534,6 +602,17 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     onHighlight(highlighted);
     return () => onHighlight(NO_HIGHLIGHT);
   }, [highlighted, onHighlight]);
+  // The piece shown: the one pointed at here, or on the 3D garment — by its name: a piece cut
+  // twice is drawn once, and both its copies are tinted on the garment.
+  const shownPiece = pattern.pieces.find((p) => p.id === (hotPiece ?? hoverPiece))?.name ?? null;
+  const tinted = useMemo(() => {
+    const ids = shownPiece === null ? [] : pattern.pieces.filter((p) => p.name === shownPiece).map((p) => p.id);
+    return ids.length ? new Set(ids) : NO_HIGHLIGHT;
+  }, [shownPiece, pattern]);
+  useEffect(() => {
+    onPieces(tinted);
+    return () => onPieces(NO_HIGHLIGHT);
+  }, [tinted, onPieces]);
   const badPieces = new Set(issues.map((i) => i.piece));
   const editCount = Object.keys(edits).length;
   const dragged = dragging && dragging !== "pan" ? dragging : null;
@@ -635,9 +714,12 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
               const handles = pattern.handles.filter((h) => h.piece === slot.id);
               const bad = badPieces.has(piece.name);
               const b = bounds(outline(piece));
+              // Pointed at, here or on the garment in 3D: tinted, as it is there.
+              const hot = piece.name === shownPiece;
+              const fill = bad ? "#fdecea" : hot ? PIECE_TINT : "white";
               return (
-                <g key={slot.id}>
-                  <text x={slot.ox} y={slot.oy - b.maxY - px(14)} textAnchor="middle" fontSize={px(12)} fill="var(--color-muted)" fontWeight={600}>
+                <g key={slot.id} onPointerEnter={() => setHotPiece(slot.id)} onPointerLeave={() => setHotPiece((id) => (id === slot.id ? null : id))}>
+                  <text x={slot.ox} y={slot.oy - b.maxY - px(14)} textAnchor="middle" fontSize={px(12)} fill={hot ? "#c0643e" : "var(--color-muted)"} fontWeight={600}>
                     {piece.name}
                     {piece.quantity > 1 ? ` ×${piece.quantity}` : ""}
                   </text>
@@ -646,7 +728,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                   )}
                   <polygon
                     points={outline(piece).map(T).join(" ")}
-                    fill={bad ? "#fdecea" : "white"}
+                    fill={fill}
                     stroke={bad ? "#c0392b" : "var(--color-ink)"}
                     strokeWidth={px(1.25)}
                     strokeLinejoin="round"
@@ -659,6 +741,31 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                     // A free edge (a hem, an opening) is only drawn over the outline when it is the one pointed at on the 3D garment.
                     return c || hi ? (
                       <polyline key={e.id} data-edge={`${piece.id}/${e.id}`} points={e.pts.map(T).join(" ")} fill="none" stroke={c ?? "#c0643e"} strokeWidth={px(hi ? 6 : 2.5)} strokeLinecap="round" strokeOpacity={highlighted.size && !hi ? 0.35 : 1} />
+                    ) : null;
+                  })}
+                  {/* The length of each segment (the finished edge, without its allowance), along it. */}
+                  {segments(piece, (edge) => colorOf(piece.id, edge) !== null).map((seg) => {
+                    const label = u.length(polylineLength(seg.pts));
+                    const at = lengthMark(seg.pts, outline(piece), px(LENGTHS.off), label.length * px(LENGTHS.figure));
+                    return at ? (
+                      <text
+                        key={`${seg.id}-l`}
+                        x={slot.ox + at.x}
+                        y={slot.oy - at.y}
+                        transform={`rotate(${at.angle} ${slot.ox + at.x} ${slot.oy - at.y})`}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fontSize={px(LENGTHS.font)}
+                        fill="var(--color-muted)"
+                        stroke={at.inside ? fill : "var(--color-canvas)"}
+                        strokeWidth={px(4)}
+                        strokeLinejoin="round"
+                        paintOrder="stroke"
+                        pointerEvents="none"
+                        className="tabular-nums"
+                      >
+                        {label}
+                      </text>
                     ) : null;
                   })}
                   {handles.map((h) =>
@@ -865,7 +972,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
               focus &&
               focusDelta && (
                 <>
-                  <span className="font-semibold">{focus.label}</span> · {pieceName(focus)} · <span className="tabular-nums">Δ {signed(focusDelta[0])} / {signed(focusDelta[1])} cm</span>
+                  <span className="font-semibold">{focus.label}</span> · {pieceName(focus)} · <span className="tabular-nums">Δ {signed(focusDelta[0])} / {signed(focusDelta[1])} {u.symbol}</span>
                 </>
               )
             )}
@@ -970,7 +1077,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                             {c.label}
                           </span>
                           <span className="shrink-0 tabular-nums text-muted">
-                            {fmt(c.a)} / {fmt(c.b)} cm
+                            {u.number(c.a)} / {u.length(c.b)}
                           </span>
                           <span
                             className={`w-20 shrink-0 text-right tabular-nums ${c.warn ? "font-semibold text-[#b2442f]" : "text-muted"}`}
@@ -1007,19 +1114,24 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
             {dock === "pieces" && free && (
               <ul className="divide-y divide-line">
                 {free.pieces.map((piece) => (
-                  <li key={piece.id} className="flex items-center gap-3 py-1.5">
+                  <li
+                    key={piece.id}
+                    className={`-mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 ${piece.name === shownPiece ? "bg-white" : ""}`}
+                    onPointerEnter={() => setHotPiece(piece.id)}
+                    onPointerLeave={() => setHotPiece((id) => (id === piece.id ? null : id))}
+                  >
                     <span className="min-w-0 flex-1 truncate font-medium" title={piece.name}>
                       {piece.name}
                     </span>
                     {/* Where it is worn: the height of its top under the shoulder line (or the top of the arm). */}
                     <span className="flex shrink-0 items-center gap-0.5 text-muted" title="Hauteur du haut de la pièce sous la ligne d'épaule : là où elle est dessinée, elle se porte">
                       <span className="mr-1 tabular-nums">
-                        haut à {fmt(Math.max(0, -Math.max(...(pattern.pieces.find((q) => q.id === piece.id)?.edges.flatMap((e) => e.pts.map((pt) => pt[1])) ?? [0]))), 0)} cm
+                        haut à {u.length(Math.max(0, -Math.max(...(pattern.pieces.find((q) => q.id === piece.id)?.edges.flatMap((e) => e.pts.map((pt) => pt[1])) ?? [0]))), 0)}
                       </span>
-                      <IconButton small label={`Monter ${piece.name} de 5 cm sur le corps`} onClick={() => onFree(movePiece(free, piece.id, 5))}>
+                      <IconButton small label={`Monter ${piece.name} de ${u.length(5, 0)} sur le corps`} onClick={() => onFree(movePiece(free, piece.id, 5))}>
                         <path d="M10 15.5v-11M5.5 9 10 4.5 14.5 9" />
                       </IconButton>
-                      <IconButton small label={`Descendre ${piece.name} de 5 cm sur le corps`} onClick={() => onFree(movePiece(free, piece.id, -5))}>
+                      <IconButton small label={`Descendre ${piece.name} de ${u.length(5, 0)} sur le corps`} onClick={() => onFree(movePiece(free, piece.id, -5))}>
                         <path d="M10 4.5v11M5.5 11l4.5 4.5 4.5-4.5" />
                       </IconButton>
                     </span>
@@ -1063,7 +1175,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                         <span className="min-w-0 flex-1 truncate">
                           <span className="font-medium">Ceinture</span> · {beltName(b)}
                         </span>
-                        <span className="shrink-0 tabular-nums text-muted">{fmt(length)} cm</span>
+                        <span className="shrink-0 tabular-nums text-muted">{u.length(length)}</span>
                         <span className="flex shrink-0 items-center rounded-full border border-line bg-white">
                           <IconButton small label="Serrer la ceinture (moins élastique, puis froncée)" onClick={() => stretch(-BELT_STRETCH.step)}>
                             <path d="M4.5 10h11" />

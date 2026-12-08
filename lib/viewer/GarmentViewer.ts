@@ -140,6 +140,8 @@ export class GarmentViewer {
   onPatternFocus?: (key: string | null) => void;
   /** The edge of the pattern under the pointer on the garment changed (`piece/edge`; null: none). */
   onPatternEdge?: (key: string | null) => void;
+  /** The piece of the pattern under the pointer on the garment changed (its id; null: none). */
+  onPatternPiece?: (id: string | null) => void;
 
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
@@ -245,10 +247,11 @@ export class GarmentViewer {
     this.handles.onDrag = (side, target) => this.setHandTarget(side, target);
     const skin = () => ({ positions: this.bodyGeo.getAttribute("position").array, triangles: anny.indices });
     // Before the cloth's hold: a pattern point wins over the cloth under it.
-    this.overlay = new PatternOverlay(this.camera, renderer.domElement, this.figure, this.controls, () => [this.pickable(), skin()]);
+    this.overlay = new PatternOverlay(this.camera, renderer.domElement, this.figure, this.controls, () => this.pickable(), skin);
     this.overlay.onEdit = (key, move, done) => this.onPatternEdit?.(key, move, done);
     this.overlay.onFocus = (key) => this.onPatternFocus?.(key);
     this.overlay.onEdge = (key) => this.onPatternEdge?.(key);
+    this.overlay.onPiece = (id) => this.onPatternPiece?.(id);
     this.grabber = new ClothGrab(this.camera, renderer.domElement, this.figure, this.controls, () => this.pickable(), skin);
     this.grabber.onStart = (triangle, point) => this.startGrab(triangle, point);
     this.grabber.onMove = (target) => {
@@ -480,6 +483,11 @@ export class GarmentViewer {
   /** Highlights edges of the pattern on the garment (`piece/edge`: those of the seam pointed at in the 2D editor's list). */
   setPatternHighlight(edges: ReadonlySet<string>) {
     this.overlay.setHighlight(edges);
+  }
+
+  /** Tints pieces of the pattern on the garment (their ids: the piece pointed at in the 2D editor, or here). */
+  setPatternPieces(pieces: ReadonlySet<string>) {
+    this.overlay.setPieces(pieces);
   }
 
   /** The new garment on screen, for the overlay: drawn on it once it has fallen into its drape. */

@@ -9,6 +9,7 @@ import { CUT_LABELS, type GarmentDef, type GarmentParams } from "@/lib/pattern/g
 import type { DxfImport } from "@/lib/pattern/import/dxf";
 import type { BodyMeasures, Pattern } from "@/lib/pattern/types";
 import type { Textile } from "@/lib/textiles/catalog";
+import { useUnits } from "./hooks/useSettings";
 import { MarkerSection, type FabricChoice } from "./MarkerSection";
 import { RangeField } from "./RangeField";
 import { seamColor, seamLegend } from "./seamColors";
@@ -102,6 +103,7 @@ const EXPORTS = [
 
 function ExportSection({ pattern, cutting, onCutting }: { pattern: Pattern | null; cutting: ExportOptions; onCutting: (o: ExportOptions) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const u = useUnits();
   const al = cutting.allowances;
   const run = (e: (typeof EXPORTS)[number]) => {
     if (!pattern) return;
@@ -124,7 +126,7 @@ function ExportSection({ pattern, cutting, onCutting }: { pattern: Pattern | nul
           max={2}
           step={0.1}
           value={al.seam}
-          display={`${al.seam.toLocaleString("fr-FR")} cm`}
+          display={u.length(al.seam)}
           onChange={(v) => onCutting({ ...cutting, allowances: { ...al, seam: v } })}
         />
         <RangeField
@@ -133,7 +135,7 @@ function ExportSection({ pattern, cutting, onCutting }: { pattern: Pattern | nul
           max={5}
           step={0.5}
           value={al.hem}
-          display={`${al.hem.toLocaleString("fr-FR")} cm`}
+          display={u.length(al.hem)}
           onChange={(v) => onCutting({ ...cutting, allowances: { ...al, hem: v } })}
         />
         <label className="flex items-center gap-2 text-xs">
@@ -166,6 +168,7 @@ function ExportSection({ pattern, cutting, onCutting }: { pattern: Pattern | nul
 export function PatternPanel({
   pattern, garment, onPick, imported, onDismissImported, params, onParams, measures, progress, cutting, onCutting, textile, fabric, onFabric, editorOpen, onEditor, editCount, onResetEdits, issues,
 }: Props) {
+  const u = useUnits();
   const simulating = progress > 0 && progress < 1;
   const read = garment.id === "free" ? imported : null;
   // Pieces to cut, as printed (a piece listed twice for the simulation is one piece cut ×2).
@@ -214,7 +217,7 @@ export function PatternPanel({
           <p className="mt-1 text-muted">
             Lu en {{ mm: "millimètres", cm: "centimètres", in: "pouces" }[read.units]}
             {read.guessed ? " (unité devinée d'après les tailles)" : ""}, sur {{ sew: "la ligne de couture", cut: "la ligne de coupe (marges comprises, s'il y en a)", other: "le plus grand contour fermé" }[read.line]} :{" "}
-            {read.pieces.map((p) => `${p.name} ${p.width.toFixed(0)} × ${p.height.toFixed(0)} cm`).join(", ")}.
+            {read.pieces.map((p) => `${p.name} ${u.number(p.width, 0)} × ${u.length(p.height, 0)}`).join(", ")}.
           </p>
           <p className="mt-1">
             Un DXF ne dit ni les coutures ni où se porte chaque pièce : dans l&apos;éditeur 2D, vérifiez la zone et la hauteur de chaque pièce (liste « Pièces »), puis cousez les bords avec
@@ -262,7 +265,7 @@ export function PatternPanel({
             {pattern.dims.map(({ label, value }) => (
               <div key={label} className="bg-panel px-1 py-2">
                 <dt className="text-[10px] text-muted">{label}</dt>
-                <dd className="font-semibold tabular-nums">{value.toFixed(1)} cm</dd>
+                <dd className="font-semibold tabular-nums">{u.length(value)}</dd>
               </div>
             ))}
           </dl>
@@ -273,7 +276,9 @@ export function PatternPanel({
         <div className="space-y-4">
           {garment.params.map((s) => {
             const v = params[s.key] ?? garment.defaults[s.key];
-            const unit = s.unit ?? "cm";
+            // A length unless the setting says otherwise: written in the unit of the settings, to the slider's step.
+            const text = (x: number, digits: number) => (s.unit ? `${x.toFixed(digits)} ${s.unit}` : u.length(x, digits));
+            const digits = (String(s.step ?? 1).split(".")[1] ?? "").length;
             // Automatic settings (value 0): shown at the value worked out from the body.
             const auto = s.auto && v <= 0 ? (measures ? s.auto(measures) : null) : null;
             return (
@@ -284,7 +289,7 @@ export function PatternPanel({
                 max={s.max}
                 step={s.step}
                 value={auto ?? (v > 0 || !s.auto ? v : s.min)}
-                display={s.auto && v <= 0 ? `auto · ${auto?.toFixed(0) ?? "—"} ${unit}` : s.maxLabel && v >= s.max ? s.maxLabel : `${v} ${unit}`}
+                display={s.auto && v <= 0 ? `auto · ${auto == null ? "—" : text(auto, 0)}` : s.maxLabel && v >= s.max ? s.maxLabel : text(v, digits)}
                 ends={s.ends}
                 onChange={(x) => onParams({ ...params, [s.key]: x })}
                 onDoubleClick={s.auto ? () => onParams({ ...params, [s.key]: 0 }) : undefined}

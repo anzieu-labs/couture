@@ -30,6 +30,7 @@ import { PatternEditor } from "./PatternEditor";
 import { PatternPanel } from "./PatternPanel";
 import { RangeField } from "./RangeField";
 import { edgeColorer } from "./seamColors";
+import { SettingsPanel } from "./SettingsPanel";
 import { TextilePanel } from "./TextilePanel";
 import { TextilePicker } from "./TextilePicker";
 
@@ -177,6 +178,8 @@ export default function Studio() {
   const [focus3d, setFocus3d] = useState<string | null>(null);
   // The edge of the pattern pointed at on the garment in 3D: shown on the 2D pattern too.
   const [edge3d, setEdge3d] = useState<string | null>(null);
+  // The piece pointed at on the garment in 3D, likewise.
+  const [piece3d, setPiece3d] = useState<string | null>(null);
   const overlay = editorOpen && !!garment.measures;
   // The editor is shown (it needs the body's measures): in the side panel, in place of the tabs.
   const editing = overlay;
@@ -208,12 +211,14 @@ export default function Studio() {
     viewer.onPatternEdit = (key, move, done) => onPatternEdit(key, move, done);
     viewer.onPatternFocus = setFocus3d;
     viewer.onPatternEdge = setEdge3d;
+    viewer.onPatternPiece = setPiece3d;
     return () => {
-      viewer.onPatternEdit = viewer.onPatternFocus = viewer.onPatternEdge = undefined;
+      viewer.onPatternEdit = viewer.onPatternFocus = viewer.onPatternEdge = viewer.onPatternPiece = undefined;
     };
   }, [ready, viewerRef]);
   const focusOnGarment = useCallback((key: string | null) => viewerRef.current?.setPatternFocus(key), [viewerRef]);
   const highlightOnGarment = useCallback((edges: ReadonlySet<string>) => viewerRef.current?.setPatternHighlight(edges), [viewerRef]);
+  const tintOnGarment = useCallback((pieces: ReadonlySet<string>) => viewerRef.current?.setPatternPieces(pieces), [viewerRef]);
 
 
   // The camera's preset views have no buttons (the view is turned by hand): the assistant still aims it.
@@ -276,8 +281,8 @@ export default function Studio() {
   const [assistantOpen, setAssistantOpen] = useState<boolean | null>(null);
   // The workshop's own panel, on the left, folds away the same way to leave the room to the 3D view (desktop: on a phone it is the page under the view).
   const [panelOpen, setPanelOpen] = useState(true);
-  // The garment picker takes the place of the panel while a garment is chosen; what the last DXF import read is told in the pattern tab afterwards.
-  const [picker, setPicker] = useState<"garment" | "textile" | null>(null);
+  // The garment picker takes the place of the panel while a garment is chosen (the textile picker and the settings do the same); what the last DXF import read is told in the pattern tab afterwards.
+  const [picker, setPicker] = useState<"garment" | "textile" | "settings" | null>(null);
   const picking = picker === "garment";
   const setPicking = (on: boolean) => setPicker(on ? "garment" : null);
   const closePicker = useCallback(() => setPicker(null), []);
@@ -640,8 +645,20 @@ export default function Studio() {
             )}
           </div>
 
-          <footer className="border-t border-line px-5 py-3 text-[11px] leading-relaxed text-muted">
-            Corps : modèle Anny (NAVER LABS Europe, Apache 2.0) issu de MakeHuman (CC0).
+          <footer className="flex items-center gap-3 border-t border-line py-2.5 pl-5 pr-3 text-[11px] leading-relaxed text-muted">
+            <p className="min-w-0 flex-1">Corps : modèle Anny (NAVER LABS Europe, Apache 2.0) issu de MakeHuman (CC0).</p>
+            <button
+              type="button"
+              onClick={() => setPicker("settings")}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-white/60 px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-ink"
+            >
+              <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
+                <path d="M3 6h7M14 6h3M3 14h3M10 14h7" />
+                <circle cx="12" cy="6" r="2" />
+                <circle cx="8" cy="14" r="2" />
+              </svg>
+              Réglages
+            </button>
           </footer>
           </SideLayer>
           <SideLayer shown={picking}>
@@ -695,6 +712,9 @@ export default function Studio() {
               onClose={closePicker}
             />
           </SideLayer>
+          <SideLayer shown={picker === "settings"}>
+            <SettingsPanel open={picker === "settings"} onClose={closePicker} />
+          </SideLayer>
           <SideLayer shown={editing && !picker}>
             {editing && garment.measures && (
               <PatternEditor
@@ -709,6 +729,8 @@ export default function Studio() {
                 onFocus={focusOnGarment}
                 onHighlight={highlightOnGarment}
                 hoverEdge={edge3d}
+                hoverPiece={piece3d}
+                onPieces={tintOnGarment}
                 onCommit={garment.commit}
                 clasps={garment.clasps}
                 onClasps={garment.commitClasps}

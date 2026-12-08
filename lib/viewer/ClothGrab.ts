@@ -9,7 +9,7 @@ export interface PickMesh {
 }
 
 /** The skin may show through the cloth lying on it: the cloth is still the one picked (m). */
-const SKIN_TOLERANCE = 0.01;
+export const SKIN_TOLERANCE = 0.01;
 
 /** Nearest triangle crossed by the ray (origin, unit direction), from either side: its index and the distance along the ray. */
 export function raycast(mesh: PickMesh, o: THREE.Vector3, d: THREE.Vector3): { triangle: number; distance: number } | null {

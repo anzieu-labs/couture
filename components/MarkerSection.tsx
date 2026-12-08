@@ -5,6 +5,7 @@ import type { ExportOptions } from "@/lib/pattern/export";
 import { FABRIC_WIDTH, planMarker, PURCHASE, purchaseLength, type Marker } from "@/lib/pattern/marker";
 import type { Pattern } from "@/lib/pattern/types";
 import type { Textile } from "@/lib/textiles/catalog";
+import { useUnits } from "./hooks/useSettings";
 import { RangeField } from "./RangeField";
 import { Section } from "./Section";
 
@@ -19,7 +20,6 @@ export const DEFAULT_FABRIC: FabricChoice = { width: FABRIC_WIDTH.default, oneWa
 /** Knits and pile shade when a piece is turned head to tail: laid one way unless told otherwise. */
 const oneWayByDefault = (t: Textile) => t.family !== "Chaîne et trame";
 
-const metres = (cm: number) => `${(cm / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
 const list = (names: string[]) => names.join(", ");
 
 /** The layout, fabric lying along the page: its length runs to the right, its width down (the fold, when folded, at the top). */
@@ -59,6 +59,7 @@ interface Props {
 
 /** How much fabric to buy for the pattern, by the fabric's width, and the cutting layout it comes from. */
 export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: Props) {
+  const u = useUnits();
   const oneWay = fabric.oneWay ?? oneWayByDefault(textile);
   // The layout follows the sliders a moment behind rather than holding them back.
   const drawn = useDeferredValue(pattern), width = useDeferredValue(fabric.width);
@@ -77,7 +78,7 @@ export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: P
           max={FABRIC_WIDTH.max}
           step={1}
           value={fabric.width}
-          display={`${fabric.width} cm`}
+          display={u.length(fabric.width, 0)}
           onChange={(v) => onFabric({ ...fabric, width: v })}
         />
         <label className="flex items-start gap-2 text-xs">
@@ -90,11 +91,11 @@ export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: P
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line text-center text-xs">
           <div className="bg-panel px-1 py-2">
             <dt className="text-[10px] text-muted">Plan de coupe</dt>
-            <dd className="font-semibold tabular-nums">{marker?.length ? `${Math.ceil(marker.length)} cm` : "—"}</dd>
+            <dd className="font-semibold tabular-nums">{marker?.length ? u.length(Math.ceil(marker.length), 0) : "—"}</dd>
           </div>
           <div className="bg-white px-1 py-2">
             <dt className="text-[10px] text-muted">À acheter</dt>
-            <dd className="text-sm font-semibold tabular-nums">{complete ? metres(bought) : "—"}</dd>
+            <dd className="text-sm font-semibold tabular-nums">{complete ? u.fabric(bought) : "—"}</dd>
           </div>
         </dl>
 
@@ -104,7 +105,7 @@ export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: P
             <figcaption className="mt-2 flex justify-between gap-3 text-[10px] text-muted">
               <span>{marker.layout === "folded" ? "Pli du tissu en haut, lisières en bas" : "Lisières en haut et en bas"}</span>
               <span className="shrink-0 tabular-nums">
-                {metres(complete ? bought : marker.length)} × {marker.width.toLocaleString("fr-FR")} cm
+                {u.fabric(complete ? bought : marker.length)} × {u.length(marker.width, 0)}
               </span>
             </figcaption>
           </figure>
@@ -122,9 +123,9 @@ export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: P
               : cutting.fold && marker.placed.some((p) => p.fold)
                 ? "Tissu à plat : pour couper une pièce au pli, repliez le tissu sur son milieu (pointillé). "
                 : "Tissu à plat, sur une seule épaisseur. "}
-            {marker.foldedLength !== null && `Simplement plié en deux, lisière contre lisière, il en faudrait ${metres(purchaseLength(marker.foldedLength))}. `}
+            {marker.foldedLength !== null && `Simplement plié en deux, lisière contre lisière, il en faudrait ${u.fabric(purchaseLength(marker.foldedLength))}. `}
             {marker.turned.length > 0 && `${list(marker.turned)} : plus large que la laize dans le droit-fil, placé en travers. `}
-            Droit-fil parallèle aux lisières ; métrage arrondi aux {PURCHASE.step} cm, {Math.round(PURCHASE.spare * 100)} % en plus pour le retrait au lavage.
+            Droit-fil parallèle aux lisières ; métrage arrondi aux {u.length(PURCHASE.step, 0)}, {Math.round(PURCHASE.spare * 100)} % en plus pour le retrait au lavage.
           </p>
         )}
       </div>
