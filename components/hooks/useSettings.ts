@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
+import { DEFAULT_PAPER, isPaper, type PaperId } from "@/lib/pattern/export";
 import { formatFabricLength, formatLength, fromCm, isUnits, lengthNumber, toCm, UNIT_SYMBOL, type Units } from "@/lib/units";
 
 /**
@@ -12,9 +13,23 @@ import { formatFabricLength, formatLength, fromCm, isUnits, lengthNumber, toCm, 
 export interface Settings {
   /** The unit lengths are shown and typed in (lib/units.ts). */
   units: Units;
+  /** The paper the pattern is printed on (the tiled PDF). */
+  paper: PaperId;
 }
 
-export const DEFAULT_SETTINGS: Settings = { units: "cm" };
+export const DEFAULT_SETTINGS: Settings = { units: "cm", paper: DEFAULT_PAPER };
+
+/** Where office paper is Letter rather than A4: the paper a visitor from there starts with. */
+const LETTER_REGIONS = new Set(["US", "CA", "MX", "PH", "CL", "CO", "VE", "GT", "CR", "PA", "DO", "PR"]);
+
+function localPaper(): PaperId {
+  try {
+    const region = new Intl.Locale(navigator.language).maximize().region;
+    return region && LETTER_REGIONS.has(region) ? "letter" : DEFAULT_PAPER;
+  } catch {
+    return DEFAULT_PAPER;
+  }
+}
 
 const KEY = "couture.settings.v1";
 
@@ -22,10 +37,10 @@ const KEY = "couture.settings.v1";
 function parse(raw: string | null): Settings {
   try {
     const kept = JSON.parse(raw ?? "null") as Record<string, unknown> | null;
-    if (!kept || typeof kept !== "object") return DEFAULT_SETTINGS;
-    return { units: isUnits(kept.units) ? kept.units : DEFAULT_SETTINGS.units };
+    if (!kept || typeof kept !== "object") return { ...DEFAULT_SETTINGS, paper: localPaper() };
+    return { units: isUnits(kept.units) ? kept.units : DEFAULT_SETTINGS.units, paper: isPaper(kept.paper) ? kept.paper : localPaper() };
   } catch {
-    return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, paper: localPaper() };
   }
 }
 

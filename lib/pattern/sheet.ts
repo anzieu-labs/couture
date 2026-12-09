@@ -64,11 +64,48 @@ const arrowHead = (tip: P2, from: P2, len: number): PathPrim => {
 
 const foldTitle = (name: string) => `PLI · MILIEU ${name.toUpperCase()}`;
 
+/** Width of a line of Helvetica, near enough to lay the markings out (cm). */
+const textWidth = (s: string, size: number, bold = false) => s.length * size * (bold ? 0.68 : 0.55);
+
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+const overlap = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/**
+ * Where the label of a piece goes: where the pattern asks, unless it would be written over the
+ * grain line or the fold mark (a small piece, a miniature). Then it moves beside or under what
+ * is in its way, to the nearest place that keeps it inside the piece.
+ */
+function placeLabel(at: P2, w: number, up: number, down: number, inside: Box, taken: Box[]): P2 {
+  const pad = 0.25;
+  const box = ([x, y]: P2): Box => ({ x0: x - w / 2, x1: x + w / 2, y0: y - up, y1: y + down });
+  const spots: P2[] = [at];
+  for (const t of taken) {
+    spots.push([t.x1 + pad + w / 2, at[1]], [t.x0 - pad - w / 2, at[1]], [at[0], t.y1 + pad + up], [at[0], t.y0 - pad - down]);
+  }
+  const cost = (q: P2) => {
+    const k = box(q);
+    const over = taken.filter((t) => overlap(k, t)).length;
+    const out = Math.max(0, inside.x0 - k.x0) + Math.max(0, k.x1 - inside.x1) + Math.max(0, inside.y0 - k.y0) + Math.max(0, k.y1 - inside.y1);
+    return over * 1000 + out * 20 + Math.hypot(q[0] - at[0], q[1] - at[1]);
+  };
+  return spots.reduce((best, q) => (cost(q) < cost(best) ? q : best));
+}
+
 /**
  * A cut piece as a block. "print": every marking and note (1:1 output);
  * "preview": outlines, notches, grain / fold lines, no text (too small).
+ * `text` scales the name and the notes, for the small pieces of a miniature.
+ * The markings give way to one another on a small piece: the name is no wider
+ * than the piece, the words along the grain and the fold are left out where the
+ * line is too short for them, and the label keeps clear of both.
  */
-export function pieceBlock(piece: CutPiece, detail: "print" | "preview"): Block {
+export function pieceBlock(piece: CutPiece, detail: "print" | "preview", text = 1): Block {
   const b = pieceBounds(piece);
   const print = detail === "print";
   return {
@@ -86,16 +123,32 @@ export function pieceBlock(piece: CutPiece, detail: "print" | "preview"): Block 
       for (const e of piece.seamEdges) prims.push({ kind: "path", pts: e.pts.map(T), role: "seam", seam: e.seam });
       for (const [a, c] of piece.notches) prims.push({ kind: "path", pts: [T(a), T(c)], role: "notch" });
 
-      // Grain line with arrows at both ends.
+      // What the label must keep clear of (print).
+      const taken: Box[] = [];
+
+      // Grain line with arrows at both ends, no longer than a third of a short line.
       const g0 = T(piece.grain[0]), g1 = T(piece.grain[1]);
-      const head = print ? 0.7 : 1.6;
+      const grainLength = Math.hypot(g1[0] - g0[0], g1[1] - g0[1]);
+      const head = Math.min(print ? 0.7 : 1.6, grainLength * 0.3);
       prims.push({ kind: "path", pts: [g0, g1], role: "grain" }, arrowHead(g0, g1, head), arrowHead(g1, g0, head));
+      if (print) {
+        // Its name along it, where the line is long enough to carry it between the arrows.
+        const named = grainLength >= textWidth("DROIT-FIL", 0.4) + 2 * head + 0.4;
+        const gx = (g0[0] + g1[0]) / 2, gy = (g0[1] + g1[1]) / 2;
+        if (named) prims.push({ kind: "text", at: [gx - 0.25, gy], text: "DROIT-FIL", size: 0.4, anchor: "middle", rotate: -90, role: "text" });
+        taken.push({
+          x0: Math.min(g0[0], g1[0]) - (named ? 0.65 : head * 0.4),
+          x1: Math.max(g0[0], g1[0]) + head * 0.4,
+          y0: Math.min(g0[1], g1[1]),
+          y1: Math.max(g0[1], g1[1]),
+        });
+      }
 
       if (piece.fold) {
         const f0 = T(piece.fold[0]), f1 = T(piece.fold[1]);
         prims.push({ kind: "path", pts: [f0, f1], role: "fold" });
         // "Place on fold" bracket: arrows pointing at the fold line.
-        const inset = print ? 2.5 : 4, span = Math.abs(f1[1] - f0[1]);
+        const inset = print ? Math.min(2.5, 0.35 * (b.maxX - b.minX)) : 4, span = Math.abs(f1[1] - f0[1]);
         const ya = Math.min(f0[1], f1[1]) + span * 0.3, yb = Math.min(f0[1], f1[1]) + span * 0.7;
         const xf = f0[0], xb = xf + inset;
         prims.push(
@@ -103,17 +156,32 @@ export function pieceBlock(piece: CutPiece, detail: "print" | "preview"): Block 
           arrowHead([xf + 0.05, ya], [xb, ya], head),
           arrowHead([xf + 0.05, yb], [xb, yb], head),
         );
-        if (print) prims.push({ kind: "text", at: [xb + 0.55, (ya + yb) / 2], text: foldTitle(piece.name), size: 0.4, anchor: "middle", rotate: -90, role: "text" });
+        if (print) {
+          // The fold named in full, or in a word, as its length allows.
+          const title = [foldTitle(piece.name), "PLI"].find((t) => textWidth(t, 0.4) <= span - 0.4);
+          if (title) prims.push({ kind: "text", at: [xb + 0.55, (ya + yb) / 2], text: title, size: 0.4, anchor: "middle", rotate: -90, role: "text" });
+          const half = title ? Math.max(textWidth(title, 0.4), yb - ya) / 2 : (yb - ya) / 2;
+          taken.push({ x0: xf, x1: xb + (title ? 0.7 : 0.1), y0: (ya + yb) / 2 - half, y1: (ya + yb) / 2 + half });
+        }
       }
 
       if (print) {
-        const gx = (g0[0] + g1[0]) / 2, gy = (g0[1] + g1[1]) / 2;
-        prims.push({ kind: "text", at: [gx - 0.25, gy], text: "DROIT-FIL", size: 0.4, anchor: "middle", rotate: -90, role: "text" });
-        const [lx, ly] = T(piece.label);
-        prims.push({ kind: "text", at: [lx, ly], text: piece.name.toUpperCase(), size: 1.2, anchor: "middle", bold: true, role: "text" });
-        piece.notes.forEach((note, i) =>
-          prims.push({ kind: "text", at: [lx, ly + 1.0 + i * 0.7], text: note, size: 0.45, anchor: "middle", role: "text" }),
-        );
+        const seam = piece.seamLine.map(T);
+        const inside: Box = {
+          x0: Math.min(...seam.map((p) => p[0])), x1: Math.max(...seam.map((p) => p[0])),
+          y0: Math.min(...seam.map((p) => p[1])), y1: Math.max(...seam.map((p) => p[1])),
+        };
+        const name = piece.name.toUpperCase();
+        // The name at its size, or as large as the piece's width lets it be; the notes follow it.
+        const nameSize = Math.max(0.3, Math.min(1.2 * text, (0.85 * (inside.x1 - inside.x0)) / textWidth(name, 1, true)));
+        const k = nameSize / 1.2;
+        const noteSize = Math.max(0.22, 0.45 * k);
+        const first = Math.max(1.0 * k, noteSize * 1.7), step = Math.max(0.7 * k, noteSize * 1.5);
+        const width = Math.max(textWidth(name, nameSize, true), ...piece.notes.map((n) => textWidth(n, noteSize)));
+        const down = piece.notes.length ? first + (piece.notes.length - 1) * step + noteSize * 0.3 : nameSize * 0.2;
+        const [lx, ly] = placeLabel(T(piece.label), width, nameSize * 0.8, down, inside, taken);
+        prims.push({ kind: "text", at: [lx, ly], text: name, size: nameSize, anchor: "middle", bold: true, role: "text" });
+        piece.notes.forEach((note, i) => prims.push({ kind: "text", at: [lx, ly + first + i * step], text: note, size: noteSize, anchor: "middle", role: "text" }));
       }
       return prims;
     },
@@ -165,23 +233,38 @@ export function layoutRow(blocks: Block[], gap: number): Sheet & { slots: { x: n
 /**
  * Shelf packing (tallest first) inside `width`, with a `margin` all around.
  * Returns null when a block is wider than the sheet.
+ * With `page`, the size of the pages the sheet is cut into, a block that fits on one page is
+ * never laid across two: it is moved past the page edge that would cut it, so that only the
+ * pieces larger than a page are left to be taped together.
  */
-export function layoutShelves(blocks: Block[], width: number, gap: number, margin: number): Sheet | null {
+export function layoutShelves(blocks: Block[], width: number, gap: number, margin: number, page?: { w: number; h: number }): Sheet | null {
   const inner = width - 2 * margin;
   if (blocks.some((b) => b.w > inner)) return null;
   const order = blocks.slice().sort((a, b) => b.h - a.h);
   const prims: Prim[] = [];
-  let x = margin, y = margin, shelf = 0, used = 0;
+  // Where a block of that size starts, along one direction, to lie within a single page.
+  const whole = (at: number, size: number, span: number | undefined) => {
+    if (!span || size > span - 2 * margin) return at;
+    const start = Math.floor(at / span + 1e-9) * span;
+    return at + size > start + span - margin ? start + span + margin : Math.max(at, start + margin);
+  };
+  let x = margin, y = margin, shelf = 0, used = 0, first = true;
   for (const b of order) {
-    if (x > margin && x + b.w > margin + inner) {
+    let bx = whole(x, b.w, page?.w);
+    if (!first && bx + b.w > margin + inner) {
       y += shelf + gap;
-      x = margin;
+      bx = margin;
       shelf = 0;
+      first = true;
     }
-    prims.push(...b.draw(x, y));
-    used = Math.max(used, x + b.w);
-    x += b.w + gap;
-    shelf = Math.max(shelf, b.h);
+    const by = whole(y, b.h, page?.h);
+    // The shelf starts where its first block does (the tallest); the others may still start lower.
+    if (first) y = by;
+    prims.push(...b.draw(bx, by));
+    used = Math.max(used, bx + b.w);
+    x = bx + b.w + gap;
+    shelf = Math.max(shelf, by - y + b.h);
+    first = false;
   }
   return { width: used + margin, height: y + shelf + margin, prims };
 }

@@ -27,7 +27,7 @@ import { useMorphology } from "./hooks/useMorphology";
 import { useViewer } from "./hooks/useViewer";
 import { MorphologyPanel } from "./MorphologyPanel";
 import { PatternEditor } from "./PatternEditor";
-import { PatternPanel } from "./PatternPanel";
+import { PatternPanel, type PatternStep } from "./PatternPanel";
 import { RangeField } from "./RangeField";
 import { edgeColorer } from "./seamColors";
 import { SettingsPanel } from "./SettingsPanel";
@@ -37,9 +37,9 @@ import { TextilePicker } from "./TextilePicker";
 type Tab = "morpho" | "patron" | "tissu";
 
 const TABS: [Tab, string][] = [
-  ["morpho", "Morphologie"],
   ["patron", "Patron"],
   ["tissu", "Tissu"],
+  ["morpho", "Morphologie"],
 ];
 
 const PRESETS = { Homme: MALE, Femme: FEMALE };
@@ -108,7 +108,9 @@ export default function Studio() {
   const { viewerRef, status, simProgress, simBackend } = useViewer(viewportRef);
   const ready = status === "ready";
 
-  const [tab, setTab] = useState<Tab>("morpho");
+  const [tab, setTab] = useState<Tab>(TABS[0][0]);
+  const [patternStep, setPatternStep] = useState<PatternStep>("coupe");
+  const [reduce, setReduce] = useState(1);
   const [autoRotate, setAutoRotate] = useState(false);
   const [walking, setWalking] = useState(false);
   const [cadence, setCadence] = useState(CADENCE.default);
@@ -456,7 +458,7 @@ export default function Studio() {
     <main className="flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink md:flex-row">
       {/* ------------------------------------------------------------ 3D */}
       <section className="relative flex h-[58dvh] shrink-0 md:h-full md:flex-1" aria-label="Aperçu 3D">
-        <div className="relative min-w-0 flex-1">
+        <div className="@container relative min-w-0 flex-1">
           <div ref={viewportRef} className="absolute inset-0 overflow-hidden" />
 
           {!panelOpen && (
@@ -472,8 +474,23 @@ export default function Studio() {
             </button>
           )}
 
-          {/* Top right of the view: what is shown on the garment. */}
-          <div className="absolute right-4 top-4 z-10 flex max-w-[calc(100%-2rem)] flex-col items-end gap-3 md:right-6 md:top-5 md:max-w-[calc(100%-3rem)]">
+          {/* Top middle of the view: the garment sewn again. */}
+          <button
+            type="button"
+            onClick={garment.resew}
+            disabled={!garment.pattern}
+            title="Recommencer la couture : le vêtement est posé à nouveau sur le mannequin, cousu et drapé"
+            className="absolute left-1/2 top-4 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-white/80 py-2 pl-3 pr-3.5 text-xs font-medium text-ink shadow-sm backdrop-blur transition-colors hover:border-ink hover:bg-ink hover:text-white disabled:pointer-events-none disabled:opacity-40 md:top-5"
+          >
+            <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M16 10a6 6 0 1 1-1.76-4.24" />
+              <path d="M16.5 3v3.5H13" />
+            </svg>
+            Recoudre
+          </button>
+
+          {/* Top right of the view: what is shown on the garment — under the button in the middle where the view is too narrow for both side by side. */}
+          <div className="absolute right-4 top-16 z-10 flex max-w-[calc(100%-2rem)] flex-col items-end gap-3 @2xl:top-4 md:right-6 md:max-w-[calc(100%-3rem)] md:@2xl:top-5">
             <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
               {simBackend && (
                 <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-line bg-white/80 p-1 shadow-sm backdrop-blur" role="group" aria-label="Affichage du vêtement">
@@ -526,7 +543,7 @@ export default function Studio() {
           <button
             type="button"
             onClick={() => setAssistantOpen(true)}
-            className={`absolute bottom-16 right-4 z-10 rounded-full bg-ink px-4 py-2 text-xs font-medium text-white shadow-md transition-opacity hover:opacity-90 md:bottom-6 md:right-6 ${assistantOpen === null ? "md:hidden" : assistantOpen ? "hidden" : ""}`}
+            className={`absolute bottom-4 right-4 z-10 rounded-full bg-ink px-4 py-2 text-xs font-medium text-white shadow-md transition-opacity hover:opacity-90 md:bottom-6 md:right-6 ${assistantOpen === null ? "md:hidden" : assistantOpen ? "hidden" : ""}`}
           >
             Assistant
           </button>
@@ -539,19 +556,6 @@ export default function Studio() {
             </div>
           )}
 
-          <div className="absolute inset-x-0 bottom-4 flex flex-col items-center gap-2 px-4 md:bottom-6">
-            <div className="flex items-center gap-1 rounded-full border border-line bg-white/80 p-1 shadow-sm backdrop-blur">
-              <button
-                type="button"
-                onClick={garment.resew}
-                disabled={!garment.pattern}
-                title="Recommencer la couture : le vêtement est posé à nouveau sur le mannequin, cousu et drapé"
-                className="rounded-full px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-ink hover:text-white disabled:opacity-40"
-              >
-                Recoudre
-              </button>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -613,6 +617,8 @@ export default function Studio() {
             )}
             {tab === "patron" && (
               <PatternPanel
+                step={patternStep}
+                onStep={setPatternStep}
                 pattern={garment.pattern}
                 params={garment.params}
                 onParams={garment.setParams}
@@ -624,6 +630,8 @@ export default function Studio() {
                 progress={simProgress}
                 cutting={cutting}
                 onCutting={setCutting}
+                reduce={reduce}
+                onReduce={setReduce}
                 textile={textile}
                 fabric={fabric}
                 onFabric={setFabric}

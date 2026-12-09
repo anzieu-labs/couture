@@ -2,16 +2,32 @@ import type { P2 } from "../curves";
 import type { Prim, Role, Sheet } from "../sheet";
 
 /**
- * Minimal vector PDF writer (no dependency): a 1:1 sheet tiled on A4 pages,
+ * Minimal vector PDF writer (no dependency): a 1:1 sheet tiled on pages of the paper chosen,
  * preceded by a cover page (assembly map, instructions, 10 cm test square).
  * Fonts: the standard Helvetica / Helvetica-Bold (not embedded), WinAnsi encoding.
  */
 
 const PT = 72 / 2.54; // points per cm
-export const A4 = { w: 21, h: 29.7 };
-/** Printable frame on each page (cm): content of a tile; pages are trimmed along it. */
+/** The papers the sheet can be tiled on (cm, portrait), with their size as it is known where they are sold. */
+export const PAPERS = {
+  a4: { label: "A4", size: "21 × 29,7 cm", w: 21, h: 29.7 },
+  a3: { label: "A3", size: "29,7 × 42 cm", w: 29.7, h: 42 },
+  letter: { label: "Lettre US", size: "8,5 × 11 po", w: 21.59, h: 27.94 },
+  legal: { label: "Legal US", size: "8,5 × 14 po", w: 21.59, h: 35.56 },
+  tabloid: { label: "Tabloïd", size: "11 × 17 po", w: 27.94, h: 43.18 },
+} as const;
+
+export type PaperId = keyof typeof PAPERS;
+export const PAPER_IDS = Object.keys(PAPERS) as PaperId[];
+export const DEFAULT_PAPER: PaperId = "a4";
+export const isPaper = (v: unknown): v is PaperId => typeof v === "string" && Object.hasOwn(PAPERS, v);
+
+/** Margin kept blank round each page (cm): no printer prints to the edge of the paper. */
 export const PAGE_MARGIN = 1;
-export const TILE = { w: A4.w - 2 * PAGE_MARGIN, h: A4.h - 2 * PAGE_MARGIN };
+
+/** Printable frame of a page of this paper (cm): what a tile holds; pages are trimmed along it. */
+export const tileOf = (paper: PaperId) => ({ w: PAPERS[paper].w - 2 * PAGE_MARGIN, h: PAPERS[paper].h - 2 * PAGE_MARGIN });
+export type Tile = ReturnType<typeof tileOf>;
 
 // Helvetica advance widths (1/1000 em), ASCII 32..126.
 const HELV = [
@@ -149,6 +165,8 @@ export const tileName = (col: number, row: number) => `${colName(col)}${row + 1}
 
 export interface PdfInfo {
   title: string;
+  /** The paper the pages are printed on. */
+  paper: PaperId;
   /** Lines printed on the cover under the title (pieces, allowances…). */
   details: string[];
 }
@@ -173,7 +191,7 @@ function segmentHitsRect(a: P2, b: P2, x0: number, y0: number, x1: number, y1: n
 }
 
 /** Tile grid of a sheet; `used[row][col]` is false for a page with nothing on it (not printed). */
-export function tileGrid(sheet: Sheet): { cols: number; rows: number; used: boolean[][]; pages: number } {
+export function tileGrid(sheet: Sheet, TILE: Tile): { cols: number; rows: number; used: boolean[][]; pages: number } {
   const cols = Math.max(1, Math.ceil(sheet.width / TILE.w - 1e-6));
   const rows = Math.max(1, Math.ceil(sheet.height / TILE.h - 1e-6));
   const used = Array.from({ length: rows }, () => new Array<boolean>(cols).fill(false));
@@ -191,11 +209,12 @@ export function tileGrid(sheet: Sheet): { cols: number; rows: number; used: bool
 }
 
 export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
-  const { cols, rows, used, pages: tiles } = tileGrid(sheet);
+  const paper = PAPERS[info.paper], TILE = tileOf(info.paper);
+  const { cols, rows, used, pages: tiles } = tileGrid(sheet, TILE);
   const pages: Page[] = [];
 
   // ---- Cover: title, instructions, assembly map, test square.
-  const cover = new Page(A4.h);
+  const cover = new Page(paper.h);
   const m = PAGE_MARGIN + 0.5;
   cover.text([m, m + 0.9], info.title, 0.75, { bold: true });
   info.details.forEach((d, i) => cover.text([m, m + 1.7 + i * 0.55], d, 0.38, { gray: 0.25 }));
@@ -210,14 +229,14 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
     "Trait plein : coupe. Tirets : couture. Crans : à faire coïncider d'une pièce à l'autre (doubles côté dos).",
   ];
   for (const s of steps)
-    for (const line of wrap(s, 0.36, A4.w - 2 * m)) {
+    for (const line of wrap(s, 0.36, paper.w - 2 * m)) {
       cover.text([m, y], line, 0.36);
       y += 0.5;
     }
   y += 0.4;
 
   // Assembly map: the whole sheet scaled into the remaining width, with the tile grid.
-  const mapW = A4.w - 2 * m, mapH = A4.h - y - m - 11.5;
+  const mapW = paper.w - 2 * m, mapH = paper.h - y - m - 11.5;
   const k = Math.min(mapW / (cols * TILE.w), mapH / (rows * TILE.h));
   const map = (p: P2): P2 => [m + p[0] * k, y + p[1] * k];
   for (let c = 0; c < cols; c++)
@@ -234,12 +253,12 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   cover.prims(sheet.prims, map, k, (p) => p.kind === "path" && (p.role === "cut" || p.role === "fold"));
 
   // Test square, 1:1.
-  const sq = 10, sx = m, sy = A4.h - m - sq;
+  const sq = 10, sx = m, sy = paper.h - m - sq;
   cover.path([[sx, sy], [sx + sq, sy], [sx + sq, sy + sq], [sx, sy + sq]], true, { width: 0.02, gray: 0 });
   cover.text([sx + sq / 2, sy + sq / 2], "10 cm", 0.8, { anchor: "middle", bold: true });
   cover.text([sx + sq / 2, sy + sq / 2 + 0.8], "carré test", 0.45, { anchor: "middle" });
   cover.text([sx + sq + 0.6, sy + 0.5], "Échelle 1:1", 0.45, { bold: true });
-  cover.text([sx + sq + 0.6, sy + 1.2], `${tiles} pages A4 (plan de ${cols} × ${rows})`, 0.38);
+  cover.text([sx + sq + 0.6, sy + 1.2], `${tiles} pages ${paper.label} (plan de ${cols} × ${rows})`, 0.38);
   cover.text([sx + sq + 0.6, sy + 1.8], `Planche ${(sheet.width / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} × ${(sheet.height / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} m`, 0.38);
   pages.push(cover);
 
@@ -255,7 +274,7 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++) {
       if (!used[r][c]) continue;
-      const page = new Page(A4.h);
+      const page = new Page(paper.h);
       const x0 = c * TILE.w, y0 = r * TILE.h;
       const fx = PAGE_MARGIN, fy = PAGE_MARGIN;
       page.raw("q");
@@ -285,10 +304,10 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
       pages.push(page);
     }
 
-  return assemble(pages, info.title);
+  return assemble(pages, info.title, paper);
 }
 
-function assemble(pages: Page[], title: string): Uint8Array {
+function assemble(pages: Page[], title: string, paper: { w: number; h: number }): Uint8Array {
   const objects: string[] = [];
   const add = (body: string) => objects.push(body); // = 1-based object number
   const catalog = add("<< /Type /Catalog /Pages 2 0 R >>");
@@ -301,7 +320,7 @@ function assemble(pages: Page[], title: string): Uint8Array {
     const stream = add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
     kids.push(
       add(
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(A4.w * PT)} ${n(A4.h * PT)}] ` +
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(paper.w * PT)} ${n(paper.h * PT)}] ` +
           `/Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${stream} 0 R >>`,
       ),
     );

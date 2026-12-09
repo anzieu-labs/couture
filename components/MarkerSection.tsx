@@ -57,9 +57,8 @@ interface Props {
   onFabric: (f: FabricChoice) => void;
 }
 
-/** How much fabric to buy for the pattern, by the fabric's width, and the cutting layout it comes from. */
-export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: Props) {
-  const u = useUnits();
+/** The cutting layout of the pattern on the fabric chosen, and the length to buy for it (`complete`: every piece is in it). */
+export function useMarker(pattern: Pattern | null, cutting: ExportOptions, textile: Textile, fabric: FabricChoice) {
   const oneWay = fabric.oneWay ?? oneWayByDefault(textile);
   // The layout follows the sliders a moment behind rather than holding them back.
   const drawn = useDeferredValue(pattern), width = useDeferredValue(fabric.width);
@@ -67,8 +66,14 @@ export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: P
     () => drawn && planMarker(drawn, cutting.allowances, { width, fold: cutting.fold, oneWay }),
     [drawn, cutting, width, oneWay],
   );
-  const complete = marker && !marker.missing.length && marker.length > 0;
-  const bought = marker ? purchaseLength(marker.length) : 0;
+  const complete = !!marker && !marker.missing.length && marker.length > 0;
+  return { marker, oneWay, complete, bought: marker ? purchaseLength(marker.length) : 0 };
+}
+
+/** How much fabric to buy for the pattern, by the fabric's width, and the cutting layout it comes from. */
+export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: Props) {
+  const u = useUnits();
+  const { marker, oneWay, complete, bought } = useMarker(pattern, cutting, textile, fabric);
   return (
     <Section title="Métrage" aside={textile.name}>
       <div className="space-y-4">

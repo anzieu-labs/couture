@@ -56,9 +56,19 @@ interface Props {
 const NO_HIGHLIGHT: ReadonlySet<string> = new Set();
 /** A piece pointed at, here or on the 3D garment: the accent colour over white, as light as the garment's tint (lib/viewer/PatternOverlay.ts). */
 const PIECE_TINT = "#ecd1c5";
-const GAP = 8; // cm between pieces
-const ROW_GAP = 14; // cm between rows of pieces: their names are written above them
-const MARGIN = 6; // cm round the pieces when they are framed
+const GAP = 15; // cm between pieces: each has its upright ruler on its left
+const ROW_GAP = 19; // cm between rows of pieces: their names are written above them, their level ruler under them
+/** Room round the pieces when they are framed (cm): their rulers on the left and under them, their names above. */
+const PAD = { left: 14, right: 4, top: 10, bottom: 12 };
+/**
+ * Tracing a piece by hand: where each of its points is, read on two rulers — one under the
+ * piece, one on its left. How far off the piece the rulers are and the size of their figures
+ * (screen px, and cm at most: zoomed out, they stay between the pieces); how far from the
+ * curve the line through a curve's marks may pass (cm, and a share of the curve's span: a
+ * long hem takes fewer marks than its length would); positions told as one (cm); how near a
+ * mark the pointer shows where it is (px); the width of a figure, as a share of its height.
+ */
+const TRACE = { off: 14, maxOff: 3, font: 10.5, maxFont: 2.6, tolerance: 0.6, span: 0.025, same: 0.05, reach: 9, figure: 0.56 };
 /**
  * The length of each segment of a piece, written along it: how far off the edge (screen px),
  * the size of the figures, and the room along the edge a figure takes (px) — an edge shorter
@@ -207,6 +217,142 @@ function lengthMark(pts: P2[], loop: P2[], off: number, room: number): { x: numb
   return { x: mx + side * off * nx, y: my + side * off * ny, angle, inside: roomy !== undefined };
 }
 
+/** A point a piece is traced through: a corner of its outline, or a mark along a curve. */
+interface TracePoint {
+  x: number;
+  y: number;
+  corner: boolean;
+}
+
+/**
+ * The points to place to trace a piece by hand, in the order of its outline: its corners, and
+ * along each curve as few marks as keep the line drawn through them near the curve
+ * (TRACE.tolerance) — each time the point of the curve farthest from that line.
+ */
+function tracePoints(piece: Piece): TracePoint[] {
+  const out: TracePoint[] = [];
+  const offLine = ([x, y]: P2, [ax, ay]: P2, [bx, by]: P2) => {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+    return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+  };
+  for (const { pts } of piece.edges) {
+    if (pts.length < 2) continue;
+    const a = pts[0], b = pts[pts.length - 1];
+    const tolerance = Math.max(TRACE.tolerance, TRACE.span * Math.hypot(b[0] - a[0], b[1] - a[1]));
+    const between = (i: number, j: number) => {
+      let far = -1, most = tolerance;
+      for (let k = i + 1; k < j; k++) {
+        const d = offLine(pts[k], pts[i], pts[j]);
+        if (d > most) [most, far] = [d, k];
+      }
+      if (far < 0) return;
+      between(i, far);
+      out.push({ x: pts[far][0], y: pts[far][1], corner: false });
+      between(far, j);
+    };
+    out.push({ x: a[0], y: a[1], corner: true });
+    between(0, pts.length - 1);
+  }
+  return out;
+}
+
+/**
+ * The marks of a ruler: one at each position (`values`, and both ends of the piece), those
+ * told as one put together, each with its distance to `origin` — where there is room to write
+ * it (`room`: what a figure takes along the ruler): the ends first, the far one with the unit
+ * (`symbol`, if any).
+ */
+function rulerMarks(values: number[], lo: number, hi: number, origin: number, room: (label: string) => number, number: (cm: number) => string, symbol?: string): { at: number; label: string | null }[] {
+  const marks: { at: number; label: string | null }[] = [];
+  for (const at of [...values, lo, hi, origin].sort((a, b) => a - b)) if (!marks.length || at - marks[marks.length - 1].at > TRACE.same) marks.push({ at, label: null });
+  const taken: [number, number][] = [];
+  const write = (m: { at: number; label: string | null }, unit = false) => {
+    if (m.label) return;
+    const off = Math.abs(m.at - origin);
+    const label = off <= TRACE.same ? "0" : unit && symbol ? `${number(off)} ${symbol}` : number(off);
+    const half = room(label) / 2;
+    if (taken.some(([from, to]) => m.at + half > from && m.at - half < to)) return;
+    taken.push([m.at - half, m.at + half]);
+    m.label = label;
+  };
+  write(marks[marks.length - 1], true);
+  write(marks[0]);
+  for (const m of marks) write(m);
+  return marks;
+}
+
+/**
+ * The rulers of a piece: one under it for how far across each of its points is, one on its
+ * left for how high — from the bottom left corner of the piece, or from its centre line when
+ * it is symmetric (`centred`). `pin`: the point pointed at (piece cm), led to both rulers,
+ * read on them and written by the point. `box`: the piece's own bounds; `clear`: what the rulers stay off (the cutting line).
+ */
+function Rulers({ points, box, clear, ox, oy, centred, px, number, symbol, pin }: {
+  points: TracePoint[];
+  box: ReturnType<typeof bounds>;
+  clear: ReturnType<typeof bounds>;
+  ox: number;
+  oy: number;
+  centred: boolean;
+  px: (v: number) => number;
+  number: (cm: number) => string;
+  symbol: string;
+  pin: P2 | null;
+}) {
+  const off = Math.min(px(TRACE.off), TRACE.maxOff), font = Math.min(px(TRACE.font), TRACE.maxFont), tick = 0.4 * font;
+  const x0 = centred ? 0 : box.minX, y0 = box.minY;
+  const under = oy - clear.minY + off, left = ox + clear.minX - off;
+  const across = rulerMarks(points.map((p) => p.x), box.minX, box.maxX, x0, (label) => (label.length * TRACE.figure + 0.8) * font, number, symbol);
+  // The unit is written once, under the piece: the upright ruler's figures are kept short, between the pieces.
+  const up = rulerMarks(points.map((p) => p.y), box.minY, box.maxY, y0, () => 1.35 * font, number);
+  const figures = { fontSize: font, fill: "var(--color-muted)", stroke: "none", className: "tabular-nums" };
+  const read = { ...figures, fill: "#c0643e", fontWeight: 600, stroke: "var(--color-canvas)", strokeWidth: 0.45 * font, strokeLinejoin: "round" as const, paintOrder: "stroke" };
+  return (
+    <g pointerEvents="none" fill="none" stroke="var(--color-muted)" strokeWidth={Math.min(px(1), font / 8)}>
+      <line x1={ox + box.minX} y1={under} x2={ox + box.maxX} y2={under} />
+      {across.map((m) => (
+        <g key={m.at}>
+          <line x1={ox + m.at} y1={under - tick} x2={ox + m.at} y2={under + tick} />
+          {m.label && (
+            <text x={ox + m.at} y={under + tick + 0.3 * font} textAnchor="middle" dominantBaseline="hanging" {...figures}>
+              {m.label}
+            </text>
+          )}
+        </g>
+      ))}
+      <line x1={left} y1={oy - box.maxY} x2={left} y2={oy - box.minY} />
+      {up.map((m) => (
+        <g key={m.at}>
+          <line x1={left - tick} y1={oy - m.at} x2={left + tick} y2={oy - m.at} />
+          {m.label && (
+            <text x={left - tick - 0.4 * font} y={oy - m.at} textAnchor="end" dominantBaseline="central" {...figures}>
+              {m.label}
+            </text>
+          )}
+        </g>
+      ))}
+      {pin && (
+        <g stroke="#c0643e">
+          <path d={`M${left} ${oy - pin[1]}H${ox + pin[0]}V${under}`} strokeDasharray={`${0.35 * font} ${0.3 * font}`} />
+          <line x1={ox + pin[0]} y1={under - tick} x2={ox + pin[0]} y2={under + tick} />
+          <line x1={left - tick} y1={oy - pin[1]} x2={left + tick} y2={oy - pin[1]} />
+          <text x={ox + pin[0]} y={under + tick + 0.3 * font} textAnchor="middle" dominantBaseline="hanging" {...read}>
+            {number(Math.abs(pin[0] - x0))}
+          </text>
+          <text x={left - tick - 0.4 * font} y={oy - pin[1]} textAnchor="end" dominantBaseline="central" {...read}>
+            {number(Math.abs(pin[1] - y0))}
+          </text>
+          {/* And by the point itself: zoomed in, the rulers may be out of sight. */}
+          <text x={ox + pin[0] + 1.1 * font} y={oy - pin[1] - 1.1 * font} {...read} stroke="white">
+            ↔ {number(Math.abs(pin[0] - x0))} · ↕ {number(Math.abs(pin[1] - y0))} {symbol}
+          </text>
+        </g>
+      )}
+    </g>
+  );
+}
+
 /**
  * Interactive 2D pattern editor: drag the draft's points and curve handles (on the right half).
  * The same points can be dragged on the garment in 3D (lib/viewer/PatternOverlay.ts): the edits
@@ -224,6 +370,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   const committed = useMemo(() => garment.draft(measures, params, edits), [garment, measures, params, edits]);
   const colorOf = useMemo(() => edgeColorer(pattern), [pattern]);
   const issues = useMemo(() => patternIssues(pattern), [pattern]);
+  const traces = useMemo(() => new Map(pattern.pieces.map((p) => [p.id, tracePoints(p)])), [pattern]);
   const checks = useMemo(() => seamChecks(pattern), [pattern]);
   const cuts = useMemo(
     () => (allowances.seam > 0 || allowances.hem > 0 ? cutPieces(pattern, allowances, { fold: false }) : []),
@@ -261,7 +408,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
       });
       const width = Math.max(...rows.map((row) => row.reduce((w, box) => w + box.w, 0) + GAP * (row.length - 1)));
       const height = rows.reduce((h, row) => h + Math.max(...row.map((box) => box.h)), 0) + ROW_GAP * (rows.length - 1);
-      const scale = Math.min(room / (width + 2 * MARGIN), 1 / (height + 2 * MARGIN + 4));
+      const scale = Math.min(room / (width + PAD.left + PAD.right), 1 / (height + PAD.top + PAD.bottom));
       // Fewer rows when it makes no difference: the pieces read from left to right.
       if (!best || scale > best.scale * 1.03) best = { rows, width, height, scale };
     }
@@ -284,15 +431,14 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   const editable = useMemo(() => new Set(committed.handles.map((h) => h.piece)), [committed]);
   const fit = useCallback((): View | null => {
     if (!size || size.w === 0 || size.h === 0) return null;
-    const m = MARGIN; // room for allowances and names
     const focus = layout.slots.filter((sl) => editable.has(sl.id));
     const slots = focus.length ? focus : layout.slots;
     const left = Math.min(...slots.map((sl) => sl.left)), right = Math.max(...slots.map((sl) => sl.left + sl.w));
     const top = Math.min(...slots.map((sl) => sl.top)), bottom = Math.max(...slots.map((sl) => sl.top + sl.h));
-    const bw = right - left + 2 * m, bh = bottom - top + 2 * m + 4;
+    const bw = right - left + PAD.left + PAD.right, bh = bottom - top + PAD.top + PAD.bottom;
     const h = Math.max(size.h - INSET.top - INSET.bottom, size.h / 2), above = (size.h - h) * (INSET.top / (INSET.top + INSET.bottom));
     const s = Math.min(size.w / bw, h / bh);
-    return { s, x: left - m - (size.w / s - bw) / 2, y: top - m - 4 - (h / s - bh) / 2 - above / s };
+    return { s, x: left - PAD.left - (size.w / s - bw) / 2, y: top - PAD.top - (h / s - bh) / 2 - above / s };
   }, [size, layout, editable]);
   if (!view && size && fit()) setView(fit());
   // The pieces put in other rows (the panel changed shape): framed again, they are elsewhere.
@@ -344,6 +490,9 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   const [hoverSeam, setHoverSeam] = useState<string | null>(null);
   // The piece under the pointer, on the drawing or in the list of pieces (its id).
   const [hotPiece, setHotPiece] = useState<string | null>(null);
+  // The rulers round each piece (where its points are, to trace it by hand), and the mark pointed at: read on them.
+  const [tracing, setTracing] = useState(true);
+  const [probe, setProbe] = useState<{ piece: string; index: number } | null>(null);
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState<string | "pan" | null>(null);
   // The "Fermoir" tool: null when off; `a`: its first end, once clicked.
@@ -717,6 +866,10 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
               // Pointed at, here or on the garment in 3D: tinted, as it is there.
               const hot = piece.name === shownPiece;
               const fill = bad ? "#fdecea" : hot ? PIECE_TINT : "white";
+              // The point read on the rulers: the mark pointed at, or the point of the draft pointed at, dragged or selected.
+              const trace = traces.get(slot.id) ?? [];
+              const marked = probe?.piece === slot.id ? trace[probe.index] : undefined;
+              const pin: P2 | null = marked ? [marked.x, marked.y] : focus && !focus.anchor && focus.piece === slot.id ? focus.pos : null;
               return (
                 <g key={slot.id} onPointerEnter={() => setHotPiece(slot.id)} onPointerLeave={() => setHotPiece((id) => (id === slot.id ? null : id))}>
                   <text x={slot.ox} y={slot.oy - b.maxY - px(14)} textAnchor="middle" fontSize={px(12)} fill={hot ? "#c0643e" : "var(--color-muted)"} fontWeight={600}>
@@ -743,6 +896,29 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                       <polyline key={e.id} data-edge={`${piece.id}/${e.id}`} points={e.pts.map(T).join(" ")} fill="none" stroke={c ?? "#c0643e"} strokeWidth={px(hi ? 6 : 2.5)} strokeLinecap="round" strokeOpacity={highlighted.size && !hi ? 0.35 : 1} />
                     ) : null;
                   })}
+                  {/* Where each point is, to trace the piece by hand: read on the rulers, clear of the cutting line. */}
+                  {tracing && (
+                    <Rulers
+                      points={trace}
+                      box={b}
+                      clear={cut ? bounds([...outline(piece), ...cut.cutLine]) : b}
+                      ox={slot.ox}
+                      oy={slot.oy}
+                      centred={piece.symmetric}
+                      px={px}
+                      number={u.number}
+                      symbol={u.symbol}
+                      pin={pin}
+                    />
+                  )}
+                  {tracing &&
+                    trace.map((p, i) => (
+                      <g key={`m${i}`} onPointerEnter={() => setProbe({ piece: slot.id, index: i })} onPointerLeave={() => setProbe((at) => (at?.piece === slot.id && at.index === i ? null : at))}>
+                        <circle cx={p.x + slot.ox} cy={slot.oy - p.y} r={px(TRACE.reach)} fill="transparent" />
+                        {/* A mark along a curve: the curve is drawn through them. */}
+                        {!p.corner && <circle cx={p.x + slot.ox} cy={slot.oy - p.y} r={px(2.5)} fill="var(--color-muted)" stroke="white" strokeWidth={px(1)} />}
+                      </g>
+                    ))}
                   {/* The length of each segment (the finished edge, without its allowance), along it. */}
                   {segments(piece, (edge) => colorOf(piece.id, edge) !== null).map((seg) => {
                     const label = u.length(polylineLength(seg.pts));
@@ -991,6 +1167,9 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
           <IconButton label="Recadrer : afficher toutes les pièces" onClick={() => setView(fit())}>
             <path d="M4 7.5V4h3.5M12.5 4H16v3.5M16 12.5V16h-3.5M7.5 16H4v-3.5" />
           </IconButton>
+          <IconButton label="Règles de traçage : la position de chaque point, pour reporter la pièce à la main" aria-pressed={tracing} active={tracing} onClick={() => setTracing((on) => !on)}>
+            <path d="M3 13 13 3l4 4L7 17zM6.5 9.5 8 11M9 7l1.5 1.5M11.5 4.5 13 6" />
+          </IconButton>
           <span className="mx-0.5 h-4 w-px shrink-0 bg-line" aria-hidden />
           <IconButton label="Gestes et raccourcis" aria-expanded={help} active={help} onClick={() => { setAdding(false); setHelp((h) => !h); }}>
             <path d="M7.5 7.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8" />
@@ -1011,6 +1190,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                     ["Flèches", "1 mm (Maj : 1 cm)"],
                   ]
               )
+                .concat([["Pointer un point ou un repère de courbe", "sa position sur les règles : ↔ depuis le milieu (ou le bord gauche), ↕ depuis le bas"]])
                 .concat([
                   ["Glisser le fond", "déplacer la vue"],
                   ["Molette", "zoom"],
