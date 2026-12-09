@@ -2,6 +2,7 @@ import { allowanceNote, cutPieces, type Allowances, type CutPiece } from "../mar
 import { layoutShelves, pieceBlock, rotateBlock, testSquareBlock, type Block, type Sheet } from "../sheet";
 import type { P2 } from "../curves";
 import type { Pattern } from "../types";
+import { formatLength, type Units } from "../../units";
 import { piecesToDxf } from "./dxf";
 import { DEFAULT_PAPER, sheetToPdf, tileGrid, tileOf, type PaperId, type Tile } from "./pdf";
 
@@ -18,6 +19,11 @@ export interface ExportOptions {
   reduce?: number;
   /** The paper the PDF is tiled on (A4 when left out). */
   paper?: PaperId;
+  /**
+   * The unit the lengths written on the files are told in (cm when left out): size, allowances,
+   * test square. What is drawn stays at scale 1 whatever the unit, and the DXF in millimetres.
+   */
+  units?: Units;
 }
 
 /** The smallest miniature: dimensions divided by this. */
@@ -95,40 +101,46 @@ function summary(pieces: CutPiece[]): string {
   return pieces.map((p) => `${p.name} ×${p.quantity}${p.onFold ? " (au pli)" : ""}`).join(", ");
 }
 
-function stamp(pattern: Pattern, measuresNote: string): string {
-  return `${pattern.name} · ${measuresNote} · ${new Date().toLocaleDateString("fr-FR")}`;
+/** The size the pattern was drafted to, its lengths in the unit: "poitrine finie 96 cm · longueur 68 cm". */
+function sizeNote(pattern: Pattern, units: Units = "cm"): string {
+  return pattern.sizeNote.map((part) => (typeof part === "string" ? part : `${part.label} ${formatLength(part.cm, units, 0)}`)).join(" · ");
 }
 
-export function exportPdf(full: Pattern, o: ExportOptions, measuresNote: string): Blob {
+function stamp(pattern: Pattern, units?: Units): string {
+  return `${pattern.name} · ${sizeNote(pattern, units)} · ${new Date().toLocaleDateString("fr-FR")}`;
+}
+
+export function exportPdf(full: Pattern, o: ExportOptions): Blob {
   const { pattern, text, mini, labelled } = drawn(full, o);
-  const pieces = cutPieces(pattern, o.allowances, { fold: o.fold }).map(labelled);
+  const pieces = cutPieces(pattern, o.allowances, { fold: o.fold, units: o.units }).map(labelled);
   const paper = o.paper ?? DEFAULT_PAPER;
   const sheet = packForTiles(pieces.map((p) => pieceBlock(p, "print", text)), tileOf(paper), true);
   const bytes = sheetToPdf(sheet, {
     title: pattern.name,
     paper,
-    details: [stamp(pattern, measuresNote), `Pièces : ${summary(pieces)}`, allowanceNote(o.allowances), ...mini],
+    units: o.units,
+    details: [stamp(pattern, o.units), `Pièces : ${summary(pieces)}`, allowanceNote(o.allowances, o.units), ...mini],
   });
   return new Blob([bytes as BlobPart], { type: "application/pdf" });
 }
 
-export function exportSvg(full: Pattern, o: ExportOptions, measuresNote: string): Blob {
+export function exportSvg(full: Pattern, o: ExportOptions): Blob {
   const { pattern, text, mini, labelled } = drawn(full, o);
-  const pieces = cutPieces(pattern, o.allowances, { fold: o.fold }).map(labelled);
+  const pieces = cutPieces(pattern, o.allowances, { fold: o.fold, units: o.units }).map(labelled);
   const blocks = [
-    testSquareBlock(pattern.name, [stamp(pattern, measuresNote), `Pièces : ${summary(pieces)}`, allowanceNote(o.allowances), ...mini, "Échelle 1:1 — imprimer à 100 %"]),
+    testSquareBlock(pattern.name, [stamp(pattern, o.units), `Pièces : ${summary(pieces)}`, allowanceNote(o.allowances, o.units), ...mini, "Échelle 1:1 — imprimer à 100 %"], o.units),
     ...pieces.map((p) => pieceBlock(p, "print", text)),
   ];
   const sheet = packForTiles(blocks, tileOf(DEFAULT_PAPER));
   return new Blob([sheetToSvg(sheet, pattern.name)], { type: "image/svg+xml" });
 }
 
-export function exportDxf(full: Pattern, o: ExportOptions, measuresNote: string): Blob {
+export function exportDxf(full: Pattern, o: ExportOptions): Blob {
   const { pattern, mini } = drawn(full, o);
-  const pieces = cutPieces(pattern, o.allowances, { fold: false });
+  const pieces = cutPieces(pattern, o.allowances, { fold: false, units: o.units });
   const hasAllowance = o.allowances.seam > 0 || o.allowances.hem > 0;
-  const sizeNote = mini.length ? `${measuresNote} · dimensions ÷${o.reduce!.toLocaleString("fr-FR")}` : measuresNote;
-  return new Blob([piecesToDxf(pieces, { style: pattern.name, sizeNote, hasAllowance })], { type: "application/dxf" });
+  const size = mini.length ? `${sizeNote(pattern, o.units)} · dimensions ÷${o.reduce!.toLocaleString("fr-FR")}` : sizeNote(pattern, o.units);
+  return new Blob([piecesToDxf(pieces, { style: pattern.name, sizeNote: size, hasAllowance })], { type: "application/dxf" });
 }
 
 export function download(blob: Blob, filename: string) {

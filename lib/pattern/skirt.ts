@@ -137,7 +137,7 @@ export function draftSkirt(b: BodyMeasures, p: SkirtParams = DEFAULT_SKIRT, edit
       { label: "Taille → hanche", value: hd },
       { label: "Évasement", value: front.HE[0] - front.HS[0] },
     ],
-    sizeNote: `taille ${waist.toFixed(0)} cm · longueur ${length.toFixed(0)} cm`,
+    sizeNote: [{ label: "taille", cm: waist }, { label: "longueur", cm: length }],
     checks: [{ seam: "side+", label: "Côté", kind: "match" }],
   };
 }

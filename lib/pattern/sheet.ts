@@ -1,5 +1,6 @@
 import type { P2 } from "./curves";
 import { pieceBounds, type CutPiece } from "./markings";
+import { noteLength, TEST_SQUARE, type Units } from "../units";
 
 /**
  * Drawing of cut pieces on a sheet, as backend-neutral primitives (cm, x right,
@@ -188,15 +189,18 @@ export function pieceBlock(piece: CutPiece, detail: "print" | "preview", text = 
   };
 }
 
-/** 10 cm × 10 cm square to check the print scale, with the pattern's title. */
-export function testSquareBlock(title: string, lines: string[]): Block {
-  const s = 10;
+/** What the test square says it measures: "10 cm", "4 po". */
+export const testSquareLabel = (units: Units) => noteLength(TEST_SQUARE[units], units, 0);
+
+/** Square to check the print scale (10 cm, or 4 in: TEST_SQUARE), with the pattern's title. */
+export function testSquareBlock(title: string, lines: string[], units: Units = "cm"): Block {
+  const s = TEST_SQUARE[units];
   return {
     w: s + 0.1,
     h: s + 1.4 + lines.length * 0.6,
     draw: (x, y) => [
       { kind: "path", pts: [[x, y], [x + s, y], [x + s, y + s], [x, y + s]], closed: true, role: "mark" },
-      { kind: "text", at: [x + s / 2, y + s / 2 - 0.3], text: "10 cm", size: 0.8, anchor: "middle", bold: true, role: "text" },
+      { kind: "text", at: [x + s / 2, y + s / 2 - 0.3], text: testSquareLabel(units), size: 0.8, anchor: "middle", bold: true, role: "text" },
       { kind: "text", at: [x + s / 2, y + s / 2 + 0.6], text: "carré test", size: 0.45, anchor: "middle", role: "text" },
       { kind: "text", at: [x, y + s + 0.9], text: title, size: 0.5, anchor: "start", bold: true, role: "text" },
       ...lines.map((t, i): Prim => ({ kind: "text", at: [x, y + s + 1.6 + i * 0.6], text: t, size: 0.38, anchor: "start", role: "text" })),

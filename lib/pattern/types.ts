@@ -176,6 +176,9 @@ export interface Handle {
   axis: "free" | "vertical" | "horizontal";
 }
 
+/** A part of a pattern's size description: words, or a length (cm) written in the unit of the settings. */
+export type SizePart = string | { label: string; cm: number };
+
 /** Seam whose two sides are compared in the editor ("match": same length; "ease": b − a). */
 export interface SeamCheck {
   seam: string;
@@ -197,7 +200,7 @@ export interface Pattern {
   /** Key dimensions, for display (cm). */
   dims: { label: string; value: number }[];
   /** Short size description (exports). */
-  sizeNote: string;
+  sizeNote: SizePart[];
   checks: SeamCheck[];
   /** Simulation hints. */
   sim?: {

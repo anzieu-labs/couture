@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { PAPER_IDS, PAPERS } from "@/lib/pattern/export";
+import { testSquareLabel } from "@/lib/pattern/sheet";
 import { formatLength, UNIT_NAME, UNITS } from "@/lib/units";
 import { setSettings, useSettings } from "./hooks/useSettings";
 import { Section } from "./Section";
@@ -58,7 +59,8 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-muted">
             Mensurations, cotes du patron, marges et métrage s&apos;affichent et se saisissent dans cette unité ({formatLength(92, "cm", 0)} = {formatLength(92, "in", 0)}). Les fichiers
-            exportés (PDF, SVG, DXF) restent à l&apos;échelle 1, avec leur carré test de 10 cm ; l&apos;assistant, lui, parle en centimètres.
+            exportés restent à l&apos;échelle 1 : ce qui y est écrit (taille, marges, carré test de {testSquareLabel(settings.units)}) suit l&apos;unité, le DXF reste tracé en
+            millimètres ; l&apos;assistant, lui, parle en centimètres.
           </p>
         </Section>
 

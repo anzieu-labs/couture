@@ -1,9 +1,10 @@
 import type { P2 } from "../curves";
-import type { Prim, Role, Sheet } from "../sheet";
+import { testSquareLabel, type Prim, type Role, type Sheet } from "../sheet";
+import { lengthNumber, TEST_SQUARE, UNIT_SYMBOL, type Units } from "../../units";
 
 /**
  * Minimal vector PDF writer (no dependency): a 1:1 sheet tiled on pages of the paper chosen,
- * preceded by a cover page (assembly map, instructions, 10 cm test square).
+ * preceded by a cover page (assembly map, instructions, test square of 10 cm or 4 in).
  * Fonts: the standard Helvetica / Helvetica-Bold (not embedded), WinAnsi encoding.
  */
 
@@ -169,6 +170,8 @@ export interface PdfInfo {
   paper: PaperId;
   /** Lines printed on the cover under the title (pieces, allowances…). */
   details: string[];
+  /** The unit the cover tells its lengths in: the test square and the size of the sheet (cm when left out). */
+  units?: Units;
 }
 
 /** Does the segment ab cross the rectangle (Liang–Barsky)? */
@@ -210,6 +213,8 @@ export function tileGrid(sheet: Sheet, TILE: Tile): { cols: number; rows: number
 
 export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   const paper = PAPERS[info.paper], TILE = tileOf(info.paper);
+  const units = info.units ?? "cm";
+  const sq = TEST_SQUARE[units];
   const { cols, rows, used, pages: tiles } = tileGrid(sheet, TILE);
   const pages: Page[] = [];
 
@@ -222,7 +227,7 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   const steps = [
     `1. Imprimer les ${tiles + 1} pages à 100 % (« taille réelle », sans ajustement à la page), en portrait.` +
       (tiles < cols * rows ? " Les cases grisées du plan sont vides : elles ne sont pas imprimées." : ""),
-    "2. Vérifier le carré test ci-dessous : il doit mesurer exactement 10 cm de côté.",
+    `2. Vérifier le carré test ci-dessous : il doit mesurer exactement ${testSquareLabel(units)} de côté.`,
     "3. Couper chaque page le long du cadre, sur ses bords droit et bas.",
     `4. Poser chaque page coupée sur la suivante, bord coupé sur le cadre (les triangles forment des losanges) : ` +
       `${tileName(0, 0)} sur ${tileName(1, 0)}… rangée par rangée, puis les rangées entre elles.`,
@@ -236,7 +241,7 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   y += 0.4;
 
   // Assembly map: the whole sheet scaled into the remaining width, with the tile grid.
-  const mapW = paper.w - 2 * m, mapH = paper.h - y - m - 11.5;
+  const mapW = paper.w - 2 * m, mapH = paper.h - y - m - sq - 1.5;
   const k = Math.min(mapW / (cols * TILE.w), mapH / (rows * TILE.h));
   const map = (p: P2): P2 => [m + p[0] * k, y + p[1] * k];
   for (let c = 0; c < cols; c++)
@@ -253,13 +258,15 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   cover.prims(sheet.prims, map, k, (p) => p.kind === "path" && (p.role === "cut" || p.role === "fold"));
 
   // Test square, 1:1.
-  const sq = 10, sx = m, sy = paper.h - m - sq;
+  const sx = m, sy = paper.h - m - sq;
   cover.path([[sx, sy], [sx + sq, sy], [sx + sq, sy + sq], [sx, sy + sq]], true, { width: 0.02, gray: 0 });
-  cover.text([sx + sq / 2, sy + sq / 2], "10 cm", 0.8, { anchor: "middle", bold: true });
+  cover.text([sx + sq / 2, sy + sq / 2], testSquareLabel(units), 0.8, { anchor: "middle", bold: true });
   cover.text([sx + sq / 2, sy + sq / 2 + 0.8], "carré test", 0.45, { anchor: "middle" });
   cover.text([sx + sq + 0.6, sy + 0.5], "Échelle 1:1", 0.45, { bold: true });
   cover.text([sx + sq + 0.6, sy + 1.2], `${tiles} pages ${paper.label} (plan de ${cols} × ${rows})`, 0.38);
-  cover.text([sx + sq + 0.6, sy + 1.8], `Planche ${(sheet.width / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} × ${(sheet.height / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} m`, 0.38);
+  // The sheet's size: in metres as fabric and paper rolls are told, or in inches.
+  const side = (cm: number) => (units === "in" ? lengthNumber(cm, units, 0) : (cm / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 }));
+  cover.text([sx + sq + 0.6, sy + 1.8], `Planche ${side(sheet.width)} × ${side(sheet.height)} ${units === "in" ? UNIT_SYMBOL.in : "m"}`, 0.38);
   pages.push(cover);
 
   // ---- Tiles. Only the primitives whose box meets the tile are written (texts: a generous box).

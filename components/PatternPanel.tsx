@@ -179,7 +179,7 @@ function ExportStep({
     // Let the button repaint before the (synchronous) layout search.
     setTimeout(() => {
       try {
-        download(e.run(cut, { ...cutting, reduce, paper }, cut.sizeNote), `${slug(cut.name)}${reduce > 1 ? `-mini-${reduce}` : ""}.${e.ext}`);
+        download(e.run(cut, { ...cutting, reduce, paper, units: u.units }), `${slug(cut.name)}${reduce > 1 ? `-mini-${reduce}` : ""}.${e.ext}`);
       } finally {
         setBusy(null);
       }

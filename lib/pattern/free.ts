@@ -190,7 +190,7 @@ export function draftFree(free: FreePattern, edits: PatternEdits, name = "Patron
     seams: seams.map((s, k): Seam => ({ id: seamId(s, k), a: { ...s.a, reverse: false }, b: { ...s.b, reverse: s.reverse } })),
     handles,
     dims: pieces.slice(0, 6).map((p) => ({ label: `${p.name} · contour`, value: polylineLength(p.edges.flatMap((e) => e.pts)) })),
-    sizeNote: `${pieces.length} pièce${pieces.length > 1 ? "s" : ""}, ${seams.length} couture${seams.length > 1 ? "s" : ""}`,
+    sizeNote: [`${pieces.length} pièce${pieces.length > 1 ? "s" : ""}, ${seams.length} couture${seams.length > 1 ? "s" : ""}`],
     checks: seams.map((s, k) => ({ seam: seamId(s, k), label: `${nameOf(s.a.piece)} ↔ ${nameOf(s.b.piece)}`, kind: "match" as const })),
   };
 }

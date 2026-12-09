@@ -248,7 +248,7 @@ export function draftTShirt(b: BodyMeasures, p: TShirtParams = DEFAULT_TSHIRT, e
           ]
         : []),
     ],
-    sizeNote: `poitrine finie ${chest.toFixed(0)} cm · longueur ${length.toFixed(0)} cm`,
+    sizeNote: [{ label: "poitrine finie", cm: chest }, { label: "longueur", cm: length }],
     checks: [
       { seam: "shoulder+", label: "Épaule", kind: "match" },
       { seam: "side+", label: "Côté", kind: "match" },

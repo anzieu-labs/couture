@@ -1,7 +1,8 @@
 /**
  * The unit lengths are shown in. Everything is worked out and kept in centimetres (patterns,
- * measurements, the simulation, the exports); only what is written on screen, and what is typed
- * into a measurement, follows the unit chosen in the settings (components/hooks/useSettings.ts).
+ * measurements, the simulation, the geometry of the exports); only what is written, on screen and
+ * on an exported pattern, and what is typed into a measurement, follows the unit chosen in the
+ * settings (components/hooks/useSettings.ts).
  */
 export type Units = "cm" | "in";
 
@@ -29,6 +30,13 @@ export const lengthNumber = (cm: number, units: Units, digits = 1) => number(fro
 
 /** A length in cm, written in the unit: "92,5 cm", "36,42 po". */
 export const formatLength = (cm: number, units: Units, digits = 1) => `${lengthNumber(cm, units, digits)} ${UNIT_SYMBOL[units]}`;
+
+/** A length in cm as a note printed on a pattern, without the decimals it does not need: "1 cm", "0,39 po". */
+export const noteLength = (cm: number, units: Units, digits = 1) =>
+  `${fromCm(cm, units).toLocaleString("fr-FR", { maximumFractionDigits: unitDigits(digits, units) })} ${UNIT_SYMBOL[units]}`;
+
+/** Side of the square printed on a pattern to check the scale of the print (cm): a round length of the unit, to hold a ruler against. */
+export const TEST_SQUARE: Record<Units, number> = { cm: 10, in: 4 * CM_PER_INCH };
 
 /** A length of fabric in cm, as it is bought: by the metre, or in inches (no yards: asked on 2026-12-08). */
 export const formatFabricLength = (cm: number, units: Units) => (units === "in" ? formatLength(cm, units, 0) : `${number(cm / 100, 2)} m`);

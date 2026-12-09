@@ -1,5 +1,6 @@
 import { polylineLength, type P2 } from "./curves";
 import { seamKinds, type Edge, type EdgeAllowance, type Pattern, type Piece } from "./types";
+import { noteLength, type Units } from "../units";
 
 /**
  * Turns the net pattern (stitching lines, as simulated) into cutting pieces:
@@ -255,18 +256,17 @@ function halfPiece(piece: Piece): Piece {
 
 const allowanceOf = (a: EdgeAllowance, al: Allowances) => (a === "seam" ? al.seam : a === "hem" ? al.hem : 0);
 
-const fmt = (cm: number) => `${cm.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} cm`;
-
-export function allowanceNote(al: Allowances): string {
+export function allowanceNote(al: Allowances, units: Units = "cm"): string {
   if (al.seam === 0 && al.hem === 0) return "Sans marges de couture";
-  return `Marges ${fmt(al.seam)} · ourlets ${fmt(al.hem)} incluses`;
+  return `Marges ${noteLength(al.seam, units)} · ourlets ${noteLength(al.hem, units)} incluses`;
 }
 
 /**
  * Cutting pieces of a pattern. The duplicate sleeve is dropped (quantity 2); with
- * `fold`, the symmetric body pieces are halved and cut on the fold.
+ * `fold`, the symmetric body pieces are halved and cut on the fold. `units`: the unit
+ * the notes written on the pieces tell their allowances in (cm when left out).
  */
-export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolean }): CutPiece[] {
+export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolean; units?: Units }): CutPiece[] {
   const seen = new Set<string>();
   const out: CutPiece[] = [];
   const kinds = seamKinds(pattern);
@@ -323,7 +323,7 @@ export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolea
       fold,
       foldSegment,
       label: piece.label,
-      notes: [pattern.name, cutNote, allowanceNote(al)],
+      notes: [pattern.name, cutNote, allowanceNote(al, opts.units)],
     });
   }
   return out;

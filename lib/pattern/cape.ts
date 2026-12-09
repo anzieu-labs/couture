@@ -232,7 +232,7 @@ export function draftCape(b: BodyMeasures, p: CapeParams = DEFAULT_CAPE, edits: 
           ]
         : []),
     ],
-    sizeNote: `longueur ${L.toFixed(0)} cm · encolure ${neckline.toFixed(0)} cm`,
+    sizeNote: [{ label: "longueur", cm: L }, { label: "encolure", cm: neckline }],
     checks: [
       ...(style.hood
         ? ([
