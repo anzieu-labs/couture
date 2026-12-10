@@ -27,7 +27,7 @@ export interface ExportOptions {
 }
 
 /** The smallest miniature: dimensions divided by this. */
-export const MAX_REDUCE = 5;
+export const MAX_REDUCE = 10;
 
 /**
  * The pattern with every dimension divided by k: a miniature, to try the assembly on a scrap
