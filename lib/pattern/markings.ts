@@ -304,10 +304,11 @@ function removeLoops(outline: CutPoint[]): CutPoint[] {
 /**
  * A half piece's cutting line, stopped at the fold (x = 0). An allowance wider than the
  * neckline is deep (a miniature) fills it and spills over the centre line: what is past the
- * fold is the other half's, and the fold runs the whole height of what is left.
+ * fold is the other half's, and the fold runs the whole height of what is left. (A hem's
+ * mirrored corner may sit a few hundredths of a millimetre past the fold: left as it is.)
  */
 function stopAtFold({ cut, turns }: { cut: P2[]; turns: number[] }): { cut: P2[]; turns: number[] } {
-  if (!cut.some((q) => q[0] < -0.01)) return { cut, turns };
+  if (!cut.some((q) => q[0] < -0.005)) return { cut, turns };
   const kept: { p: P2; turn: boolean }[] = [];
   cut.forEach((a, i) => {
     const b = cut[(i + 1) % cut.length];

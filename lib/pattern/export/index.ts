@@ -2,7 +2,7 @@ import { allowanceNote, cutPieces, type Allowances, type CutPiece } from "../mar
 import { layoutShelves, pieceBlock, rotateBlock, testSquareBlock, type Block, type Sheet } from "../sheet";
 import type { P2 } from "../curves";
 import type { Pattern } from "../types";
-import { formatLength, type Units } from "../../units";
+import { formatLength, noteLength, type Units } from "../../units";
 import { piecesToDxf } from "./dxf";
 import { DEFAULT_PAPER, sheetToPdf, tileGrid, tileOf, type PaperId, type Tile } from "./pdf";
 
@@ -31,8 +31,8 @@ export const MAX_REDUCE = 10;
 
 /**
  * The pattern with every dimension divided by k: a miniature, to try the assembly on a scrap
- * of fabric or a single sheet of paper. Only the stitching lines shrink: the allowances are
- * added afterwards at their own width, so that the miniature can still be sewn. It says what
+ * of fabric or a single sheet of paper. Only the stitching lines shrink here: the allowances
+ * are added afterwards, narrowed as far as can still be sewn (`miniAllowances`). It says what
  * it is in its name, which every piece and every file carries.
  */
 export function miniature(pattern: Pattern, k: number): Pattern {
@@ -54,8 +54,22 @@ export function miniature(pattern: Pattern, k: number): Pattern {
   };
 }
 
+/** Narrowest allowance of a miniature (cm): under it, a seam can no longer be sewn. */
+export const MINI_ALLOWANCE = 0.5;
+
 /**
- * What an export draws: the pattern, reduced when asked, the size of its labels (smaller on small
+ * The allowances of a miniature: divided like the pattern, but no narrower than can be sewn
+ * (and never wider than asked: an allowance already under that width is kept). At their real
+ * width they would outgrow the pieces: 1 cm round a neckline of 0.7 cm.
+ */
+export function miniAllowances(al: Allowances, k: number): Allowances {
+  if (!(k > 1)) return al;
+  const narrowed = (cm: number) => Math.min(cm, Math.max(MINI_ALLOWANCE, cm / k));
+  return { seam: narrowed(al.seam), hem: narrowed(al.hem) };
+}
+
+/**
+ * What an export draws: the pattern, reduced when asked, its allowances (narrowed with it), the size of its labels (smaller on small
  * pieces), the line that says so, and how its pieces are labelled. A piece of a miniature only says
  * how many to cut (its second note: `cutPieces`): the pattern and the allowances are told once, on
  * the sheet, and there is no room for them on the piece.
@@ -64,8 +78,9 @@ function drawn(pattern: Pattern, o: ExportOptions) {
   const k = o.reduce && o.reduce > 1 ? o.reduce : 1;
   return {
     pattern: miniature(pattern, k),
+    allowances: miniAllowances(o.allowances, k),
     text: Math.min(1, 2.5 / k),
-    mini: k > 1 ? [`Mini patron : dimensions ÷${k.toLocaleString("fr-FR")}, marges à leur largeur réelle`] : [],
+    mini: k > 1 ? [`Mini patron : dimensions ÷${k.toLocaleString("fr-FR")}, marges réduites d'autant (${noteLength(MINI_ALLOWANCE, o.units ?? "cm")} au moins)`] : [],
     labelled: (p: CutPiece): CutPiece => (k > 1 ? { ...p, notes: p.notes.slice(1, 2) } : p),
   };
 }
@@ -111,24 +126,24 @@ function stamp(pattern: Pattern, units?: Units): string {
 }
 
 export function exportPdf(full: Pattern, o: ExportOptions): Blob {
-  const { pattern, text, mini, labelled } = drawn(full, o);
-  const pieces = cutPieces(pattern, o.allowances, { fold: o.fold, units: o.units }).map(labelled);
+  const { pattern, allowances, text, mini, labelled } = drawn(full, o);
+  const pieces = cutPieces(pattern, allowances, { fold: o.fold, units: o.units }).map(labelled);
   const paper = o.paper ?? DEFAULT_PAPER;
   const sheet = packForTiles(pieces.map((p) => pieceBlock(p, "print", text)), tileOf(paper), true);
   const bytes = sheetToPdf(sheet, {
     title: pattern.name,
     paper,
     units: o.units,
-    details: [stamp(pattern, o.units), `Pièces : ${summary(pieces)}`, allowanceNote(o.allowances, o.units), ...mini],
+    details: [stamp(pattern, o.units), `Pièces : ${summary(pieces)}`, allowanceNote(allowances, o.units), ...mini],
   });
   return new Blob([bytes as BlobPart], { type: "application/pdf" });
 }
 
 export function exportSvg(full: Pattern, o: ExportOptions): Blob {
-  const { pattern, text, mini, labelled } = drawn(full, o);
-  const pieces = cutPieces(pattern, o.allowances, { fold: o.fold, units: o.units }).map(labelled);
+  const { pattern, allowances, text, mini, labelled } = drawn(full, o);
+  const pieces = cutPieces(pattern, allowances, { fold: o.fold, units: o.units }).map(labelled);
   const blocks = [
-    testSquareBlock(pattern.name, [stamp(pattern, o.units), `Pièces : ${summary(pieces)}`, allowanceNote(o.allowances, o.units), ...mini, "Échelle 1:1 — imprimer à 100 %"], o.units),
+    testSquareBlock(pattern.name, [stamp(pattern, o.units), `Pièces : ${summary(pieces)}`, allowanceNote(allowances, o.units), ...mini, "Échelle 1:1 — imprimer à 100 %"], o.units),
     ...pieces.map((p) => pieceBlock(p, "print", text)),
   ];
   const sheet = packForTiles(blocks, tileOf(DEFAULT_PAPER));
@@ -136,9 +151,9 @@ export function exportSvg(full: Pattern, o: ExportOptions): Blob {
 }
 
 export function exportDxf(full: Pattern, o: ExportOptions): Blob {
-  const { pattern, mini } = drawn(full, o);
-  const pieces = cutPieces(pattern, o.allowances, { fold: false, units: o.units });
-  const hasAllowance = o.allowances.seam > 0 || o.allowances.hem > 0;
+  const { pattern, allowances, mini } = drawn(full, o);
+  const pieces = cutPieces(pattern, allowances, { fold: false, units: o.units });
+  const hasAllowance = allowances.seam > 0 || allowances.hem > 0;
   const size = mini.length ? `${sizeNote(pattern, o.units)} · dimensions ÷${o.reduce!.toLocaleString("fr-FR")}` : sizeNote(pattern, o.units);
   return new Blob([piecesToDxf(pieces, { style: pattern.name, sizeNote: size, hasAllowance })], { type: "application/dxf" });
 }

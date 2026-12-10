@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useMemo, useState } from "react";
-import { download, exportDxf, exportPdf, exportSvg, isPaper, MAX_REDUCE, miniature, PAPER_IDS, PAPERS, type ExportOptions } from "@/lib/pattern/export";
+import { download, exportDxf, exportPdf, exportSvg, isPaper, MAX_REDUCE, MINI_ALLOWANCE, miniAllowances, miniature, PAPER_IDS, PAPERS, type ExportOptions } from "@/lib/pattern/export";
 import { cutPieces } from "@/lib/pattern/markings";
 import { layoutRow, pieceBlock, type Prim } from "@/lib/pattern/sheet";
 import { CUT_LABELS, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
@@ -172,7 +172,9 @@ function ExportStep({
   const cut = issue ? null : pattern;
   // What the files hold: the pattern, or its miniature. The fabric told is the one it takes.
   const mini = useMemo(() => cut && miniature(cut, reduce), [cut, reduce]);
-  const { complete, bought } = useMarker(mini, cutting, textile, fabric);
+  // Its allowances are narrowed with it: what the files are cut with, and the fabric counted for.
+  const cutAs = useMemo(() => ({ ...cutting, allowances: miniAllowances(cutting.allowances, reduce) }), [cutting, reduce]);
+  const { complete, bought } = useMarker(mini, cutAs, textile, fabric);
   const run = (e: (typeof EXPORTS)[number]) => {
     if (!cut) return;
     setBusy(e.id);
@@ -191,7 +193,7 @@ function ExportStep({
   const rows: [string, string][] = [
     ["Vêtement", garment.image ? `${garment.name} · ${CUT_LABELS[garment.cut].toLowerCase()}` : garment.name],
     ["Pièces", counts.size ? [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(", ") : "—"],
-    ["Marges", `${u.length(cutting.allowances.seam)} · ourlets ${u.length(cutting.allowances.hem)}${cutting.fold ? " · au pli" : ""}`],
+    [reduce > 1 ? "Marges du mini patron" : "Marges", `${u.length(cutAs.allowances.seam)} · ourlets ${u.length(cutAs.allowances.hem)}${cutting.fold ? " · au pli" : ""}`],
     [reduce > 1 ? "Tissu du mini patron" : "Tissu à acheter", complete ? `${u.fabric(bought)} en ${u.length(fabric.width, 0)}` : "—"],
   ];
   return (
@@ -234,7 +236,8 @@ function ExportStep({
         {reduce > 1 && (
           <p className="mt-2 text-[11px] leading-relaxed text-muted">
             Mini patron, pour essayer le montage sur une chute
-            {mini?.dims[0] ? ` : ${mini.dims[0].label.toLowerCase()} ${u.length(mini.dims[0].value)}` : ""}. Les marges gardent leur largeur (étape Découpe), pour qu&apos;il reste cousable.
+            {mini?.dims[0] ? ` : ${mini.dims[0].label.toLowerCase()} ${u.length(mini.dims[0].value)}` : ""}. Les marges (étape Découpe) rétrécissent
+            avec lui, sans descendre sous {u.length(MINI_ALLOWANCE)} : en dessous, il ne se coud plus.
           </p>
         )}
       </Section>
