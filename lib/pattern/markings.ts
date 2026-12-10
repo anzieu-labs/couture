@@ -1,4 +1,4 @@
-import { polylineLength, type P2 } from "./curves";
+import { distanceToPolyline, polylineLength, type P2 } from "./curves";
 import { seamKinds, type Edge, type EdgeAllowance, type Pattern, type Piece } from "./types";
 import { noteLength, type Units } from "../units";
 
@@ -217,18 +217,6 @@ interface CutPoint {
   from: number[];
 }
 
-/** Distance from a point to a polyline. */
-function distanceTo(pts: P2[], q: P2): number {
-  let best = Infinity;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], r = sub(pts[i], a);
-    const l2 = dot(r, r);
-    const t = l2 > 0 ? Math.min(1, Math.max(0, dot(sub(q, a), r) / l2)) : 0;
-    best = Math.min(best, Math.hypot(...sub(q, add(a, r, t))));
-  }
-  return best;
-}
-
 /**
  * Leaves out the offset points that are nearer an edge of theirs than its allowance. Where a
  * hollow curve is tighter than the allowance all the way (the neckline of a miniature: a
@@ -237,7 +225,7 @@ function distanceTo(pts: P2[], q: P2): number {
  * hollow, and the cutting line runs straight past it, between its neighbours.
  */
 function dropCollapsed(pts: CutPoint[], edges: OffsetEdge[]): CutPoint[] {
-  const kept = pts.filter((q) => q.from.every((e) => distanceTo(edges[e].edge.pts, q.p) >= edges[e].d * (1 - 1e-3)));
+  const kept = pts.filter((q) => q.from.every((e) => distanceToPolyline(edges[e].edge.pts, q.p) >= edges[e].d * (1 - 1e-3)));
   return kept.length >= 3 ? kept : pts;
 }
 
@@ -304,21 +292,24 @@ function removeLoops(outline: CutPoint[]): CutPoint[] {
 /**
  * A half piece's cutting line, stopped at the fold (x = 0). An allowance wider than the
  * neckline is deep (a miniature) fills it and spills over the centre line: what is past the
- * fold is the other half's, and the fold runs the whole height of what is left. (A hem's
- * mirrored corner may sit a few hundredths of a millimetre past the fold: left as it is.)
+ * fold is the other half's. (A hem's mirrored corner may sit a few hundredths of a millimetre
+ * past the fold: left as it is.) And the fold is one segment, the whole height of the piece:
+ * where a hem meets it squarely, the hem's turn-up lies on the fold too, and is not cut.
  */
 function stopAtFold({ cut, turns }: { cut: P2[]; turns: number[] }): { cut: P2[]; turns: number[] } {
-  if (!cut.some((q) => q[0] < -0.005)) return { cut, turns };
-  const kept: { p: P2; turn: boolean }[] = [];
-  cut.forEach((a, i) => {
-    const b = cut[(i + 1) % cut.length];
-    if (a[0] >= 0) kept.push({ p: a, turn: turns.includes(i) });
-    if (a[0] >= 0 !== b[0] >= 0) kept.push({ p: [0, a[1] + ((b[1] - a[1]) * a[0]) / (a[0] - b[0])], turn: true });
-  });
-  // One segment along the fold: the points between its two ends go.
-  const onFold = (q: { p: P2 }) => Math.abs(q.p[0]) < 1e-9;
-  const n = kept.length;
-  const out = kept.filter((q, i) => !(onFold(q) && onFold(kept[(i - 1 + n) % n]) && onFold(kept[(i + 1) % n])));
+  let pts = cut.map((p, i) => ({ p, turn: turns.includes(i) }));
+  if (cut.some((q) => q[0] < -0.005)) {
+    const kept: typeof pts = [];
+    pts.forEach(({ p: a, turn }, i) => {
+      const b = cut[(i + 1) % cut.length];
+      if (a[0] >= 0) kept.push({ p: a, turn });
+      if (a[0] >= 0 !== b[0] >= 0) kept.push({ p: [0, a[1] + ((b[1] - a[1]) * a[0]) / (a[0] - b[0])], turn: true });
+    });
+    pts = kept;
+  }
+  const onFold = (q: { p: P2 }) => Math.abs(q.p[0]) < 1e-6;
+  const n = pts.length;
+  const out = pts.filter((q, i) => !(onFold(q) && onFold(pts[(i - 1 + n) % n]) && onFold(pts[(i + 1) % n])));
   return { cut: out.map((q) => q.p), turns: out.flatMap((q, i) => (q.turn ? [i] : [])) };
 }
 
@@ -341,9 +332,9 @@ function reach(cut: P2[], p: P2, out: P2, d: number): number {
   return Number.isFinite(best) && Math.abs(best - d) > 0.1 * d ? best : d;
 }
 
-/** Half of a symmetric piece (the "+" edges, x ≥ 0), closed by its centre line as a fold. */
+/** Half of a symmetric piece (its "+" edges, or the half it tells: x ≥ 0), closed by its centre line as a fold. */
 function halfPiece(piece: Piece): Piece {
-  const kept = piece.edges.filter((e) => e.id.endsWith("+"));
+  const kept = piece.half ?? piece.edges.filter((e) => e.id.endsWith("+"));
   const top = kept[kept.length - 1].pts[kept[kept.length - 1].pts.length - 1];
   const bottom = kept[0].pts[0];
   const ids = new Set(kept.map((e) => e.id));

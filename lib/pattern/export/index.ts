@@ -45,6 +45,7 @@ export function miniature(pattern: Pattern, k: number): Pattern {
     pieces: pattern.pieces.map((piece) => ({
       ...piece,
       edges: piece.edges.map((e) => ({ ...e, pts: e.pts.map(s) })),
+      ...(piece.half && { half: piece.half.map((e) => ({ ...e, pts: e.pts.map(s) })) }),
       grain: pair(piece.grain),
       label: s(piece.label),
       ...(piece.foldGrain && { foldGrain: pair(piece.foldGrain) }),

@@ -78,6 +78,12 @@ export interface Piece {
   quantity: number;
   /** Mirror-symmetric about x = 0: the "+" edges form a half piece that can be cut on the fold. */
   symmetric: boolean;
+  /**
+   * The edges of the half piece (x ≥ 0, from the bottom of the centre line to its top) when
+   * they are not the "+" edges: a drawn piece's edges are named as they come, and its centre
+   * line may cut one in two (lib/pattern/free.ts).
+   */
+  half?: Edge[];
   /** Where the piece's name and cutting notes go. */
   label: P2;
   /** Where it is put on before sewing; told by its id when left out ("front", "back", "sleeve+": the left arm). */

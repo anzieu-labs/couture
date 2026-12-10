@@ -16,6 +16,18 @@ export function polylineLength(pts: P2[]): number {
   return l;
 }
 
+/** Distance from a point to a polyline. */
+export function distanceToPolyline(pts: P2[], q: P2): number {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], rx = pts[i][0] - a[0], ry = pts[i][1] - a[1];
+    const l2 = rx * rx + ry * ry;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((q[0] - a[0]) * rx + (q[1] - a[1]) * ry) / l2)) : 0;
+    best = Math.min(best, Math.hypot(q[0] - a[0] - t * rx, q[1] - a[1] - t * ry));
+  }
+  return best;
+}
+
 /** Resamples a polyline into `segments` equal arc-length segments (segments + 1 points). */
 export function resample(pts: P2[], segments: number): P2[] {
   const cum = [0];

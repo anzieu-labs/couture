@@ -1,4 +1,4 @@
-import { polylineLength, resample, spline, type P2 } from "./curves";
+import { distanceToPolyline, polylineLength, resample, spline, type P2 } from "./curves";
 import { PointSet, type BodyMeasures, type Edge, type Pattern, type PatternEdits, type Piece, type Seam, type Zone } from "./types";
 
 /**
@@ -147,6 +147,82 @@ function liveSeams(free: FreePattern): FreeSeam[] {
   return free.seams.filter((s) => has(s.a) && has(s.b) && !(s.a.piece === s.b.piece && s.a.edge === s.b.edge));
 }
 
+/** How far a drawn piece may be from its own mirror image and still be cut on the fold (cm). */
+const SYMMETRY = 0.05;
+
+/**
+ * The half of a drawn piece that is its own mirror image about its centre line (x = 0, where
+ * it is worn): its edges on the side x ≥ 0, from the bottom of the centre line up to its top,
+ * an edge that the centre line crosses (a hem, a neckline) kept up to it. None when the piece
+ * is not symmetric — its outline, or what is sewn and what is hemmed on either side — or when
+ * the centre line does not cut it in two halves only: it is cut whole then.
+ */
+function foldHalf(edges: Edge[]): Edge[] | null {
+  const eps = 1e-6;
+  const outline = edges.flatMap((e) => e.pts.slice(1));
+  const closed = [...outline, outline[0]];
+  if (outline.some(([x, y]) => distanceToPolyline(closed, [-x, y]) > SYMMETRY)) return null;
+
+  // What each edge has on the side x ≥ 0, cut where it crosses the centre line.
+  const runs: Edge[] = [];
+  for (const e of edges) {
+    let run: P2[] = [];
+    const end = () => {
+      if (run.length > 1 && run.some((p) => p[0] > eps)) runs.push({ id: e.id, pts: run, allowance: e.allowance });
+      run = [];
+    };
+    e.pts.forEach((b, i) => {
+      const a = e.pts[i - 1];
+      if (a && ((a[0] > eps && b[0] < -eps) || (a[0] < -eps && b[0] > eps))) {
+        const crossing: P2 = [0, a[1] + ((b[1] - a[1]) * a[0]) / (a[0] - b[0])];
+        if (a[0] > eps) {
+          run.push(crossing);
+          end();
+        } else run = [crossing];
+      }
+      if (b[0] >= -eps) run.push(Math.abs(b[0]) <= eps ? [0, b[1]] : b);
+      else end();
+    });
+    end();
+  }
+
+  // One chain, from the centre line back to it, going up (the outline runs counter-clockwise).
+  const first = runs.flatMap((r, i) => (r.pts[0][0] === 0 ? [i] : []));
+  if (first.length !== 1) return null;
+  const chain = [...runs.slice(first[0]), ...runs.slice(0, first[0])];
+  const last = (r: Edge) => r.pts[r.pts.length - 1];
+  for (let i = 1; i < chain.length; i++) if (Math.hypot(chain[i].pts[0][0] - last(chain[i - 1])[0], chain[i].pts[0][1] - last(chain[i - 1])[1]) > eps) return null;
+  const bottom = chain[0].pts[0], top = last(chain[chain.length - 1]);
+  if (top[0] !== 0 || top[1] <= bottom[1]) return null;
+
+  // Sewn on one side and hemmed on the other: the two halves are not cut alike.
+  for (const e of edges)
+    for (let i = 1; i < e.pts.length; i++) {
+      const a = e.pts[i - 1], b = e.pts[i];
+      if (a[0] > -eps || b[0] > -eps) continue;
+      const mirrored: P2 = [-(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const twin = chain.reduce((best, r) => (distanceToPolyline(r.pts, mirrored) < distanceToPolyline(best.pts, mirrored) ? r : best));
+      if (twin.allowance !== e.allowance) return null;
+    }
+  return chain;
+}
+
+/** A grain line for a half piece: upright, towards its side (the fold's mark is by the centre), over the longest stretch of cloth there. */
+function halfGrain(half: Edge[]): [P2, P2] {
+  const pts = half.flatMap((e) => e.pts);
+  const x = 0.78 * Math.max(...pts.map((p) => p[0]));
+  const ys: number[] = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    if (a[0] < x !== b[0] < x) ys.push(a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]));
+  }
+  ys.sort((p, q) => p - q);
+  let y0 = ys[0] ?? 0, y1 = ys[1] ?? 0;
+  for (let i = 0; i + 1 < ys.length; i += 2) if (ys[i + 1] - ys[i] > y1 - y0) [y0, y1] = [ys[i], ys[i + 1]];
+  const pad = Math.min(4, (y1 - y0) / 4);
+  return [[x, y1 - pad], [x, y0 + pad]];
+}
+
 /** A seam's id on the pattern: named after its first edge (shoulder, side…: the colours of a draft's seams), numbered. */
 const seamId = (s: FreeSeam, k: number) => `${s.a.edge.replace(/[+-]$/, "")}·${k + 1}`;
 
@@ -171,7 +247,13 @@ export function draftFree(free: FreePattern, edits: PatternEdits, name = "Patron
         y0 = Math.min(y0, y); y1 = Math.max(y1, y);
       }
     const cx = (x0 + x1) / 2, pad = Math.min(4, (y1 - y0) / 4);
-    return { id: piece.id, name: piece.name, edges, grain: [[cx, y1 - pad], [cx, y0 + pad]], notches: [], quantity: 1, symmetric: false, label: [cx, (y0 + y1) / 2], zone: piece.zone };
+    // Its own mirror image about its centre line: it can be cut on the fold, as a draft's front or back.
+    const half = foldHalf(edges);
+    return {
+      id: piece.id, name: piece.name, edges, grain: [[cx, y1 - pad], [cx, y0 + pad]], notches: [], quantity: 1, label: [cx, (y0 + y1) / 2], zone: piece.zone,
+      symmetric: !!half,
+      ...(half && { half, foldGrain: halfGrain(half) }),
+    };
   });
   const nameOf = (id: string) => free.pieces.find((p) => p.id === id)?.name ?? "?";
   let area = 0;
