@@ -122,6 +122,8 @@ function joinCorners(edges: OffsetEdge[]): { cut: P2[]; turns: number[] } {
   const starts: (P2 | null)[] = new Array(n).fill(null);
   const ends: (P2 | null)[] = new Array(n).fill(null);
   const extra: P2[][] = edges.map(() => []);
+  // Whether the joint after the edge is an ordinary mitre: a point offset from both edges.
+  const mitred: boolean[] = new Array(n).fill(false);
 
   for (let i = 0; i < n; i++) {
     const A = edges[i], B = edges[(i + 1) % n];
@@ -164,13 +166,14 @@ function joinCorners(edges: OffsetEdge[]): { cut: P2[]; turns: number[] } {
     if (Math.hypot(...sub(X, V)) > MITER_LIMIT * Math.max(A.d, B.d)) continue; // bevel: keep both ends
     ends[i] = X;
     starts[(i + 1) % n] = X;
+    mitred[i] = true;
   }
 
   const cut: P2[] = [];
   const turns: number[] = [];
-  // The edge each point is the offset of, or -1: a joint between two edges, worked out above.
-  const from: number[] = [];
-  const push = (p: P2, turn: boolean, edge: number) => {
+  // The edges each point is the offset of: its own, both for a mitred joint, none for a hem's corner.
+  const from: number[][] = [];
+  const push = (p: P2, turn: boolean, edge: number[]) => {
     if (cut.length && near(cut[cut.length - 1], p, 1e-4)) {
       if (turn && turns[turns.length - 1] !== cut.length - 1) turns.push(cut.length - 1);
       return;
@@ -191,10 +194,11 @@ function joinCorners(edges: OffsetEdge[]): { cut: P2[]; turns: number[] } {
     if (starts[i]) pts[0] = starts[i]!;
     if (ends[i]) pts[pts.length - 1] = ends[i]!;
     pts.forEach((p, k) => {
-      const joint = (k === 0 && starts[i]) || (k === pts.length - 1 && ends[i]);
-      push(p, (k === 0 && !smooth[(i - 1 + n) % n]) || (k === pts.length - 1 && !smooth[i]), joint ? -1 : i);
+      const before = (i - 1 + n) % n, after = (i + 1) % n;
+      const of = k === 0 && starts[i] ? (mitred[before] ? [before, i] : []) : k === pts.length - 1 && ends[i] ? (mitred[i] ? [i, after] : []) : [i];
+      push(p, (k === 0 && !smooth[before]) || (k === pts.length - 1 && !smooth[i]), of);
     });
-    for (const p of extra[i]) push(p, true, -1);
+    for (const p of extra[i]) push(p, true, []);
   });
   if (cut.length > 1 && near(cut[0], cut[cut.length - 1], 1e-4)) {
     cut.pop();
@@ -206,11 +210,11 @@ function joinCorners(edges: OffsetEdge[]): { cut: P2[]; turns: number[] } {
   return { cut: sound.map((q) => q.p), turns: sound.flatMap((q, i) => (q.turn ? [i] : [])) };
 }
 
-/** A point of the cutting line: whether it is a corner, and the edge it is the offset of (-1: a joint, a crossing). */
+/** A point of the cutting line: whether it is a corner, and the edges it is the offset of (none: a hem's corner, a crossing). */
 interface CutPoint {
   p: P2;
   turn: boolean;
-  from: number;
+  from: number[];
 }
 
 /** Distance from a point to a polyline. */
@@ -226,14 +230,14 @@ function distanceTo(pts: P2[], q: P2): number {
 }
 
 /**
- * Leaves out the offset points that are nearer their own edge than its allowance. Where a
+ * Leaves out the offset points that are nearer an edge of theirs than its allowance. Where a
  * hollow curve is tighter than the allowance all the way (the neckline of a miniature: a
  * 0.7 cm radius under a 1 cm allowance), its offset does not cross itself, it comes out on
  * the other side of the curve, and no loop is there to cut out: the allowance fills the
  * hollow, and the cutting line runs straight past it, between its neighbours.
  */
 function dropCollapsed(pts: CutPoint[], edges: OffsetEdge[]): CutPoint[] {
-  const kept = pts.filter((q) => q.from < 0 || distanceTo(edges[q.from].edge.pts, q.p) >= edges[q.from].d * (1 - 1e-3));
+  const kept = pts.filter((q) => q.from.every((e) => distanceTo(edges[e].edge.pts, q.p) >= edges[e].d * (1 - 1e-3)));
   return kept.length >= 3 ? kept : pts;
 }
 
@@ -261,11 +265,20 @@ function segmentsCross(a: P2, b: P2, c: P2, d: P2): P2 | null {
   return t > 1e-9 && t < 1 - 1e-9 && u > 1e-9 && u < 1 - 1e-9 ? add(a, r, t) : null;
 }
 
+/** Area of a closed outline, positive when it runs counter-clockwise (as the pieces do). */
+function signedArea(pts: CutPoint[]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) a += cross(pts[i].p, pts[(i + 1) % pts.length].p);
+  return a / 2;
+}
+
 /**
  * Cuts the small loops out of a closed outline. Offsetting a concave curve whose
  * radius is smaller than the allowance (back neckline near the shoulder) makes the
- * offset cross itself: the shorter side of each crossing is dropped, the crossing
- * point becomes a corner.
+ * offset cross itself: a crossing parts the outline in two, the piece and a loop
+ * turned inside out, and the side holding the most cloth is kept (the loop counts for
+ * less than nothing: it is drawn the other way round). The crossing becomes a corner.
+ * Not the side with the most points: a miniature's neckline has more than its body.
  */
 function removeLoops(outline: CutPoint[]): CutPoint[] {
   let pts = outline;
@@ -278,9 +291,10 @@ function removeLoops(outline: CutPoint[]): CutPoint[] {
         const X = segmentsCross(pts[i].p, pts[i + 1].p, pts[j].p, pts[(j + 1) % n].p);
         if (!X) continue;
         found = true;
-        const corner: CutPoint = { p: X, turn: true, from: -1 };
-        // Points i+1..j form one side of the crossing, the rest the other: keep the longer.
-        pts = j - i <= n / 2 ? [...pts.slice(0, i + 1), corner, ...pts.slice(j + 1)] : [corner, ...pts.slice(i + 1, j + 1)];
+        const corner: CutPoint = { p: X, turn: true, from: [] };
+        // Points i+1..j form one side of the crossing, the rest the other.
+        const outer = [...pts.slice(0, i + 1), corner, ...pts.slice(j + 1)], inner = [corner, ...pts.slice(i + 1, j + 1)];
+        pts = signedArea(outer) >= signedArea(inner) ? outer : inner;
       }
     if (!found) break;
   }
@@ -288,10 +302,30 @@ function removeLoops(outline: CutPoint[]): CutPoint[] {
 }
 
 /**
+ * A half piece's cutting line, stopped at the fold (x = 0). An allowance wider than the
+ * neckline is deep (a miniature) fills it and spills over the centre line: what is past the
+ * fold is the other half's, and the fold runs the whole height of what is left.
+ */
+function stopAtFold({ cut, turns }: { cut: P2[]; turns: number[] }): { cut: P2[]; turns: number[] } {
+  if (!cut.some((q) => q[0] < -0.01)) return { cut, turns };
+  const kept: { p: P2; turn: boolean }[] = [];
+  cut.forEach((a, i) => {
+    const b = cut[(i + 1) % cut.length];
+    if (a[0] >= 0) kept.push({ p: a, turn: turns.includes(i) });
+    if (a[0] >= 0 !== b[0] >= 0) kept.push({ p: [0, a[1] + ((b[1] - a[1]) * a[0]) / (a[0] - b[0])], turn: true });
+  });
+  // One segment along the fold: the points between its two ends go.
+  const onFold = (q: { p: P2 }) => Math.abs(q.p[0]) < 1e-9;
+  const n = kept.length;
+  const out = kept.filter((q, i) => !(onFold(q) && onFold(kept[(i - 1 + n) % n]) && onFold(kept[(i + 1) % n])));
+  return { cut: out.map((q) => q.p), turns: out.flatMap((q, i) => (q.turn ? [i] : [])) };
+}
+
+/**
  * How far the cutting line is from p, straight out of the stitching line: the allowance d,
  * except where the cutting line has given way (a loop cut out, a collapsed curve) and passes
- * nearer or farther. A notch starts there, on the edge that is cut. (Within a twentieth of
- * the allowance it is the allowance: the offset of a sampled curve is that much off it.)
+ * nearer or farther. A notch starts there, on the edge that is cut. (Within a tenth of the
+ * allowance it is the allowance: a mitred bend of the stitching line is that much off it.)
  */
 function reach(cut: P2[], p: P2, out: P2, d: number): number {
   if (d === 0) return 0;
@@ -303,7 +337,7 @@ function reach(cut: P2[], p: P2, out: P2, d: number): number {
     const t = cross(sub(a, p), r) / den, u = cross(sub(a, p), out) / den;
     if (t > 1e-6 && u >= -1e-9 && u <= 1 + 1e-9) best = Math.min(best, t);
   }
-  return Number.isFinite(best) && Math.abs(best - d) > 0.05 * d ? best : d;
+  return Number.isFinite(best) && Math.abs(best - d) > 0.1 * d ? best : d;
 }
 
 /** Half of a symmetric piece (the "+" edges, x ≥ 0), closed by its centre line as a fold. */
@@ -349,7 +383,8 @@ export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolea
       const d = allowanceOf(edge.allowance, al);
       return { edge, d, pts: offsetPolyline(edge.pts, d) };
     });
-    const { cut, turns } = joinCorners(offs);
+    const joined = joinCorners(offs);
+    const { cut, turns } = onFold ? stopAtFold(joined) : joined;
     const seamLine = piece.edges.flatMap((e, i) => (i === 0 ? e.pts : e.pts.slice(1)));
     seamLine.pop(); // closing point = first point
 
