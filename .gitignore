@@ -50,3 +50,4 @@ __pycache__/
 
 # NeDO weights fetched for the physics bench (tools/sim-bench/nedo-weights.py): third-party
 /tools/sim-bench/nedo-weights.json
+tools/embroidery/out/

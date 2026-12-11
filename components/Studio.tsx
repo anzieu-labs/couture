@@ -29,17 +29,19 @@ import { MorphologyPanel } from "./MorphologyPanel";
 import { PatternEditor } from "./PatternEditor";
 import { PatternPanel, type PatternStep } from "./PatternPanel";
 import { RangeField } from "./RangeField";
+import { EmbroideryPanel } from "./EmbroideryPanel";
 import { edgeColorer } from "./seamColors";
 import { SettingsPanel } from "./SettingsPanel";
 import { TextilePanel } from "./TextilePanel";
 import { TextilePicker } from "./TextilePicker";
 
-type Tab = "morpho" | "patron" | "tissu";
+type Tab = "morpho" | "patron" | "tissu" | "broderie";
 
 const TABS: [Tab, string][] = [
   ["patron", "Patron"],
   ["tissu", "Tissu"],
   ["morpho", "Morphologie"],
+  ["broderie", "Broderie"],
 ];
 
 const PRESETS = { Homme: MALE, Femme: FEMALE };
@@ -651,6 +653,10 @@ export default function Studio() {
               onColor={(key, hex) => setColorsById((prev) => ({ ...prev, [textileId]: { ...prev[textileId], [key]: hex } }))}
             />
             )}
+            {/* Kept mounted: the image and the design wait while another tab is open. */}
+            <div hidden={tab !== "broderie"} className="space-y-7">
+              <EmbroideryPanel />
+            </div>
           </div>
 
           <footer className="flex items-center gap-3 border-t border-line py-2.5 pl-5 pr-3 text-[11px] leading-relaxed text-muted">
