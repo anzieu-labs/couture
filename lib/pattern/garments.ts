@@ -1,3 +1,4 @@
+import { BAG, DEFAULT_BAG, draftBag, type BagParams } from "./bag";
 import { CUSHION, DEFAULT_CUSHION, draftCushion, type CushionParams } from "./cushion";
 import { DEFAULT_HEART, DEFAULT_POUCH, DEFAULT_ROUND, DEFAULT_WIPE, draftHeart, draftPouch, draftRound, draftWipe, HEART, POUCH, ROUND, WIPE, type HeartParams, type PouchParams, type RoundParams, type WipeParams } from "./plush";
 import { CAPE, CAPE_CLASPS, capeAutoLength, capeletAutoLength, DEFAULT_CAPE, draftCape, type CapeParams, type CapeStyle } from "./cape";
@@ -313,7 +314,8 @@ const FILL: ParamSpec = { key: "fill", label: "Quantité", min: 40, max: 120, st
 
 /**
  * The things that are not worn: sewn for themselves (lib/pattern/plush.ts: two sides of the
- * same shape), filled — the cushions — or left flat — a wipe, a pouch —, with no cut and no
+ * same shape), filled — the cushions — or left flat — a wipe, a pouch —, or boxed by a band
+ * round them — a waist bag (lib/pattern/bag.ts) —, with no cut and no
  * picture of them on the mannequin. All of the block "cushion", which is what says they stand
  * alone; those that are filled have a setting of the filling's tab (isFilled).
  */
@@ -383,6 +385,25 @@ export const OBJECTS: GarmentDef[] = [
     params: [{ key: "width", label: "Largeur", min: 12, max: 35 }, { key: "height", label: "Hauteur", min: 8, max: 25 }],
     defaults: { ...DEFAULT_POUCH },
     draft: (_m, p) => draftPouch(p as unknown as PouchParams),
+  },
+  {
+    id: "bag",
+    style: "bag",
+    kind: "cushion",
+    features: [],
+    name: BAG.name,
+    short: "Banane",
+    description: "Un sac qui se porte à la taille : devant, dos, soufflet et bande à glissière, sangle à boucle clip.",
+    image: "",
+    params: [
+      { key: "width", label: "Largeur", min: 22, max: 45 },
+      { key: "height", label: "Hauteur", min: 10, max: 22, step: 0.5 },
+      { key: "depth", label: "Profondeur (soufflet)", min: 4, max: 12, step: 0.5 },
+      { key: "belly", label: "Galbe du bas", min: 40, max: 90, step: 5, unit: "%", ends: ["Plat", "Demi-lune"] },
+      { key: "waist", label: "Tour de taille (sangle)", min: 55, max: 150 },
+    ],
+    defaults: { ...DEFAULT_BAG },
+    draft: (_m, p) => draftBag(p as unknown as BagParams),
   },
 ];
 

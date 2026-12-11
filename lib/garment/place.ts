@@ -20,16 +20,53 @@ const quarterPerimeter = (a: number, b: number) => (Math.PI / 4) * (3 * (a + b) 
  * flat over the floor, one above the other, each where its own coordinates put it (x across,
  * y towards the back), the first piece on top. Sewing closes them on each other; the filling
  * then gives the thing its shape, and it comes down on the plinth.
+ *
+ * A bag's bands (types.ts Piece.rim) stand upright round the first piece, between it and the
+ * second, as high as the widest of them: it is laid on its back as a box, its seams already
+ * together. (Stood up, a half-moon bag tips over, and a slippery cloth tangles as it falls.)
  */
 export function placeAlone(mesh: GarmentMesh, floorY: number): Float32Array {
   const n = mesh.rest.length / 2;
   const out = new Float32Array(n * 3);
+  const rims = mesh.rims;
+  const rim = rims ? rimPath(mesh) : null;
+  let apart = LAID.apart;
+  if (rims) for (let i = 0; i < n; i++) if (rims[mesh.piece[i]]) apart = Math.max(apart, mesh.rest[2 * i + 1]);
   for (let i = 0; i < n; i++) {
+    const band = rims?.[mesh.piece[i]];
+    if (band && rim) {
+      const [x, y] = rim(band.at / 100 + band.dir * mesh.rest[2 * i]);
+      out[3 * i] = x;
+      out[3 * i + 1] = floorY + LAID.height + mesh.rest[2 * i + 1];
+      out[3 * i + 2] = -y;
+      continue;
+    }
     out[3 * i] = mesh.rest[2 * i];
-    out[3 * i + 1] = floorY + LAID.height + (mesh.piece[i] === 0 ? LAID.apart : 0);
+    out[3 * i + 1] = floorY + LAID.height + (mesh.piece[i] === 0 ? apart : 0);
     out[3 * i + 2] = -mesh.rest[2 * i + 1];
   }
   return out;
+}
+
+/** The point (piece coordinates, m) at a length round the outline of the first piece, from the start of its loop. */
+function rimPath(mesh: GarmentMesh): (s: number) => [number, number] {
+  const loop: number[] = [];
+  for (const e of mesh.edges) if (e.piece === mesh.pieceIds[0]) loop.push(...Array.from(e.vertices).slice(0, -1));
+  const pts = loop.map((v) => [mesh.rest[2 * v], mesh.rest[2 * v + 1]] as [number, number]);
+  const at = [0];
+  for (let i = 1; i <= pts.length; i++) {
+    const a = pts[i - 1], b = pts[i % pts.length];
+    at.push(at[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  const total = at[pts.length];
+  return (s) => {
+    const t = ((s % total) + total) % total;
+    let k = 1;
+    while (k < pts.length && at[k] < t) k++;
+    const a = pts[k - 1], b = pts[k % pts.length];
+    const f = (t - at[k - 1]) / (at[k] - at[k - 1] || 1);
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  };
 }
 
 /** Where the sides of a thing that stands by itself are laid (placeAlone): height of the lower one over the floor, and how far apart they are (m). */

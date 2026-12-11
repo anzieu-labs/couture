@@ -3,7 +3,7 @@ import Delaunator from "delaunator";
 import { piecePointPosition } from "./clasp";
 import { polylineLength, resample, type P2 } from "./curves";
 import { defaultZone } from "./free";
-import type { Pattern, PieceId, Zone } from "./types";
+import type { Pattern, Piece, PieceId, Zone } from "./types";
 
 /**
  * Turns a pattern into a simulation mesh: every piece is sampled at ~`spacing`
@@ -22,6 +22,8 @@ export interface GarmentMesh {
   pieceIds: PieceId[];
   /** Where each piece of a top is put on before sewing (types.ts Zone). */
   zones: Zone[];
+  /** The bands that stand round the first piece of a thing that stands by itself (types.ts Piece.rim), by piece; null for the others. */
+  rims?: (Piece["rim"] | null)[];
   /** Mesh vertices along each pattern edge, in loop order (both end points included). */
   edges: { piece: PieceId; edge: string; vertices: Uint32Array }[];
   /** Stitched vertex pairs: the seams, then the clasps. */
@@ -217,6 +219,7 @@ export function meshPattern(pattern: Pattern, spacing = 2): GarmentMesh {
     piece: Uint8Array.from(pieceOf),
     pieceIds: pattern.pieces.map((p) => p.id),
     zones: pattern.pieces.map((p) => p.zone ?? defaultZone(pattern.kind, p.id)),
+    ...(pattern.pieces.some((p) => p.rim) && { rims: pattern.pieces.map((p) => p.rim ?? null) }),
     edges: pattern.pieces.flatMap((p) => p.edges.map((e) => ({ piece: p.id, edge: e.id, vertices: Uint32Array.from(edgeVerts.get(key(p.id, e.id))!) }))),
     seams: new Uint32Array([...seams, ...clasps]),
     clasps: new Uint32Array(clasps),

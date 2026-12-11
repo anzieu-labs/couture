@@ -101,6 +101,13 @@ export interface Piece {
   /** Grain line and label of the half piece cut on the fold (default: derived from the width). */
   foldGrain?: [P2, P2];
   foldLabel?: P2;
+  /**
+   * A band that stands round the rim of the first piece of a thing that stands by itself — a
+   * bag's gusset (lib/pattern/bag.ts): laid before sewing with its x along the first piece's
+   * outline (`at`: where its x = 0 is, cm round the loop from its start; `dir`: 1 the loop's way,
+   * -1 the other) and its y upright, from the second piece (lib/garment/place.ts placeAlone).
+   */
+  rim?: { at: number; dir: 1 | -1 };
 }
 
 export interface SeamSide {

@@ -13,6 +13,14 @@ const SEAM_STYLES: Record<string, { color: string; label: string }> = {
   // A cushion's (lib/pattern/cushion.ts), with its sides.
   top: { color: "#c0643e", label: "Haut" },
   bottom: { color: "#4f9a6a", label: "Bas" },
+  // A waist bag's (lib/pattern/bag.ts).
+  gussetFront: { color: "#3f7cac", label: "Soufflet" },
+  gussetBack: { color: "#3f7cac", label: "Soufflet" },
+  bandFront: { color: "#8a6bb8", label: "Bande de fermeture" },
+  bandBack: { color: "#8a6bb8", label: "Bande de fermeture" },
+  zip: { color: "#c49a2c", label: "Fermeture à glissière" },
+  endLow: { color: "#c0643e", label: "Bouts (sangle prise dedans)" },
+  endHigh: { color: "#c0643e", label: "Bouts (sangle prise dedans)" },
 };
 
 /** Colours of the seams that have no name of their own (a drawn pattern's: "shoulder·1", "e12·4"). */
