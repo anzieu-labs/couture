@@ -1,22 +1,22 @@
 /**
  * A digitized plan (digitize.ts) as the machine will sew it: in 0.1 mm, centred on the hoop,
  * each path tied on and off, too-long stitches split, a jump (and a trim) between paths and a
- * colour change between threads — then the checks that it fits the machine.
+ * colour change between threads — then the checks that it fits the machine's hoop.
  */
 
 import type { Plan, Pt } from "./digitize";
+import type { Hoop } from "./machines";
 import type { Design, Stitch } from "./pes";
+import type { ThreadColor } from "./threads";
 
-/** The Brother SE700's embroidery field (mm): its only hoop is 4 × 4 in. */
-export const HOOP_MM = 100;
-/** Longest stitch written (mm): Brother machines sew up to 12.1 mm; shorter holds better. */
+/** Longest stitch written (mm): within every format's reach (DST: 12.1 mm), and shorter holds better. */
 const MAX_STITCH = 7;
 /** Stitches shorter than this (mm) are dropped: the needle would sew into the same hole. */
 const MIN_STITCH = 0.3;
 /** Tie stitches: a few tiny stitches back and forth so the thread does not unravel. */
 const TIE = 0.5;
-/** SE700's top speed is 710 stitches per minute; an average below it for the estimate. */
-const STITCHES_PER_MINUTE = 550;
+/** A machine sews well below its top speed on average (fills, turns, ties): for the time estimate. */
+const AVERAGE_SPEED = 0.75;
 
 const len = (a: Pt, b: Pt) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
@@ -47,7 +47,7 @@ export interface Summary {
   widthMm: number;
   heightMm: number;
   stitches: number;
-  /** Jumps between paths: on the SE700 each leaves a thread to snip by hand. */
+  /** Jumps between paths: on a machine with no thread cutter, each leaves a thread to snip by hand. */
   jumps: number;
   colors: number;
   minutes: number;
@@ -56,7 +56,7 @@ export interface Summary {
 }
 
 /** The design to write, and what to know about it. */
-export function designOf(plan: Plan, name: string, threads: number[]): { design: Design; summary: Summary } {
+export function designOf(plan: Plan, name: string, threads: ThreadColor[], hoop: Hoop, speed: number): { design: Design; summary: Summary } {
   // Centred: the machine places a design by its centre in the hoop.
   const cx = plan.widthMm / 2, cy = plan.heightMm / 2;
   const at = (p: Pt) => ({ x: Math.round((p[0] - cx) * 10), y: Math.round((p[1] - cy) * 10) });
@@ -96,8 +96,8 @@ export function designOf(plan: Plan, name: string, threads: number[]): { design:
   const widthMm = count ? (x1 - x0) / 10 : 0, heightMm = count ? (y1 - y0) / 10 : 0;
   const problems: string[] = [];
   if (!count) problems.push("Aucun point : l'image est vide une fois le fond retiré.");
-  if (widthMm > HOOP_MM || heightMm > HOOP_MM)
-    problems.push(`Le motif (${widthMm.toFixed(1)} × ${heightMm.toFixed(1)} mm) dépasse le cadre de 100 × 100 mm de la SE700.`);
+  if (widthMm > hoop.w || heightMm > hoop.h)
+    problems.push(`Le motif (${widthMm.toFixed(1)} × ${heightMm.toFixed(1)} mm) dépasse le cadre de ${hoop.w} × ${hoop.h} mm.`);
   if (threads.length > 60) problems.push("Trop de changements de couleur.");
   const design: Design = { name, threads, stitches };
   return {
@@ -108,7 +108,7 @@ export function designOf(plan: Plan, name: string, threads: number[]): { design:
       stitches: count,
       jumps,
       colors: threads.length,
-      minutes: Math.ceil(count / STITCHES_PER_MINUTE + threads.length * 0.5),
+      minutes: Math.ceil(count / (speed * AVERAGE_SPEED) + threads.length * 0.5),
       problems,
     },
   };

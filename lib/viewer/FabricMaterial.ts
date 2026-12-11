@@ -11,7 +11,7 @@ const SIZE = 512;
  * ready (same textures, new pixels: no shader recompilation).
  */
 export class FabricMaterial {
-  readonly material: THREE.MeshPhysicalMaterial;
+  readonly material: THREE.MeshPhysicalNodeMaterial;
   private readonly albedoCanvas = document.createElement("canvas");
   private readonly normalCanvas = document.createElement("canvas");
   private readonly albedo: THREE.CanvasTexture;
@@ -33,7 +33,8 @@ export class FabricMaterial {
     };
     this.albedo = make(this.albedoCanvas, "#ffffff", THREE.SRGBColorSpace);
     this.normal = make(this.normalCanvas, "#8080ff", THREE.NoColorSpace);
-    this.material = new THREE.MeshPhysicalMaterial({
+    // A node material: the embroidery is laid over its colour (EmbroideryDecal.ts).
+    this.material = new THREE.MeshPhysicalNodeMaterial({
       map: this.albedo,
       normalMap: this.normal,
       sheenColor: new THREE.Color("#ffffff"),

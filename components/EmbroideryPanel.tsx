@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { DEFAULT_OPTIONS, type DigitizeOptions, type Plan } from "@/lib/embroidery/digitize";
 import type { DigitizeRequest, DigitizeResponse } from "@/lib/embroidery/digitize.worker";
-import { pecName, writePes, type Design } from "@/lib/embroidery/pes";
-import { designOf, HOOP_MM } from "@/lib/embroidery/plan";
-import { BROTHER_THREADS, threadByCode, threadHex } from "@/lib/embroidery/threads";
+import { FORMATS, writeDesign, type FormatId } from "@/lib/embroidery/formats";
+import { DEFAULT_MACHINE, machineById, MACHINES, maxSize, type Hoop } from "@/lib/embroidery/machines";
+import { pecName, type Design } from "@/lib/embroidery/pes";
+import { designOf } from "@/lib/embroidery/plan";
+import { hexRgb, PALETTES, rgbHex, type ThreadColor } from "@/lib/embroidery/threads";
+import type { EmbroideryPlacement } from "@/lib/viewer/EmbroideryDecal";
+import type { GarmentViewer } from "@/lib/viewer/GarmentViewer";
 import { RangeField } from "./RangeField";
 import { Section } from "./Section";
 
@@ -14,8 +18,8 @@ const PX_MM = 0.2;
 
 const ANGLES = [0, 45, 90, 135];
 
-/** The largest design offered (mm): the hoop's field, less the little the rows run past the edges. */
-const MAX_SIZE = HOOP_MM - 2;
+/** The machine chosen, kept in this browser. */
+const MACHINE_KEY = "couture.embroidery.machine";
 
 type Settings = typeof DEFAULT_OPTIONS & { size: number };
 
@@ -26,19 +30,40 @@ interface Picture {
 }
 
 /**
- * The embroidery tab: an image of one's own made into a file the Brother SE700 sews (PES).
- * The image is sized for the machine's 100 × 100 mm hoop, its colours reduced to Brother
- * threads, and each patch filled with stitches (lib/embroidery/digitize.ts, in a worker); the
- * stitches are drawn as they will be sewn, and the file is downloaded.
+ * The embroidery tab: an image of one's own made into a file for one's embroidery machine
+ * (lib/embroidery/machines.ts: Brother, Janome, Bernina, Husqvarna Viking, Pfaff, Singer).
+ * The image is sized for the machine's hoop, its colours reduced to a few threads (of the
+ * format's palette, when it has one), and each patch filled with stitches (lib/embroidery/digitize.ts, in a worker); the
+ * stitches are drawn as they will be sewn, and the file is downloaded. The design is also sewn
+ * on the garment in 3D, where it is dragged into place (lib/viewer/EmbroideryDecal.ts).
  */
-export function EmbroideryPanel() {
+export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<GarmentViewer | null>; ready: boolean }) {
   const [picture, setPicture] = useState<Picture | null>(null);
   const [settings, setSettings] = useState<Settings>({ ...DEFAULT_OPTIONS, size: 80 });
+  // The machine, its hoop and the file written for it.
+  const [machineId, setMachineId] = useState(DEFAULT_MACHINE.id);
+  const [hoopIndex, setHoopIndex] = useState(0);
+  const [formatChoice, setFormatChoice] = useState<FormatId | null>(null);
+  const machine = machineById(machineId);
+  const hoop: Hoop = machine.hoops[Math.min(hoopIndex, machine.hoops.length - 1)];
+  const format: FormatId = formatChoice && machine.formats.includes(formatChoice) ? formatChoice : machine.formats[0];
+  const paletteId = FORMATS[format].palette;
+  useEffect(() => {
+    const saved = localStorage.getItem(MACHINE_KEY);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from this browser after mounting
+    if (saved && MACHINES.some((m) => m.id === saved)) setMachineId(saved);
+  }, []);
+  const chooseMachine = (id: string) => {
+    setMachineId(id);
+    setHoopIndex(0);
+    setFormatChoice(null);
+    localStorage.setItem(MACHINE_KEY, id);
+  };
   const [plan, setPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Threads chosen by hand, by colour (layer) index; the others are the nearest to the image's colour.
-  const [chosen, setChosen] = useState<Record<number, number>>({});
+  const [chosen, setChosen] = useState<Record<number, ThreadColor>>({});
   const [showImage, setShowImage] = useState(false);
   const [large, setLarge] = useState(false);
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
@@ -58,13 +83,15 @@ export function EmbroideryPanel() {
     return () => worker.terminate();
   }, []);
 
-  // The image's size in the hoop (mm), its longest side `size`.
+  // The largest the image can be in the hoop, and its size there (mm), its longest side `size`.
+  const largest = picture ? maxSize(hoop, picture.bitmap.width / picture.bitmap.height) : Math.min(hoop.w, hoop.h) - 2;
+  const size = Math.min(settings.size, largest);
   const dims = useMemo(() => {
     if (!picture) return null;
     const { width, height } = picture.bitmap;
-    const k = settings.size / Math.max(width, height);
+    const k = size / Math.max(width, height);
     return { w: width * k, h: height * k };
-  }, [picture, settings.size]);
+  }, [picture, size]);
 
   // Digitized again, a moment after the last change.
   useEffect(() => {
@@ -78,18 +105,21 @@ export function EmbroideryPanel() {
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(picture.bitmap, 0, 0, width, height);
       const { data } = ctx.getImageData(0, 0, width, height);
-      const { size, ...rest } = settings;
-      void size;
-      const options: DigitizeOptions = { ...rest, width, height, pxMm: PX_MM };
+      const { size: _size, ...rest } = settings;
+      void _size;
+      const options: DigitizeOptions = { ...rest, width, height, pxMm: PX_MM, palette: paletteId ? PALETTES[paletteId].threads : null };
       const req: DigitizeRequest = { id: ++requestRef.current, rgba: data, options };
       setBusy(true);
       workerRef.current!.postMessage(req, [data.buffer]);
     }, 250);
     return () => clearTimeout(timer);
-  }, [picture, dims, settings]);
+  }, [picture, dims, settings, paletteId]);
 
   const threads = useMemo(() => plan?.layers.map((l, i) => chosen[i] ?? l.thread) ?? [], [plan, chosen]);
-  const built = useMemo(() => (plan && picture ? designOf(plan, pecName(baseName(picture.name)), threads) : null), [plan, picture, threads]);
+  const built = useMemo(
+    () => (plan && picture ? designOf(plan, pecName(baseName(picture.name)), threads, hoop, machine.speed) : null),
+    [plan, picture, threads, hoop, machine.speed],
+  );
 
   const open = async (file: File | undefined) => {
     if (!file) return;
@@ -110,20 +140,78 @@ export function EmbroideryPanel() {
 
   const download = () => {
     if (!built || !picture) return;
-    const bytes = writePes(built.design);
+    const bytes = writeDesign(format, built.design);
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/octet-stream" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${fileSafe(baseName(picture.name))}.pes`;
+    a.download = `${fileSafe(baseName(picture.name))}.${FORMATS[format].ext}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  // On the garment: shown, and where (null: where the middle of the view falls, once there is cloth there).
+  const [onGarment, setOnGarment] = useState(true);
+  const [placement, setPlacement] = useState<EmbroideryPlacement | null>(null);
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!ready || !viewer) return;
+    viewer.onEmbroideryPlace = (p, done) => done && setPlacement(p);
+    return () => {
+      viewer.onEmbroideryPlace = undefined;
+    };
+  }, [ready, viewerRef]);
+  useEffect(() => {
+    if (!ready) return;
+    const colors = threads.map((t) => rgbHex(t.rgb));
+    viewerRef.current?.setEmbroidery(onGarment && built ? built.design : null, colors, size);
+  }, [ready, viewerRef, built, threads, onGarment, size]);
+  useEffect(() => {
+    if (ready) viewerRef.current?.setEmbroideryPlacement(placement);
+  }, [ready, viewerRef, placement]);
+
   const summary = built?.summary;
   const blocked = !built || summary!.problems.length > 0;
 
+  const brands = [...new Set(MACHINES.map((m) => m.brand))];
   return (
     <>
+      <Section title="Machine">
+        <select
+          value={machine.id}
+          onChange={(e) => chooseMachine(e.target.value)}
+          className="w-full rounded-md border border-line bg-white/70 px-2 py-2 text-sm outline-none focus:border-ink"
+          aria-label="Machine à broder"
+        >
+          {brands.map((brand) => (
+            <optgroup key={brand} label={brand}>
+              {MACHINES.filter((m) => m.brand === brand).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.brand} {m.model}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        {machine.hoops.length > 1 && (
+          <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Cadre">
+            {machine.hoops.map((h, i) => (
+              <button
+                key={h.name}
+                type="button"
+                onClick={() => setHoopIndex(i)}
+                aria-pressed={h === hoop}
+                className="rounded-full border border-line px-3 py-1 text-xs font-medium text-muted transition-colors hover:text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-white"
+              >
+                {h.name}
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="mt-2 text-[11px] leading-relaxed text-muted">
+          Cadre {machine.hoops.length > 1 ? "choisi" : "de la machine"} : {hoop.w} × {hoop.h} mm · fichier {FORMATS[format].ext.toUpperCase()} · {machine.transfer}
+        </p>
+      </Section>
+
       <Section title="Image">
         <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-line bg-white/60 p-3 transition-colors hover:border-ink">
           {picture ? (
@@ -148,7 +236,7 @@ export function EmbroideryPanel() {
         <>
           <Section title="Aperçu" aside={busy ? "Calcul…" : summary ? `${fmt(summary.widthMm)} × ${fmt(summary.heightMm)} mm` : undefined}>
             <button type="button" onClick={() => setLarge(true)} className="block w-full" title="Agrandir">
-              <StitchPreview design={built?.design ?? null} picture={showImage ? picture : null} dims={dims} className="aspect-square w-full rounded-xl ring-1 ring-line" />
+              <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} className="aspect-square w-full rounded-xl ring-1 ring-line" />
             </button>
             <label className="mt-2 flex items-center gap-2 text-xs">
               <input type="checkbox" checked={showImage} onChange={(e) => setShowImage(e.target.checked)} className="accent-ink" />
@@ -156,16 +244,51 @@ export function EmbroideryPanel() {
             </label>
           </Section>
 
+          <Section title="Sur le vêtement">
+            <label className="flex items-start gap-2 text-xs">
+              <input type="checkbox" checked={onGarment} onChange={(e) => setOnGarment(e.target.checked)} className="mt-0.5 accent-ink" />
+              <span>
+                <span className="font-medium">Broder sur le vêtement</span>
+                <span className="block text-[11px] text-muted">Faites glisser le motif sur le vêtement en 3D pour le placer ; la taille se règle plus bas.</span>
+              </span>
+            </label>
+            {onGarment && (
+              <div className="mt-4 space-y-3">
+                <RangeField
+                  label="Rotation"
+                  value={placement?.angle ?? 0}
+                  min={-180}
+                  max={180}
+                  step={5}
+                  disabled={!placement}
+                  onChange={(angle) => placement && setPlacement({ ...placement, angle })}
+                  onDoubleClick={() => placement && setPlacement({ ...placement, angle: 0 })}
+                  display={`${placement?.angle ?? 0}°`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setPlacement(null)}
+                  className="rounded-full border border-line px-3 py-1.5 text-xs font-medium transition-colors hover:border-ink"
+                >
+                  Ramener au milieu de la vue
+                </button>
+                <p className="text-[11px] leading-relaxed text-muted">
+                  La rotation ne sert qu&apos;à l&apos;aperçu : le fichier reste droit, c&apos;est le tissu qu&apos;on tourne dans le cadre.
+                </p>
+              </div>
+            )}
+          </Section>
+
           <Section title="Taille et points">
             <div className="space-y-4">
               <RangeField
                 label="Taille (plus grand côté)"
-                value={settings.size}
+                value={size}
                 min={20}
-                max={MAX_SIZE}
+                max={largest}
                 onChange={(size) => set({ size })}
                 display={`${fmt(dims.w)} × ${fmt(dims.h)} mm`}
-                ends={["2 cm", "9,8 cm (cadre SE700 : 10 cm)"]}
+                ends={["2 cm", `${fmt(largest / 10)} cm (cadre ${hoop.w} × ${hoop.h} mm)`]}
               />
               <RangeField
                 label="Couleurs"
@@ -231,34 +354,55 @@ export function EmbroideryPanel() {
             <Section title="Fils" aside="dans l'ordre de broderie">
               <ol className="space-y-2">
                 {plan.layers.map((layer, i) => {
-                  const t = threadByCode(threads[i]);
+                  const t = threads[i];
+                  const palette = paletteId ? PALETTES[paletteId].threads : null;
                   return (
                     <li key={i} className="flex items-center gap-2.5 text-xs">
                       <span className="w-4 shrink-0 tabular-nums text-muted">{i + 1}</span>
                       <span
                         className="size-6 shrink-0 rounded-full ring-1 ring-line"
-                        style={{ background: `linear-gradient(135deg, rgb(${layer.rgb.join(",")}) 50%, ${threadHex(t)} 50%)` }}
+                        style={{ background: `linear-gradient(135deg, rgb(${layer.rgb.join(",")}) 50%, ${rgbHex(t.rgb)} 50%)` }}
                         title="Couleur de l'image / couleur du fil"
                       />
-                      <select
-                        value={t.code}
-                        onChange={(e) => setChosen((c) => ({ ...c, [i]: Number(e.target.value) }))}
-                        className="min-w-0 flex-1 rounded-md border border-line bg-white/70 px-2 py-1.5 text-xs outline-none focus:border-ink"
-                        aria-label={`Fil ${i + 1}`}
-                      >
-                        {BROTHER_THREADS.map((b) => (
-                          <option key={b.code} value={b.code}>
-                            {b.code} · {b.fr}
-                          </option>
-                        ))}
-                      </select>
+                      {palette ? (
+                        <select
+                          value={t.code}
+                          onChange={(e) => {
+                            const p = palette.find((b) => b.code === Number(e.target.value))!;
+                            setChosen((c) => ({ ...c, [i]: { rgb: p.rgb, code: p.code } }));
+                          }}
+                          className="min-w-0 flex-1 rounded-md border border-line bg-white/70 px-2 py-1.5 text-xs outline-none focus:border-ink"
+                          aria-label={`Fil ${i + 1}`}
+                        >
+                          {palette.map((b) => (
+                            <option key={b.code} value={b.code}>
+                              {b.catalog ?? b.code} · {b.fr}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <label className="flex min-w-0 flex-1 items-center gap-2">
+                          <input
+                            type="color"
+                            value={rgbHex(t.rgb)}
+                            onChange={(e) => setChosen((c) => ({ ...c, [i]: { rgb: hexRgb(e.target.value) } }))}
+                            className="h-7 w-10 cursor-pointer rounded border border-line bg-white/70"
+                            aria-label={`Fil ${i + 1}`}
+                          />
+                          <span className="font-mono text-muted">{rgbHex(t.rgb)}</span>
+                        </label>
+                      )}
                       <span className="w-14 shrink-0 text-right tabular-nums text-muted">{fmt(layer.area / 100)} cm²</span>
                     </li>
                   );
                 })}
               </ol>
               <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                Numéros de la palette Brother : la machine affiche les mêmes à chaque changement de fil.
+                {paletteId
+                  ? `Numéros de la palette ${PALETTES[paletteId].label} : la machine affiche les mêmes à chaque changement de fil.`
+                  : format === "exp" || format === "dst"
+                    ? "Ce format ne garde pas les couleurs : la machine s'arrête à chaque changement de fil, dans cet ordre."
+                    : "Le fichier garde ces couleurs telles quelles : choisissez le fil le plus proche dans votre boîte."}
               </p>
             </Section>
           )}
@@ -280,23 +424,36 @@ export function EmbroideryPanel() {
                   {p}
                 </p>
               ))}
+              {machine.formats.length > 1 && (
+                <label className="mt-4 block text-xs">
+                  <span className="font-medium">Format</span>
+                  <select
+                    value={format}
+                    onChange={(e) => setFormatChoice(e.target.value as FormatId)}
+                    className="mt-1 w-full rounded-md border border-line bg-white/70 px-2 py-1.5 text-xs outline-none focus:border-ink"
+                  >
+                    {machine.formats.map((f) => (
+                      <option key={f} value={f}>
+                        {FORMATS[f].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
                 type="button"
                 onClick={download}
                 disabled={blocked || busy}
                 className="mt-4 w-full rounded-full bg-ink px-4 py-2.5 text-sm font-medium text-white transition-opacity disabled:opacity-40"
               >
-                Télécharger le fichier .PES
+                Télécharger le fichier .{FORMATS[format].ext.toUpperCase()}
               </button>
               <div className="mt-3 space-y-2 text-[11px] leading-relaxed text-muted">
                 <p>
-                  Format PES de Brother, lu par la SE700 : motif dans le cadre de 100 × 100 mm, points de 0,3 à 7 mm, fil arrêté au début et à la fin de
-                  chaque passage. Le fichier est vérifié contre pyembroidery, la référence libre du format.
+                  Pour la {machine.brand} {machine.model} : motif dans le cadre de {hoop.w} × {hoop.h} mm, points de 0,3 à 7 mm, fil arrêté au début et
+                  à la fin de chaque passage. Le fichier est vérifié contre pyembroidery, la référence libre de ces formats.
                 </p>
-                <p>
-                  Pour l&apos;envoyer à la machine : copiez-le sur la SE700 branchée en USB à l&apos;ordinateur (elle apparaît comme un disque), ou
-                  envoyez-le en Wi-Fi avec Design Database Transfer ou l&apos;app Artspira de Brother.
-                </p>
+                <p>Pour l&apos;envoyer à la machine : {machine.transfer}</p>
                 <p>
                   C&apos;est une numérisation automatique, pas le travail d&apos;un numériseur : faites un essai sur une chute du même tissu, avec un
                   entoilage de broderie.
@@ -311,7 +468,7 @@ export function EmbroideryPanel() {
 
       {large && picture && dims && (
         <div className="fixed inset-0 z-40 grid place-items-center bg-ink/60 p-4" onClick={() => setLarge(false)} role="dialog" aria-label="Aperçu de la broderie">
-          <StitchPreview design={built?.design ?? null} picture={showImage ? picture : null} dims={dims} className="aspect-square w-[min(90vw,90vh)] rounded-2xl" />
+          <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} className="aspect-square w-[min(90vw,90vh)] rounded-2xl" />
         </div>
       )}
     </>
@@ -323,10 +480,24 @@ const baseName = (name: string) => name.replace(/\.[^.]+$/, "") || "broderie";
 const fileSafe = (name: string) => name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w-]+/g, "_").slice(0, 40) || "broderie";
 
 /**
- * The stitches as they will be sewn, on the 100 × 100 mm hoop: each thread in its Brother
- * colour, a little thicker than a real thread so the fill reads at this size.
+ * The stitches as they will be sewn, on the machine's hoop: each thread in its colour, a
+ * little thicker than a real thread so the fill reads at this size.
  */
-function StitchPreview({ design, picture, dims, className }: { design: Design | null; picture: Picture | null; dims: { w: number; h: number }; className?: string }) {
+function StitchPreview({
+  design,
+  threads,
+  hoop,
+  picture,
+  dims,
+  className,
+}: {
+  design: Design | null;
+  threads: ThreadColor[];
+  hoop: Hoop;
+  picture: Picture | null;
+  dims: { w: number; h: number };
+  className?: string;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -337,7 +508,8 @@ function StitchPreview({ design, picture, dims, className }: { design: Design | 
       canvas.width = canvas.height = size;
       const ctx = canvas.getContext("2d")!;
       const margin = 4; // mm around the hoop
-      const k = size / (HOOP_MM + margin * 2); // pixels a mm
+      const k = size / (Math.max(hoop.w, hoop.h) + margin * 2); // pixels a mm
+      const hw = hoop.w / 2, hh = hoop.h / 2;
       ctx.fillStyle = "#fbfaf7";
       ctx.fillRect(0, 0, size, size);
       ctx.save();
@@ -345,17 +517,21 @@ function StitchPreview({ design, picture, dims, className }: { design: Design | 
       // The hoop's field, with a 1 cm grid.
       ctx.strokeStyle = "#e9e4da";
       ctx.lineWidth = 1;
-      for (let mm = -50; mm <= 50; mm += 10) {
-        ctx.beginPath();
-        ctx.moveTo(mm * k, -50 * k);
-        ctx.lineTo(mm * k, 50 * k);
-        ctx.moveTo(-50 * k, mm * k);
-        ctx.lineTo(50 * k, mm * k);
-        ctx.stroke();
-      }
+      ctx.beginPath();
+      for (let mm = 0; mm <= hw; mm += 10)
+        for (const x of [mm, -mm]) {
+          ctx.moveTo(x * k, -hh * k);
+          ctx.lineTo(x * k, hh * k);
+        }
+      for (let mm = 0; mm <= hh; mm += 10)
+        for (const y of [mm, -mm]) {
+          ctx.moveTo(-hw * k, y * k);
+          ctx.lineTo(hw * k, y * k);
+        }
+      ctx.stroke();
       ctx.strokeStyle = "#b9b0a3";
       ctx.setLineDash([4, 4]);
-      ctx.strokeRect(-50 * k, -50 * k, HOOP_MM * k, HOOP_MM * k);
+      ctx.strokeRect(-hw * k, -hh * k, hoop.w * k, hoop.h * k);
       ctx.setLineDash([]);
 
       if (picture) {
@@ -371,7 +547,8 @@ function StitchPreview({ design, picture, dims, className }: { design: Design | 
         ctx.lineWidth = Math.max(0.6, 0.35 * k);
         let color = 0;
         let pen = false;
-        ctx.strokeStyle = threadHex(threadByCode(design.threads[0]));
+        const hex = (i: number) => rgbHex((threads[i] ?? design.threads[i] ?? { rgb: [0, 0, 0] }).rgb);
+        ctx.strokeStyle = hex(0);
         ctx.beginPath();
         for (const st of design.stitches) {
           if (st.cmd === "stitch") {
@@ -383,7 +560,7 @@ function StitchPreview({ design, picture, dims, className }: { design: Design | 
             if (st.cmd === "color") {
               ctx.stroke();
               color++;
-              ctx.strokeStyle = threadHex(threadByCode(design.threads[color]));
+              ctx.strokeStyle = hex(color);
               ctx.beginPath();
             }
           }
@@ -396,6 +573,6 @@ function StitchPreview({ design, picture, dims, className }: { design: Design | 
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [design, picture, dims]);
+  }, [design, threads, hoop, picture, dims]);
   return <canvas ref={ref} className={className} />;
 }

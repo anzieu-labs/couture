@@ -22,6 +22,9 @@ import { selectGrab } from "../sim/grab";
 import type { ClothModel } from "../sim/model";
 import { ClothGrab, type PickMesh } from "./ClothGrab";
 import { ClothShell } from "./ClothShell";
+import { shellPieces } from "./shellTopology";
+import { EmbroideryDecal, type EmbroideryPlacement } from "./EmbroideryDecal";
+import type { Design } from "../embroidery/pes";
 import type { FitMode } from "./fitMap";
 import { GpuClothShell } from "./GpuClothShell";
 import { HandHandles } from "./HandHandles";
@@ -144,6 +147,8 @@ export class GarmentViewer {
   onPatternEdge?: (key: string | null) => void;
   /** The piece of the pattern under the pointer on the garment changed (its id; null: none). */
   onPatternPiece?: (id: string | null) => void;
+  /** The embroidery was dragged on the garment (`done` once released). */
+  onEmbroideryPlace?: (placement: EmbroideryPlacement, done: boolean) => void;
 
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
@@ -155,6 +160,11 @@ export class GarmentViewer {
   private readonly handles: HandHandles;
   private readonly grabber: ClothGrab;
   private readonly overlay: PatternOverlay;
+  private readonly embroidery: EmbroideryDecal;
+  /** Pattern coordinates of the garment on screen (its UVs), for placing the embroidery. */
+  private garmentRest: Float32Array | null = null;
+  /** An embroidery is shown and waits for cloth under the middle of the view to be placed on. */
+  private embroideryUnplaced = false;
   /** Pattern of the latest garment asked for: the one on screen once its mesh arrives. */
   private dressing: Pattern | null = null;
   private cursor = "";
@@ -249,6 +259,12 @@ export class GarmentViewer {
     this.handles.onDrag = (side, target) => this.setHandTarget(side, target);
     // Hidden (showBody), the body hides nothing from the pointer.
     const skin = () => (this.body.visible ? { positions: this.bodyGeo.getAttribute("position").array, triangles: anny.indices } : null);
+    // Before the pattern overlay and the cloth's hold: a press on the embroidery moves it.
+    this.embroidery = new EmbroideryDecal(this.camera, renderer.domElement, this.figure, this.controls, () => this.pickable(), skin, () => this.garmentRest);
+    this.embroidery.onPlace = (p, done) => {
+      if (done) this.embroideryPlacement = p;
+      this.onEmbroideryPlace?.(p, done);
+    };
     // Before the cloth's hold: a pattern point wins over the cloth under it.
     this.overlay = new PatternOverlay(this.camera, renderer.domElement, this.figure, this.controls, () => this.pickable(), skin);
     this.overlay.onEdit = (key, move, done) => this.onPatternEdit?.(key, move, done);
@@ -270,6 +286,7 @@ export class GarmentViewer {
     };
 
     this.fabric = new FabricMaterial(renderer.getMaxAnisotropy());
+    this.embroidery.apply(this.fabric.material);
     this.simulator = new GarmentSimulator({
       onMesh: (m) => this.showCpuGarment(m),
       onModel: (m) => this.startGpuGarment(m, m.model, m.sdf),
@@ -582,6 +599,50 @@ export class GarmentViewer {
     this.setFitMap(this.fitMode);
   }
 
+  // --- Embroidery ------------------------------------------------------------
+
+  /**
+   * The embroidery sewn on the garment (null: none): its stitches (0.1 mm, centred), its
+   * threads' colours and the side of the square it is drawn in (mm).
+   */
+  setEmbroidery(design: Design | null, colors: string[], sideMm: number) {
+    this.embroidery.setDesign(design, colors, sideMm);
+    this.embroideryUnplaced = !!design && !this.embroideryPlacement;
+  }
+
+  /**
+   * Where the embroidery is on the pattern. With none it goes where the middle of the view
+   * falls on the cloth, and `onEmbroideryPlace` tells where.
+   */
+  setEmbroideryPlacement(placement: EmbroideryPlacement | null) {
+    this.embroideryPlacement = placement;
+    if (!this.embroidery.dragging) this.embroidery.setPlacement(placement);
+    this.embroideryUnplaced = this.embroidery.hasDesign && !placement;
+  }
+  private embroideryPlacement: EmbroideryPlacement | null = null;
+
+  /**
+   * The pattern piece of each vertex, on the garment's geometry and for picking: pieces lie over
+   * one another in pattern coordinates (a sleeve over the front), so the embroidery is kept to
+   * the piece it was placed on.
+   */
+  private markPieces(geometry: THREE.BufferGeometry, g: GarmentGeometry) {
+    geometry.setAttribute("piece", new THREE.BufferAttribute(shellPieces(g.rest, g.triangles, g.piece), 1));
+    this.garmentPieces = { piece: g.piece, ids: g.pieceIds };
+    this.embroidery.setPieces(this.garmentPieces);
+  }
+  private garmentPieces: { piece: Uint8Array; ids: string[] } | null = null;
+
+  private placeEmbroideryInView() {
+    const at = this.embroidery.centerOfView();
+    if (!at) return;
+    this.embroideryUnplaced = false;
+    const placement = { center: at.center, piece: at.piece, angle: 0 };
+    this.embroideryPlacement = placement;
+    this.embroidery.setPlacement(placement);
+    this.onEmbroideryPlace?.(placement, true);
+  }
+
   /** Shows the fit map (tension or stretch) instead of the fabric, or back (null). */
   setFitMap(mode: FitMode | null) {
     this.fitMode = mode;
@@ -593,7 +654,9 @@ export class GarmentViewer {
 
   /** CPU mode: the worker simulates and streams positions; the shell is built here. */
   private showCpuGarment(g: GarmentGeometry) {
+    this.garmentRest = g.rest;
     const shell = new ClothShell(g.rest, g.triangles, g.thickness, g.tensile);
+    this.markPieces(shell.geometry, g);
     shell.update(g.initial);
     this.animator.reset(); // the worker owns the timeline now
     this.cpuBones = null;
@@ -626,9 +689,11 @@ export class GarmentViewer {
   private startGpuGarment(g: GarmentGeometry, model: ClothModel, sdf: SdfGrid) {
     const device = this.gpuDevice;
     if (!device) return;
+    this.garmentRest = g.rest;
     const solver = new GpuClothSolver(device, model, g.initial, sdf, this.skeleton.count);
     this.restartMotion(model.params);
     const shell = new GpuClothShell(this.renderer, g.rest, g.triangles, g.thickness, g.tensile, solver.positions);
+    this.markPieces(shell.geometry, g);
     const rebuildShell = () => {
       const encoder = device.createCommandEncoder();
       shell.encode(encoder);
@@ -775,7 +840,9 @@ export class GarmentViewer {
     this.grabber.update();
     this.overlay.frame();
     // A pattern point wins over the cloth under it.
-    const cursor = this.overlay.cursor ?? this.grabber.cursor ?? "";
+    this.embroidery.update();
+    if (this.embroideryUnplaced) this.placeEmbroideryInView();
+    const cursor = this.overlay.cursor ?? this.embroidery.cursor ?? this.grabber.cursor ?? "";
     if (cursor !== this.cursor) this.renderer.domElement.style.cursor = this.cursor = cursor;
     const bones = garment?.cpu ? this.cpuBones : this.animator.sample(this.clock, this.bones) ? this.bones : null;
     this.poseBody(bones);
@@ -875,6 +942,7 @@ export class GarmentViewer {
     this.handles.dispose();
     this.grabber.dispose();
     this.overlay.dispose();
+    this.embroidery.dispose();
     this.fitMaterial.dispose();
     this.fabric.dispose();
     this.scene.traverse((o) => {

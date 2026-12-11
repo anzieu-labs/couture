@@ -1,10 +1,12 @@
-// Writes a sample design as PES and its stitches as JSON, for check.py (pyembroidery) to compare:
-//   node --experimental-transform-types --import ./tools/sim-bench/register.mjs tools/embroidery/sample.ts out/
+// Writes a sample design in every format, and its stitches as JSON, for check.py (pyembroidery) to compare:
+//   npm run embroidery:sample
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { digitize, DEFAULT_OPTIONS } from "../../lib/embroidery/digitize";
-import { writePes } from "../../lib/embroidery/pes";
+import { FORMATS, forFormat, writeDesign, type FormatId } from "../../lib/embroidery/formats";
+import { DEFAULT_MACHINE } from "../../lib/embroidery/machines";
 import { designOf } from "../../lib/embroidery/plan";
+import { PALETTES } from "../../lib/embroidery/threads";
 
 const dir = process.argv[2] ?? "out";
 mkdirSync(dir, { recursive: true });
@@ -22,9 +24,13 @@ for (let y = 0; y < h; y++)
     rgba.set([...c, 255], (y * w + x) * 4);
   }
 
-const plan = digitize(rgba, { width: w, height: h, pxMm, ...DEFAULT_OPTIONS });
-const threads = plan.layers.map((l) => l.thread);
-const { design, summary } = designOf(plan, "Sample", threads);
-writeFileSync(join(dir, "sample.pes"), writePes(design));
-writeFileSync(join(dir, "sample.json"), JSON.stringify(design));
-console.log(JSON.stringify({ summary, layers: plan.layers.map((l) => ({ thread: l.thread, rgb: l.rgb, paths: l.paths.length, area: Math.round(l.area) })) }, null, 1));
+const date = new Date(2026, 11, 11, 12, 0, 0);
+for (const format of Object.keys(FORMATS) as FormatId[]) {
+  const palette = FORMATS[format].palette;
+  const plan = digitize(rgba, { width: w, height: h, pxMm, ...DEFAULT_OPTIONS, palette: palette ? PALETTES[palette].threads : null });
+  const { design, summary } = designOf(plan, "Sample", plan.layers.map((l) => l.thread), DEFAULT_MACHINE.hoops[0], DEFAULT_MACHINE.speed);
+  writeFileSync(join(dir, `sample.${format}`), writeDesign(format, design, date));
+  // The stitches as written (jumps cut to the format's reach), for pyembroidery to write too.
+  writeFileSync(join(dir, `sample.${format}.json`), JSON.stringify({ ...forFormat(format, design), format, palette }));
+  console.log(format, `${summary.stitches} points, ${design.threads.length} fils`);
+}

@@ -14,6 +14,12 @@
  * Units: 0.1 mm, integers; y grows downward.
  */
 
+import { nearestThread } from "./digitize";
+import { BROTHER_THREADS, type ThreadColor } from "./threads";
+
+/** Each thread's index in Brother's palette (1–64): its own, or the closest. */
+const brotherCodes = (threads: ThreadColor[]) => threads.map((t) => t.code ?? nearestThread(t.rgb, BROTHER_THREADS).code);
+
 export type Command = "stitch" | "jump" | "trim" | "color" | "end";
 
 /** A needle position and what the machine does to get there. */
@@ -26,13 +32,13 @@ export interface Stitch {
 export interface Design {
   /** Shown on the machine's screen: up to 8 ASCII characters are kept. */
   name: string;
-  /** Each colour block's thread, as its index in Brother's palette (1–64), in sewing order. */
-  threads: number[];
+  /** Each colour block's thread, in sewing order. */
+  threads: ThreadColor[];
   /** Absolute positions in 0.1 mm, already in the shape the machine expects (designStitches in plan.ts). */
   stitches: Stitch[];
 }
 
-class Bytes {
+export class Bytes {
   private buf = new Uint8Array(1 << 16);
   private view = new DataView(this.buf.buffer);
   length = 0;
@@ -68,6 +74,24 @@ class Bytes {
     this.u16(v);
     this.u16(v >>> 16);
   }
+  u16be(v: number) {
+    this.u8(v >> 8);
+    this.u8(v);
+  }
+  u24be(v: number) {
+    this.u8(v >> 16);
+    this.u16be(v);
+  }
+  u32be(v: number) {
+    this.u16be(v >>> 16);
+    this.u16be(v);
+  }
+  patch32be(at: number, v: number) {
+    this.buf[at] = (v >>> 24) & 0xff;
+    this.buf[at + 1] = (v >> 16) & 0xff;
+    this.buf[at + 2] = (v >> 8) & 0xff;
+    this.buf[at + 3] = v & 0xff;
+  }
   f32(v: number) {
     this.room(4);
     this.view.setFloat32(this.length, v, true);
@@ -91,9 +115,9 @@ class Bytes {
   }
 }
 
-type Bounds = [number, number, number, number];
+export type Bounds = [number, number, number, number];
 
-function boundsOf(stitches: Stitch[]): Bounds {
+export function boundsOf(stitches: Stitch[]): Bounds {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const s of stitches) {
     if (s.x < x0) x0 = s.x;
@@ -222,8 +246,9 @@ function commandBlocks(stitches: Stitch[]): Stitch[][] {
 }
 
 function* segments(design: Design, ax: number, ay: number) {
+  const codes = brotherCodes(design.threads);
   let colorIndex = 0;
-  let code = design.threads[colorIndex++] ?? 20;
+  let code = codes[colorIndex++] ?? 20;
   let sx = 0, sy = 0;
   for (const block of commandBlocks(design.stitches)) {
     const cmd = block[0].cmd;
@@ -231,7 +256,7 @@ function* segments(design: Design, ax: number, ay: number) {
       const last = block[block.length - 1];
       yield { points: [[sx - ax, sy - ay], [last.x - ax, last.y - ay]] as [number, number][], code, flag: 1 };
     } else if (cmd === "color") {
-      code = design.threads[colorIndex++] ?? 20;
+      code = codes[colorIndex++] ?? 20;
     } else if (cmd === "stitch") {
       const points: [number, number][] = [];
       for (const s of block) {
@@ -259,7 +284,7 @@ function writePec(out: Bytes, design: Design) {
   if (count) {
     for (let i = 0; i < 12; i++) out.u8(0x20);
     out.u8(count - 1);
-    out.bytes(design.threads);
+    out.bytes(brotherCodes(design.threads));
   } else {
     out.bytes([0x20, 0x20, 0x20, 0x20, 0x64, 0x20, 0x00, 0x20, 0x00, 0x20, 0x20, 0x20, 0xff]);
   }

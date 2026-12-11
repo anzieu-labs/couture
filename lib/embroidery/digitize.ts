@@ -1,5 +1,5 @@
 /**
- * An image made into embroidery: its colours reduced to a few threads of Brother's palette,
+ * An image made into embroidery: its colours reduced to a few threads (of the machine's palette),
  * each patch of colour filled with rows of stitches (a tatami fill, laid over a lighter
  * underlay that holds the fabric), in the order a machine sews them.
  *
@@ -9,7 +9,7 @@
  * Positions in mm, from the design's top-left corner; plan.ts turns the result into a file.
  */
 
-import { BROTHER_THREADS } from "./threads";
+import type { PaletteThread, ThreadColor } from "./threads";
 
 export interface DigitizeOptions {
   /** Raster size in pixels, and how many mm a pixel is. */
@@ -29,9 +29,14 @@ export interface DigitizeOptions {
   underlay: boolean;
   /** Patches smaller than this (mm²) are merged into their neighbour. */
   minArea: number;
+  /**
+   * The threads the colours are taken from (the format's palette: Brother's for PES, Janome's
+   * for JEF), or null when the format keeps any colour (DST, EXP, VP3, XXX).
+   */
+  palette: PaletteThread[] | null;
 }
 
-export const DEFAULT_OPTIONS = {
+export const DEFAULT_OPTIONS: Omit<DigitizeOptions, "width" | "height" | "pxMm" | "palette"> = {
   colors: 4,
   removeBackground: true,
   spacing: 0.4,
@@ -44,9 +49,9 @@ export const DEFAULT_OPTIONS = {
 export type Pt = [number, number];
 
 export interface Layer {
-  /** The colour found in the image, and the Brother thread closest to it. */
+  /** The colour found in the image, and the thread chosen for it (the palette's closest, when there is one). */
   rgb: [number, number, number];
-  thread: number;
+  thread: ThreadColor;
   /** The paths sewn without cutting the thread: between two, the thread is trimmed and the needle jumps. */
   paths: Pt[][];
   /** Area covered (mm²). */
@@ -78,22 +83,30 @@ function toLab(r: number, g: number, b: number): Lab {
 
 const dist2 = (a: Lab, b: Lab) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
 
-const THREAD_LAB = BROTHER_THREADS.map((t) => toLab(...t.rgb));
+const labCache = new WeakMap<PaletteThread, Lab>();
+const labOfThread = (t: PaletteThread) => {
+  let lab = labCache.get(t);
+  if (!lab) labCache.set(t, (lab = toLab(...t.rgb)));
+  return lab;
+};
 
-/** The Brother thread closest to a colour (Appliqué, a placement marker, left out). */
-export function nearestThread(rgb: [number, number, number]): number {
+/** The palette's thread closest to a colour (Brother's Appliqué, a placement marker, left out). */
+export function nearestThread(rgb: [number, number, number], palette: PaletteThread[]): PaletteThread {
   const lab = toLab(...rgb);
-  let best = 20, bestD = Infinity;
-  THREAD_LAB.forEach((t, i) => {
-    if (BROTHER_THREADS[i].code === 64) return;
-    const d = dist2(lab, t);
+  let best = palette[0], bestD = Infinity;
+  for (const t of palette) {
+    if (t.name === "Applique") continue;
+    const d = dist2(lab, labOfThread(t));
     if (d < bestD) {
       bestD = d;
-      best = BROTHER_THREADS[i].code;
+      best = t;
     }
-  });
+  }
   return best;
 }
+
+/** Colours closer than this (ΔE, squared) are one thread when no palette sorts them. */
+const SAME_COLOR = 10 ** 2;
 
 /** A small deterministic generator, so the same image gives the same design. */
 function rng(seed: number) {
@@ -157,7 +170,7 @@ const BG = -1;
 /**
  * Each pixel's colour: an index in the returned colours, or BG. The image's colours are reduced
  * by k-means, the colour along the border taken for the background, speckles smoothed away, then
- * colours that land on the same Brother thread merged.
+ * colours that land on the same thread merged.
  */
 function labelImage(rgba: Uint8ClampedArray, o: DigitizeOptions) {
   const n = o.width * o.height;
@@ -228,17 +241,17 @@ function labelImage(rgba: Uint8ClampedArray, o: DigitizeOptions) {
 
   const smoothed = majority(majority(labels, o.width, o.height), o.width, o.height);
 
-  // Colours that come to the same thread are one.
+  // Colours that come to the same thread are one (with no palette: colours that look the same).
   const rgbOf = centers.map((c) => labToRgb(c));
-  const threadOf = rgbOf.map((c) => nearestThread(c));
   const merged = new Map<number, number>();
-  const colors: { rgb: [number, number, number]; thread: number }[] = [];
-  threadOf.forEach((t, ci) => {
-    const at = colors.findIndex((c) => c.thread === t);
+  const colors: { rgb: [number, number, number]; thread: ThreadColor; lab: Lab }[] = [];
+  rgbOf.forEach((rgb, ci) => {
+    const t = o.palette ? nearestThread(rgb, o.palette) : null;
+    const at = colors.findIndex((c) => (t ? c.thread.code === t.code : dist2(c.lab, centers[ci]) < SAME_COLOR));
     if (at >= 0) merged.set(ci, at);
     else {
       merged.set(ci, colors.length);
-      colors.push({ rgb: rgbOf[ci], thread: t });
+      colors.push({ rgb, thread: t ? { rgb: t.rgb, code: t.code } : { rgb }, lab: centers[ci] });
     }
   });
   for (let i = 0; i < n; i++) if (smoothed[i] !== BG) smoothed[i] = merged.get(smoothed[i])!;
@@ -572,7 +585,7 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
 
   const layers = colors.map((c, label) => {
     const mine = regions.filter((r) => r.label === label);
-    return { ...c, regions: mine, area: mine.reduce((a, r) => a + r.size, 0) * pxMm * pxMm };
+    return { rgb: c.rgb, thread: c.thread, regions: mine, area: mine.reduce((a, r) => a + r.size, 0) * pxMm * pxMm };
   });
   // Largest colours first: the details are sewn over them.
   layers.sort((a, b) => b.area - a.area);

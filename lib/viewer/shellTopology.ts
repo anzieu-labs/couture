@@ -54,3 +54,15 @@ export function shellTopology(rest: Float32Array, triangles: Uint32Array, thickn
   }
   return { vertexCount, n, rim, index, uv, halfThickness };
 }
+
+/** The pattern piece of each vertex of the solid (outer, inner, rim), from the mid-surface's (`piece`): what the embroidery is kept to (EmbroideryDecal.ts). */
+export function shellPieces(rest: Float32Array, triangles: Uint32Array, piece: ArrayLike<number>): Float32Array {
+  const { vertexCount, n, rim } = shellTopology(rest, triangles, 0);
+  const out = new Float32Array(vertexCount);
+  for (let i = 0; i < n; i++) out[i] = out[n + i] = piece[i];
+  for (let r = 0; r < rim.length / 2; r++) {
+    const a = piece[rim[2 * r]], b = piece[rim[2 * r + 1]];
+    out.set([a, b, b, a], 2 * n + 4 * r);
+  }
+  return out;
+}

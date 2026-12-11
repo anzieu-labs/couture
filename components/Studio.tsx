@@ -683,7 +683,7 @@ export default function Studio() {
             )}
             {/* Kept mounted: the image and the design wait while another tab is open. */}
             <div hidden={tab !== "broderie"} className="space-y-7">
-              <EmbroideryPanel />
+              <EmbroideryPanel viewerRef={viewerRef} ready={ready} />
             </div>
           </div>
 

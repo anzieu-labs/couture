@@ -11,7 +11,7 @@
     "bench:check": "npm run bench -- --check",
     "bench:gpu": "node tools/sim-bench/gpu.mjs",
     "bench:physics": "node --experimental-transform-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tools/sim-bench/register.mjs tools/sim-bench/physics.ts",
-    "embroidery:sample": "node --experimental-transform-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tools/sim-bench/register.mjs tools/embroidery/sample.ts tools/embroidery/out && python3 tools/embroidery/check.py tools/embroidery/out/sample.json tools/embroidery/out/sample.pes",
+    "embroidery:sample": "node --experimental-transform-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tools/sim-bench/register.mjs tools/embroidery/sample.ts tools/embroidery/out && python3 tools/embroidery/check.py tools/embroidery/out",
     "db:migrate": "node --env-file=.env.local tools/db/migrate.mjs"
   },
   "dependencies": {
