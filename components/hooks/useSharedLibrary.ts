@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import type { SharedDrawing, SharedPattern } from "@/lib/library/store";
+import type { Filing } from "@/lib/pattern/garments";
 
 /**
  * The shared library of patterns as the page knows it (lib/library/store.ts, app/api/library):
@@ -40,9 +41,9 @@ const store = (() => {
 })();
 
 /** The drawing of a pattern of the shared library; throws, with a message for the user, when it cannot be had. */
-export async function fetchShared(id: string): Promise<SharedDrawing & { name: string; note: string }> {
+export async function fetchShared(id: string): Promise<SharedDrawing & { name: string; note: string; shelf?: Filing }> {
   const response = await fetch(`/api/library/${encodeURIComponent(id)}`).catch(() => null);
-  const drawing = (await response?.json().catch(() => null)) as (SharedDrawing & { name: string; note: string; error?: string }) | null;
+  const drawing = (await response?.json().catch(() => null)) as (SharedDrawing & { name: string; note: string; shelf?: Filing; error?: string }) | null;
   if (!response?.ok || !drawing?.free) throw new Error(drawing?.error ?? "La bibliothèque commune n'a pas répondu. Réessayez dans un instant.");
   return drawing;
 }

@@ -4,6 +4,7 @@ import { getToolName, isTextUIPart, isToolUIPart } from "ai";
 import { useEffect, useRef, useState } from "react";
 import { callLabel } from "@/lib/assistant/tools";
 import type { Assistant } from "./hooks/useAssistant";
+import { Gloss } from "./Term";
 
 interface Props {
   assistant: Assistant;
@@ -145,7 +146,7 @@ export function AssistantPanel({ assistant, onClose }: Props) {
                 if (isTextUIPart(part))
                   return part.text.trim() ? (
                     <p key={i} className="w-fit max-w-full whitespace-pre-wrap rounded-2xl rounded-bl-md border border-line bg-white/80 px-3 py-2 text-xs leading-relaxed">
-                      {part.text}
+                      <Gloss>{part.text}</Gloss>
                     </p>
                   ) : null;
                 if (!isToolUIPart(part)) return null;

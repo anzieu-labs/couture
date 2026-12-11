@@ -1,6 +1,9 @@
 "use client";
 
+
+import { Gloss } from "./Term";
 interface Props {
+  /** A text is read for the sewing words it holds, which are explained on hover (Term.tsx). */
   label: React.ReactNode;
   value: number;
   min: number;
@@ -21,7 +24,7 @@ export function RangeField({ label, value, min, max, step = 1, display, ends, di
   return (
     <label className={`block ${disabled ? "opacity-50" : ""} ${className ?? ""}`}>
       <span className="mb-1 flex items-baseline justify-between gap-2 text-xs">
-        <span className="font-medium">{label}</span>
+        <span className="font-medium">{typeof label === "string" ? <Gloss>{label}</Gloss> : label}</span>
         {display !== undefined && <span className="shrink-0 tabular-nums text-muted">{display}</span>}
       </span>
       <input

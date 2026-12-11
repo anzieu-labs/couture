@@ -5,6 +5,7 @@ import { CUSTOM_TEXTILE, type Textile } from "@/lib/textiles/catalog";
 import type { TextileColors } from "@/lib/textiles/generate";
 import { searchable } from "./hooks/useLibrary";
 import { Swatch } from "./Swatch";
+import { Gloss } from "./Term";
 
 interface Props {
   open: boolean;
@@ -80,10 +81,10 @@ export function TextilePicker({ open, textiles, current, colorsById, onSelect, o
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <p className="mb-3 text-[11px] leading-snug text-muted">Son aspect, et sa mécanique : grammage, rigidité, élasticité. Le vêtement est recousu dedans.</p>
+        <p className="mb-3 text-[11px] leading-snug text-muted"><Gloss>Son aspect, et sa mécanique : grammage, rigidité, élasticité. Le vêtement est recousu dedans.</Gloss></p>
         {seen && none && (
           <p className="mb-3 rounded-xl border border-line bg-white/50 p-3 text-xs text-muted">
-            Aucun tissu de la bibliothèque ne correspond à « {query.trim()} ». Définissez-le vous-même : grammage, épaisseur, rigidité, élasticité.
+            Aucun tissu de la bibliothèque ne correspond à « {query.trim()} ». <Gloss>Définissez-le vous-même : grammage, épaisseur, rigidité, élasticité.</Gloss>
           </p>
         )}
         {seen && (
@@ -106,7 +107,9 @@ export function TextilePicker({ open, textiles, current, colorsById, onSelect, o
                     </div>
                     <div className="px-2.5 py-2">
                       <p className="truncate text-[13px] font-semibold leading-tight">{t.name}</p>
-                      <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted">{textileSummary(t)}</p>
+                      <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted">
+                        <Gloss passive>{textileSummary(t)}</Gloss>
+                      </p>
                     </div>
                   </button>
                 </li>

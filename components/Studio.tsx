@@ -9,15 +9,17 @@ import { constrain, withDelta } from "@/lib/pattern/edit";
 import type { ExportOptions } from "@/lib/pattern/export";
 import { FABRIC_WIDTH } from "@/lib/pattern/marker";
 import { DEFAULT_ALLOWANCES } from "@/lib/pattern/markings";
-import { GARMENTS } from "@/lib/pattern/garments";
+import { GARMENTS, isFilled, isWorn } from "@/lib/pattern/garments";
 import type { DxfImport } from "@/lib/pattern/import/dxf";
 import type { PatternEdits } from "@/lib/pattern/types";
 import { CUSTOM_TEXTILE, customTextile, drapeOf, TEXTILE_FIELDS, TEXTILES, withLook, type Textile } from "@/lib/textiles/catalog";
+import { FILLINGS, fillingOf } from "@/lib/textiles/fillings";
 import type { TextileColors } from "@/lib/textiles/generate";
 import type { FitMode } from "@/lib/viewer/fitMap";
 import type { ViewPreset } from "@/lib/viewer/GarmentViewer";
 import { AssistantPanel } from "./AssistantPanel";
 import { FitLegend } from "./FitLegend";
+import { GarmentCard } from "./GarmentCard";
 import { GarmentPicker } from "./GarmentPicker";
 import { DEFAULT_FABRIC, type FabricChoice } from "./MarkerSection";
 import { useAssistant, type AssistantHandlers } from "./hooks/useAssistant";
@@ -32,17 +34,26 @@ import { RangeField } from "./RangeField";
 import { EmbroideryPanel } from "./EmbroideryPanel";
 import { edgeColorer } from "./seamColors";
 import { SettingsPanel } from "./SettingsPanel";
+import { StuffingPanel } from "./StuffingPanel";
 import { TextilePanel } from "./TextilePanel";
 import { TextilePicker } from "./TextilePicker";
 
-type Tab = "morpho" | "patron" | "tissu" | "broderie";
+type Tab = "morpho" | "patron" | "tissu" | "garniture" | "broderie";
 
-const TABS: [Tab, string][] = [
-  ["patron", "Patron"],
-  ["tissu", "Tissu"],
-  ["morpho", "Morphologie"],
-  ["broderie", "Broderie"],
+/** The panel's tabs. `body`: about the mannequin — shown while the garment chosen is worn (lib/pattern/garments.ts isWorn) —, or (false) only for a thing that is not. */
+const TABS: { id: Tab; label: string; body?: boolean }[] = [
+  { id: "patron", label: "Patron" },
+  { id: "tissu", label: "Tissu" },
+  { id: "morpho", label: "Morphologie", body: true },
+  // In the morphology's place for a thing that is not worn: what it is filled with (StuffingPanel.tsx).
+  { id: "garniture", label: "Rembourrage", body: false },
+  { id: "broderie", label: "Broderie" },
 ];
+const TABS_WORN = TABS.filter((t) => t.body !== false);
+/** The tabs of a thing that is not worn. */
+const TABS_UNWORN = TABS.filter((t) => t.body !== true);
+/** The tabs of a thing that is neither worn nor filled (a wipe). */
+const TABS_FLAT = TABS.filter((t) => t.body === undefined);
 
 const PRESETS = { Homme: MALE, Femme: FEMALE };
 
@@ -110,7 +121,7 @@ export default function Studio() {
   const { viewerRef, status, simProgress, simBackend } = useViewer(viewportRef);
   const ready = status === "ready";
 
-  const [tab, setTab] = useState<Tab>(TABS[0][0]);
+  const [chosenTab, setTab] = useState<Tab>(TABS[0].id);
   const [patternStep, setPatternStep] = useState<PatternStep>("coupe");
   const [reduce, setReduce] = useState(1);
   const [autoRotate, setAutoRotate] = useState(false);
@@ -149,8 +160,17 @@ export default function Studio() {
 
   const body = useMorphology(viewerRef, ready);
   const [showLocal, setShowLocal] = useState(false);
+  // What a thing that is not worn is filled with (lib/textiles/fillings.ts).
+  const [fillingId, setFillingId] = useState(FILLINGS[0].id);
+  const filling = fillingOf(fillingId);
+  const garment = useGarment(viewerRef, ready, body.measurements, textile, filling);
+  // The garment chosen says what the interface shows: what is about the body — the morphology
+  // tab, the pose — is there for a garment that is worn, and leaves for a thing sewn for itself.
+  const worn = isWorn(garment.garment);
+  const tabs = worn ? TABS_WORN : isFilled(garment.garment) ? TABS_UNWORN : TABS_FLAT;
+  // The tab chosen, or the first one when the garment has none such.
+  const tab = tabs.some((t) => t.id === chosenTab) ? chosenTab : tabs[0].id;
   const local = useLocalSpans(viewerRef, ready, body.morph, tab === "morpho" && showLocal);
-  const garment = useGarment(viewerRef, ready, body.measurements, textile);
 
   useEffect(() => {
     if (ready) viewerRef.current?.setFabric(textile, colors);
@@ -165,16 +185,16 @@ export default function Studio() {
   }, [ready, fitMode, viewerRef]);
 
   useEffect(() => {
-    if (ready) viewerRef.current?.setWalking(walking);
-  }, [ready, walking, viewerRef]);
+    if (ready) viewerRef.current?.setWalking(worn && walking);
+  }, [ready, worn, walking, viewerRef]);
 
   useEffect(() => {
     if (ready) viewerRef.current?.setCadence(cadence);
   }, [ready, cadence, viewerRef]);
 
   useEffect(() => {
-    if (ready) viewerRef.current?.setPosture(posture);
-  }, [ready, posture, viewerRef]);
+    if (ready) viewerRef.current?.setPosture(worn ? posture : "standing");
+  }, [ready, worn, posture, viewerRef]);
 
   // 2D editor open: the pattern is drawn on the garment too (its edges in the seams' colours,
   // its points), and a point can be dragged on either side — `live` holds the drag under way.
@@ -239,13 +259,13 @@ export default function Studio() {
     if (!remembered.current) return;
     const timer = setTimeout(() => {
       try {
-        localStorage.setItem(MEMORY, JSON.stringify({ morph, targets, textileId, custom, colorsById, garment: lastCatalogue.current, params: allParams, saved: savedId, laize: fabric.width }));
+        localStorage.setItem(MEMORY, JSON.stringify({ morph, targets, textileId, filling: fillingId, custom, colorsById, garment: lastCatalogue.current, params: allParams, saved: savedId, laize: fabric.width }));
       } catch {
         // Storage full or refused: the workshop starts afresh next time.
       }
     }, 400);
     return () => clearTimeout(timer);
-  }, [morph, targets, textileId, custom, colorsById, garmentKind, allParams, savedId, fabric.width]);
+  }, [morph, targets, textileId, fillingId, custom, colorsById, garmentKind, allParams, savedId, fabric.width]);
   const recall = useEffectEvent(() => {
     remembered.current = true;
     try {
@@ -268,6 +288,7 @@ export default function Studio() {
         );
       }
       if (kept.textileId === CUSTOM_TEXTILE || TEXTILES.some((t) => t.id === kept.textileId)) setTextileId(kept.textileId as string);
+      if (FILLINGS.some((f) => f.id === kept.filling)) setFillingId(kept.filling as string);
       const laize = kept.laize;
       if (isNumber(laize)) setFabric((f) => ({ ...f, width: clamp(Math.round(laize), FABRIC_WIDTH.min, FABRIC_WIDTH.max) }));
       garment.restore(kept.garment, kept.params, kept.saved);
@@ -374,7 +395,7 @@ export default function Studio() {
     drawGarment: async (i) => {
       // A model of the same kind exists (the assistant's choice, lib/assistant/tools.ts): it is adjusted, not drawn again.
       const from = i.startFrom && garment.isModel(i.startFrom) ? i.startFrom : null;
-      const drawn = from ? await garment.reshape(i.description, from) : await garment.describeFree(i.description);
+      const drawn = from ? await garment.reshape(i.description, from, i.shelf) : await garment.describeFree(i.description, i.shelf);
       const startedFrom = from ? (garment.saved.find((p) => p.id === from)?.name ?? garment.shared.find((p) => p.id === from)?.name ?? GARMENTS.find((g) => g.id === from)?.name) : undefined;
       return {
         name: drawn.shared?.name ?? drawn.name,
@@ -383,6 +404,7 @@ export default function Studio() {
         seams: drawn.free.seams.length,
         stillWrong: drawn.issues,
         savedTo: drawn.shared ? "the shared library, for every visitor" : "the user's own patterns, in this browser",
+        shelf: i.shelf,
         ...(startedFrom && { startedFrom }),
       };
     },
@@ -511,7 +533,7 @@ export default function Studio() {
                 </div>
               )}
             </div>
-            {ready && (
+            {ready && worn && (
               <label className="flex items-center gap-1.5 rounded-full border border-line bg-white/80 py-1 pl-3.5 pr-2 text-xs shadow-sm backdrop-blur">
                 <span className="text-muted">Pose</span>
                 <select value={pose} onChange={(e) => choosePose(e.target.value as Pose)} className="cursor-pointer bg-transparent py-0.5 pr-1 font-medium outline-none" aria-label="Pose du mannequin">
@@ -523,7 +545,7 @@ export default function Studio() {
                 </select>
               </label>
             )}
-            {ready && walking && (
+            {ready && worn && walking && (
               <div className="w-52 max-w-full rounded-xl border border-line bg-white/80 px-3 py-2 shadow-sm backdrop-blur">
                 <RangeField
                   label="Cadence"
@@ -570,33 +592,37 @@ export default function Studio() {
         {/* The panel and, in its place, the garment or textile picker while one is chosen, or the 2D editor while the pattern is edited. */}
         <div className="relative min-h-0 flex-1 overflow-hidden">
           <SideLayer base shown={!picker && !editing}>
-          <header className="flex items-end gap-2 border-b border-line px-5 pt-3 md:pt-4">
+          <header className="border-b border-line px-5 pt-3 md:pt-4">
             <h1 className="sr-only">Atelier</h1>
-            <div role="tablist" className="flex min-w-0 flex-1 gap-5">
-              {TABS.map(([id, label]) => (
-                <button
-                  key={id}
-                  role="tab"
-                  type="button"
-                  aria-selected={tab === id}
-                  onClick={() => selectTab(id)}
-                  className="-mb-px border-b-2 border-transparent pb-2.5 text-sm font-medium text-muted transition-colors hover:text-ink aria-selected:border-ink aria-selected:text-ink"
-                >
-                  {label}
-                </button>
-              ))}
+            {/* What is sewn, above the tabs: they are about it, and it says which there are. */}
+            <GarmentCard garment={garment.garment} onPick={() => setPicking(true)} />
+            <div className="mt-3 flex items-end gap-2">
+              <div role="tablist" className="flex min-w-0 flex-1 gap-5">
+                {tabs.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    role="tab"
+                    type="button"
+                    aria-selected={tab === id}
+                    onClick={() => selectTab(id)}
+                    className="-mb-px border-b-2 border-transparent pb-2.5 text-sm font-medium text-muted transition-colors hover:text-ink aria-selected:border-ink aria-selected:text-ink"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPanelOpen(false)}
+                aria-label="Replier l'atelier"
+                title="Replier"
+                className="mb-2 hidden size-7 shrink-0 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink md:grid"
+              >
+                <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+                  <path d="M12 5l-5 5 5 5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setPanelOpen(false)}
-              aria-label="Replier l'atelier"
-              title="Replier"
-              className="mb-2 hidden size-7 shrink-0 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink md:grid"
-            >
-              <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                <path d="M12 5l-5 5 5 5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
           </header>
 
           <div className="flex-1 space-y-7 overflow-y-auto px-5 py-5" role="tabpanel">
@@ -625,7 +651,6 @@ export default function Studio() {
                 params={garment.params}
                 onParams={garment.setParams}
                 garment={garment.garment}
-                onPick={() => setPicking(true)}
                 imported={imported}
                 onDismissImported={() => setImported(null)}
                 measures={garment.measures}
@@ -643,6 +668,9 @@ export default function Studio() {
                 onResetEdits={() => garment.commit({})}
                 issues={garment.issues.map((i) => i.message)}
               />
+            )}
+            {tab === "garniture" && (
+              <StuffingPanel garment={garment.garment} params={garment.params} onParams={garment.setParams} pattern={garment.pattern} filling={filling} onFilling={setFillingId} />
             )}
             {tab === "tissu" && (
               <TextilePanel

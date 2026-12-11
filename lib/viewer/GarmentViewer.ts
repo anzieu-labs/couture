@@ -10,7 +10,7 @@ import { BONE_STRIDE, Skeleton, skinVertices, type Vec3 } from "../avatar/skelet
 import { GarmentSimulator } from "../garment/GarmentSimulator";
 import { MeshSlicer } from "../geometry/slice";
 import type { P2 } from "../pattern/curves";
-import type { BodyMeasures, Handle, Pattern } from "../pattern/types";
+import { standsAlone, type BodyMeasures, type Handle, type Pattern } from "../pattern/types";
 import { PLINTH, REST, restDeadline, SELF_DELAY, type ClothParams } from "../sim/model";
 import { UNTANGLE_INTERVAL } from "../sim/selfCollision";
 import type { Textile } from "../textiles/catalog";
@@ -28,7 +28,7 @@ import { HandHandles } from "./HandHandles";
 import { FabricMaterial } from "./FabricMaterial";
 import { PatternOverlay, type EdgeColor } from "./PatternOverlay";
 
-export type ViewPreset = "face" | "profil" | "dos" | "buste";
+export type ViewPreset = "face" | "profil" | "dos" | "buste" | "objet";
 
 const PLINTH_H = PLINTH.height;
 const VIEWS: Record<ViewPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
@@ -36,6 +36,8 @@ const VIEWS: Record<ViewPreset, { pos: [number, number, number]; target: [number
   profil: { pos: [4.5, 1.2, 0.2], target: [0, 0.94, 0] },
   dos: { pos: [0, 1.2, -4.5], target: [0, 0.94, 0] },
   buste: { pos: [0.55, 1.42, 1.85], target: [0, 1.2, 0] },
+  // A thing lying on the plinth (showBody): from closer, and from above.
+  objet: { pos: [0, 1.55, 1.45], target: [0, 0.12, 0] },
 };
 
 /**
@@ -245,7 +247,8 @@ export class GarmentViewer {
     this.setBody(anny.defaults());
     this.handles = new HandHandles(this.camera, renderer.domElement, this.figure, this.controls);
     this.handles.onDrag = (side, target) => this.setHandTarget(side, target);
-    const skin = () => ({ positions: this.bodyGeo.getAttribute("position").array, triangles: anny.indices });
+    // Hidden (showBody), the body hides nothing from the pointer.
+    const skin = () => (this.body.visible ? { positions: this.bodyGeo.getAttribute("position").array, triangles: anny.indices } : null);
     // Before the cloth's hold: a pattern point wins over the cloth under it.
     this.overlay = new PatternOverlay(this.camera, renderer.domElement, this.figure, this.controls, () => this.pickable(), skin);
     this.overlay.onEdit = (key, move, done) => this.onPatternEdit?.(key, move, done);
@@ -546,8 +549,33 @@ export class GarmentViewer {
     return this.backend === "WebGPU" ? ((this.renderer.backend as any).device ?? null) : null;
   }
 
-  private addGarment(garment: Garment) {
+  /**
+   * The mannequin shown, or not: a thing that stands by itself (pattern/types.ts standsAlone)
+   * is sewn with no body in it and shown alone on the plinth, looked at from above and from as
+   * close as its size asks (a wipe is 10 cm, a cushion 60). Changed when the new garment comes
+   * on screen, `initial` being where it is laid; the camera goes to its view then, and again
+   * only when another thing comes — not each time the same one is sewn again.
+   */
+  private showBody(on: boolean, initial: Float32Array) {
+    const name = on ? null : (this.dressing?.name ?? "");
+    if (this.body.visible === on && this.framed === name) return;
+    this.body.visible = on;
+    this.framed = name;
+    if (on) return this.goTo("face");
+    let reach = 0;
+    for (let i = 0; i < initial.length; i += 3) reach = Math.max(reach, Math.hypot(initial[i], initial[i + 2]));
+    const { pos, target } = VIEWS.objet;
+    const from = new THREE.Vector3(...pos).sub(new THREE.Vector3(...target));
+    // The preset's distance is a 45 cm cushion's (0.32 m from its middle to its corners).
+    from.multiplyScalar(Math.min(1.15, Math.max(this.controls.minDistance / from.length(), reach / 0.32)));
+    this.moveTo([from.x + target[0], from.y + target[1], from.z + target[2]], target);
+  }
+  /** The thing the camera was last brought to (its pattern's name); null: the mannequin. */
+  private framed: string | null = null;
+
+  private addGarment(garment: Garment, initial: Float32Array) {
     this.removeGarment();
+    this.showBody(!this.dressing || !standsAlone(this.dressing.kind), initial);
     garment.mesh.castShadow = garment.mesh.receiveShadow = true;
     this.figure.add(garment.mesh);
     this.garment = garment;
@@ -578,7 +606,7 @@ export class GarmentViewer {
       cpu: shell,
       setFitMode: (mode) => shell.setFitMode(mode),
       dispose: () => shell.dispose(),
-    });
+    }, g.initial);
     this.overlayGarment(g);
     this.onSimBackend?.("cpu");
   }
@@ -639,7 +667,7 @@ export class GarmentViewer {
         solver.dispose();
         shell.dispose();
       },
-    });
+    }, g.initial);
     this.overlayGarment(g);
     this.onSimBackend?.("gpu");
   }
@@ -724,10 +752,14 @@ export class GarmentViewer {
 
   /** Smoothly orbits the camera to a preset view. */
   goTo(view: ViewPreset) {
-    const v = VIEWS[view];
-    const targetTo = new THREE.Vector3(...v.target);
+    this.moveTo(VIEWS[view].pos, VIEWS[view].target);
+  }
+
+  /** Smoothly orbits the camera to `pos`, looking at `target`. */
+  private moveTo(pos: readonly [number, number, number], target: readonly [number, number, number]) {
+    const targetTo = new THREE.Vector3(...target);
     const from = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
-    const to = new THREE.Spherical().setFromVector3(new THREE.Vector3(...v.pos).sub(targetTo));
+    const to = new THREE.Spherical().setFromVector3(new THREE.Vector3(...pos).sub(targetTo));
     to.theta = from.theta + Math.atan2(Math.sin(to.theta - from.theta), Math.cos(to.theta - from.theta)); // shortest way
     this.tween = { t0: performance.now(), from, to, targetFrom: this.controls.target.clone(), targetTo };
   }

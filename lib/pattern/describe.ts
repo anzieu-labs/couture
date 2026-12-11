@@ -15,7 +15,7 @@ import { patternIssues } from "./validate";
  * with nothing in them a model gets wrong for no reason — a curve is the points its edge goes
  * through (not a shape in the edge's frame), a seam is two edges (which way they are sewn is
  * worked out from where they are worn: seamDirection). It is shown what a sketch looks like on
- * two drafts of the catalogue, drawn on the very body the garment is for (describePrompt), and
+ * drafts of the catalogue, drawn on the very body the garment is for (describePrompt), and
  * told what is wrong with its answer when it cannot be sewn (readSketch's issues) to try again.
  *
  * Everything asked is drawn — a cape too: its pieces are laid flat on the shoulders and its hood
@@ -132,6 +132,8 @@ export interface SketchReading {
   issues: string[];
   /** Whether it can be worn at all despite its issues: its pieces have a shape. */
   usable: boolean;
+  /** Those of the issues that keep it from being worn (none when usable). */
+  blocking: string[];
 }
 
 /** A sketch as a drawn pattern, put right where it can be (ids, the way round, the seams' direction), and what is wrong with it. */
@@ -207,7 +209,10 @@ export function readSketch(sketch: Sketch, m: BodyMeasures): SketchReading {
 
   const free: FreePattern = { pieces, seams, next: 1 };
   const usable = pieces.length > 0;
-  if (!usable) return { free, belts: [], clasps: [], issues: issues.length ? issues : ["Aucune pièce."], usable };
+  if (!usable) {
+    const none = issues.length ? issues : ["Aucune pièce."];
+    return { free, belts: [], clasps: [], issues: none, usable, blocking: none };
+  }
 
   const pattern = draftFree(free, NO_EDITS);
   const outlines = patternIssues(pattern);
@@ -253,10 +258,47 @@ export function readSketch(sketch: Sketch, m: BodyMeasures): SketchReading {
   const fastened = sketch.clasps.map((c) => nearestEnds(pattern, { a: at(c.a), b: at(c.b) }));
   const clasps = validClasps(pattern, fastened);
   if (clasps.length < fastened.length) issues.push("Un fermoir relie deux points de bords qui existent, à deux endroits différents.");
-  return { free, belts, clasps, issues, usable: usable && outlines.length === 0 };
+  return { free, belts, clasps, issues, usable: usable && outlines.length === 0, blocking: outlines.map((i) => i.message) };
 }
 
 const cm = (v: number) => v.toFixed(1);
+
+/**
+ * A top opened down the front, as a jacket is: its front cut in two halves that meet at the
+ * centre front without being sewn, each with a neck edge straight from the shoulder down to
+ * the opening (`depth` below the shoulder line: a V, where the lapels are) and a free "centre"
+ * edge below it, the two fastened by a clasp at the top of the opening — its button. The model
+ * is shown the catalogue's long-sleeved top that way: left to open a t-shirt by itself, it drew
+ * fronts and collars of a dozen points and lost count of their edges (outlines that cross).
+ */
+function openFront(top: Sketch, depth: number): Sketch {
+  const front = top.pieces.find((p) => p.id === "front")!;
+  const n = front.points.length;
+  const at = (edge: string) => front.edges.findIndex((e) => e.id === edge);
+  // The corners and edges of the front from the start of one edge to the start of another.
+  const run = (from: string, to: string) => {
+    const points: SketchPoint[] = [], edges: Sketch["pieces"][number]["edges"] = [];
+    for (let i = at(from); i !== at(to); i = (i + 1) % n) {
+      points.push(front.points[i]);
+      edges.push(front.edges[i]);
+    }
+    return { points, edges };
+  };
+  const hem = front.points[at("hem+")], v: SketchPoint = { x: 0, y: -round(depth) };
+  const left = run("hem+", "neck+"), right = run("shoulder-", "hem+");
+  const half = (side: "+" | "-", name: string, points: SketchPoint[], edges: Sketch["pieces"][number]["edges"]) => ({ id: `front${side}`, name, zone: front.zone, points, edges });
+  const sideOf = (s: { piece: string; edge: string }) => (s.piece === "front" ? { piece: `front${s.edge.slice(-1)}`, edge: s.edge } : s);
+  return {
+    ...top,
+    pieces: [
+      half("+", "Devant gauche", [...left.points, front.points[at("neck+")], v], [...left.edges, { id: "neck+", via: [] }, { id: "centre+", via: [] }]),
+      half("-", "Devant droit", [v, ...right.points, hem], [{ id: "neck-", via: [] }, ...right.edges, { id: "centre-", via: [] }]),
+      ...top.pieces.filter((p) => p !== front),
+    ],
+    seams: top.seams.map((s) => ({ a: sideOf(s.a), b: sideOf(s.b) })),
+    clasps: [{ a: { piece: "front+", edge: "centre+", t: 0.05 }, b: { piece: "front-", edge: "centre-", t: 0.95 } }],
+  };
+}
 
 /** What the model is told before the description: how a sketch is drawn, the body, two sketches of it. */
 export function describePrompt(m: BodyMeasures): string {
@@ -272,6 +314,8 @@ export function describePrompt(m: BodyMeasures): string {
   const neckOf = (piece: string) => polylineLength(drawn("tshirt.homme").drafted.pieces.find((p) => p.id === piece)!.edges.find((e) => e.id === "neck+")!.pts);
   const halves = (["hoodL", "hoodR"] as const).map((zone) => hoodPiece(zone, zone === "hoodL" ? "Capuche gauche" : "Capuche droite", zone, m, neckOf("front"), neckOf("back")));
   const hood = sketchOf({ pieces: halves, seams: [], next: 1 }, [], [], "", "");
+  const top = drawn("longsleeve.homme");
+  const jacket = JSON.stringify(openFront(sketchOf(copyFree(top.drafted, m), [], [], "Veste", "Veste droite à manches longues, ouverte devant et fermée par un bouton."), (m.hpsToArmpit + m.hpsToWaist) / 2));
   const hoodExample = JSON.stringify({
     pieces: hood.pieces,
     seams: [
@@ -311,10 +355,14 @@ Sizes: round the body, the front and back together must be the body's girth plus
 ${JSON.stringify(Object.fromEntries(Object.entries(m).map(([k, v]) => [k, round(v as number)])))}
 (hps: the high point of the shoulder, at the side of the neck; every "hpsTo…" is a height below it.)
 
-# Three patterns drawn for this body
+# Four patterns drawn for this body
 
 A t-shirt:
 ${example("tshirt.homme", "T-shirt droit à manches courtes.")}
+
+A jacket — a long-sleeved top open down the front. Its front is two halves, "front+" and "front-", that meet at the centre front (x = 0) and are not sewn to each other: each has a "neck" edge that runs straight from the shoulder down to the opening (a V, where a jacket's lapels are) and a free "centre" edge from there to the hem. A clasp at the top of the opening is its button:
+${jacket}
+A blazer, a cardigan, a coat, a waistcoat (the same without its sleeves), an open shirt are drawn from this one: change the length, the ease (worn over another garment: 12 cm or more at the bust), the sleeves, how deep the V goes (the two "neck" edges end at the same point of the centre front, where the two "centre" edges start). Without the clasp it hangs open. A collar and lapels are not pieces: leave them out — the V stands for them — and say so in the note.
 
 A skirt, held by a belt at its waist:
 ${example("skirt.femme", "Jupe évasée tenue par une ceinture à la taille.")}
@@ -329,7 +377,7 @@ Each half has two edges along its neck (y = 0) — "neckFront", from the face op
 
 # What to answer
 
-The pattern of the garment described, in the same form: start from the nearest of those above, keep its edge names (hem+, side+, arm+, shoulder+, neck+, waist+…; "+" for the x > 0 half, "-" for the other) and change the sizes, the shapes, the pieces. A sleeveless garment has no sleeve pieces and its armhole edges are free. A dress is a t-shirt going down to the knees or lower, widening to pass the hips. Keep it simple: at most 8 pieces, no darts, no pockets, no lining.
+The pattern of the garment described, in the same form: start from the nearest of those above, keep its edge names (hem+, side+, arm+, shoulder+, neck+, waist+…; "+" for the x > 0 half, "-" for the other) and change the sizes, the shapes, the pieces. A sleeveless garment has no sleeve pieces and its armhole edges are free. A dress is a t-shirt going down to the knees or lower, widening to pass the hips. Keep it simple: at most 8 pieces, no darts, no pockets, no lining, no collar or lapel piece. A piece has as few corners as its shape needs (the fronts, the back and the sleeves above are enough for most garments): count them, and give exactly as many edges.
 
 "name": a short name for the garment, in French. "note": one or two sentences in French for the user, saying what you drew and, if something in the description cannot be drawn this way (trousers, a hood, buttons…), what you left out or drew instead.`;
 }

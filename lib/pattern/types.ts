@@ -36,8 +36,18 @@ export interface BodyMeasures {
   armLength: number;
 }
 
-/** Garment kinds (also selects the 3D placement before sewing). */
-export type GarmentKind = "tshirt" | "cape" | "skirt";
+/**
+ * Garment kinds (also selects the 3D placement before sewing). A cushion is not a garment: it
+ * is sewn shut, filled and stands by itself, with no body in it (standsAlone).
+ */
+export type GarmentKind = "tshirt" | "cape" | "skirt" | "cushion";
+
+/**
+ * Whether what is sewn stands by itself instead of being worn: nothing of the body is in it
+ * — it is laid over the floor to be sewn (lib/garment/place.ts), collides with nothing but the
+ * floor (lib/garment/prepare.ts), and the mannequin is not shown with it (lib/viewer).
+ */
+export const standsAlone = (kind: GarmentKind) => kind === "cushion";
 
 export type PieceId = string;
 
@@ -219,6 +229,11 @@ export interface Pattern {
     duration?: number;
     /** Time to fall into the drape after sewing, before the body may move (s). */
     settleTime?: number;
+    /**
+     * The filling put in a thing sewn shut — a cushion —, as its volume (m³): the cloth is blown
+     * up to it once sewn (lib/sim/model.ts STUFFING). None when left out.
+     */
+    stuffing?: number;
   };
 }
 

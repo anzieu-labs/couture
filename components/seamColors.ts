@@ -10,6 +10,9 @@ const SEAM_STYLES: Record<string, { color: string; label: string }> = {
   neckFront: { color: "#c49a2c", label: "Encolure" },
   neckBack: { color: "#c49a2c", label: "Encolure" },
   hood: { color: "#3f9a96", label: "Milieu de capuche" },
+  // A cushion's (lib/pattern/cushion.ts), with its sides.
+  top: { color: "#c0643e", label: "Haut" },
+  bottom: { color: "#4f9a6a", label: "Bas" },
 };
 
 /** Colours of the seams that have no name of their own (a drawn pattern's: "shoulder·1", "e12·4"). */

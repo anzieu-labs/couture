@@ -14,3 +14,7 @@ create table if not exists patterns (
   created_at timestamptz not null default now()
 );
 create index if not exists patterns_created_at on patterns (created_at desc);
+-- Where the model picker files a pattern (lib/pattern/garments.ts Filing): on the men's shelf,
+-- on the women's, on both ("tous": what anyone wears, and the patterns drawn before there were
+-- shelves), or with what is not worn ("autre").
+alter table patterns add column if not exists shelf text not null default 'tous' check (shelf in ('homme', 'femme', 'tous', 'autre'));

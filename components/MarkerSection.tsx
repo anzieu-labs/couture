@@ -8,6 +8,7 @@ import type { Textile } from "@/lib/textiles/catalog";
 import { useUnits } from "./hooks/useSettings";
 import { RangeField } from "./RangeField";
 import { Section } from "./Section";
+import { Gloss } from "./Term";
 
 /** The fabric to buy: its width, and whether every piece is laid the same way up (null: as its textile asks). */
 export interface FabricChoice {
@@ -89,13 +90,18 @@ export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: P
         <label className="flex items-start gap-2 text-xs">
           <input type="checkbox" checked={oneWay} onChange={(e) => onFabric({ ...fabric, oneWay: e.target.checked })} className="mt-0.5 accent-ink" />
           <span>
-            <span className="font-medium">Toutes les pièces dans le même sens</span> <span className="text-muted">(maille, velours, motif orienté)</span>
+            <span className="font-medium">Toutes les pièces dans le même sens</span>{" "}
+            <span className="text-muted">
+              <Gloss>(maille, velours, motif orienté)</Gloss>
+            </span>
           </span>
         </label>
 
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line text-center text-xs">
           <div className="bg-panel px-1 py-2">
-            <dt className="text-[10px] text-muted">Plan de coupe</dt>
+            <dt className="text-[10px] text-muted">
+              <Gloss>Plan de coupe</Gloss>
+            </dt>
             <dd className="font-semibold tabular-nums">{marker?.length ? u.length(Math.ceil(marker.length), 0) : "—"}</dd>
           </div>
           <div className="bg-white px-1 py-2">
@@ -108,7 +114,9 @@ export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: P
           <figure className="rounded-lg border border-line bg-white/60 p-3">
             <MarkerSvg marker={marker} bought={complete ? bought : marker.length} />
             <figcaption className="mt-2 flex justify-between gap-3 text-[10px] text-muted">
-              <span>{marker.layout === "folded" ? "Pli du tissu en haut, lisières en bas" : "Lisières en haut et en bas"}</span>
+              <span>
+                <Gloss>{marker.layout === "folded" ? "Pli du tissu en haut, lisières en bas" : "Lisières en haut et en bas"}</Gloss>
+              </span>
               <span className="shrink-0 tabular-nums">
                 {u.fabric(complete ? bought : marker.length)} × {u.length(marker.width, 0)}
               </span>
@@ -118,19 +126,25 @@ export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: P
 
         {marker && marker.missing.length > 0 && (
           <p className="text-[11px] text-[#b2442f]" role="alert">
-            {list(marker.missing)} : trop grand pour cette laize, même en travers. À couper en plusieurs morceaux ; le plan de coupe ne le compte pas.
+            <Gloss>{`${list(marker.missing)} : trop grand pour cette laize, même en travers. À couper en plusieurs morceaux ; le plan de coupe ne le compte pas.`}</Gloss>
           </p>
         )}
         {marker && (
           <p className="text-[11px] leading-relaxed text-muted">
-            {marker.layout === "folded"
-              ? "Tissu plié en deux dans la longueur, lisière contre lisière : chaque pièce est coupée dans les deux épaisseurs, les pièces au pli contre le pli. "
-              : cutting.fold && marker.placed.some((p) => p.fold)
-                ? "Tissu à plat : pour couper une pièce au pli, repliez le tissu sur son milieu (pointillé). "
-                : "Tissu à plat, sur une seule épaisseur. "}
-            {marker.foldedLength !== null && `Simplement plié en deux, lisière contre lisière, il en faudrait ${u.fabric(purchaseLength(marker.foldedLength))}. `}
-            {marker.turned.length > 0 && `${list(marker.turned)} : plus large que la laize dans le droit-fil, placé en travers. `}
-            Droit-fil parallèle aux lisières ; métrage arrondi aux {u.length(PURCHASE.step, 0)}, {Math.round(PURCHASE.spare * 100)} % en plus pour le retrait au lavage.
+            <Gloss>
+              {[
+                marker.layout === "folded"
+                  ? "Tissu plié en deux dans la longueur, lisière contre lisière : chaque pièce est coupée dans les deux épaisseurs, les pièces au pli contre le pli."
+                  : cutting.fold && marker.placed.some((p) => p.fold)
+                    ? "Tissu à plat : pour couper une pièce au pli, repliez le tissu sur son milieu (pointillé)."
+                    : "Tissu à plat, sur une seule épaisseur.",
+                marker.foldedLength !== null && `Simplement plié en deux, lisière contre lisière, il en faudrait ${u.fabric(purchaseLength(marker.foldedLength))}.`,
+                marker.turned.length > 0 && `${list(marker.turned)} : plus large que la laize dans le droit-fil, placé en travers.`,
+                `Droit-fil parallèle aux lisières ; métrage arrondi aux ${u.length(PURCHASE.step, 0)}, ${Math.round(PURCHASE.spare * 100)} % en plus pour le retrait au lavage.`,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            </Gloss>
           </p>
         )}
       </div>

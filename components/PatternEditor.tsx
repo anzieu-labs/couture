@@ -7,11 +7,12 @@ import { polylineLength, resample, type P2 } from "@/lib/pattern/curves";
 import { constrain, SNAP, withDelta } from "@/lib/pattern/edit";
 import { addPiece, addSeam, flipSeam, freeSeams, insertPoint, movePiece, removePiece, removePoint, removeSeam, setZone, straighten, ZONES, type FreePattern } from "@/lib/pattern/free";
 import { cutPieces, type Allowances } from "@/lib/pattern/markings";
-import type { GarmentDef, GarmentParams } from "@/lib/pattern/garments";
+import { hasFeature, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
 import { NO_EDITS, seamSideLength, type Belt, type BodyMeasures, type Clasp, type Handle, type Pattern, type PatternEdits, type Piece, type PiecePoint, type Zone } from "@/lib/pattern/types";
 import { outline, patternIssues } from "@/lib/pattern/validate";
 import { useUnits } from "./hooks/useSettings";
 import { edgeColorer } from "./seamColors";
+import { Gloss, Term } from "./Term";
 
 interface Props {
   garment: GarmentDef;
@@ -95,6 +96,7 @@ const stretchLabel = (stretch: number) => {
  * the simulation makes of it (lib/pattern/mesh.ts).
  */
 type Accessory = "clasp" | "belt";
+const accessoriesOf = (garment: GarmentDef) => ACCESSORIES.filter((a) => hasFeature(garment, a.id));
 const ACCESSORIES: { id: Accessory; name: string; what: string; icon: React.ReactNode }[] = [
   {
     id: "clasp",
@@ -512,6 +514,8 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   const [aimed, setAimed] = useState<{ piece: string; edge: string } | null>(null);
   const [adding, setAdding] = useState(false);
   const tool: Accessory | "seam" | null = placing ? "clasp" : belting ? "belt" : seaming ? "seam" : null;
+  // The accessories this product takes (lib/pattern/garments.ts Feature): a cushion none, a garment both.
+  const accessories = accessoriesOf(garment);
   const chooseTool = (next: Accessory | "seam" | null) => {
     setPlacing(next === "clasp" ? { a: null } : null);
     setBelting(next === "belt");
@@ -1112,7 +1116,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
               <span className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />
             </>
           )}
-          {ACCESSORIES.map((a) => (
+          {accessories.map((a) => (
             <Tool key={a.id} label={a.name} title={a.what} active={tool === a.id} onClick={() => chooseTool(tool === a.id ? null : a.id)}>
               {a.icon}
             </Tool>
@@ -1214,7 +1218,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
             [
               { id: "seams", label: "Coutures", count: checks.length, warn: checks.some((c) => c.warn) },
               ...(free ? [{ id: "pieces", label: "Pièces", count: free.pieces.length, warn: false }] : []),
-              { id: "extras", label: "Accessoires", count: clasps.length + belts.length, warn: false },
+              ...(accessories.length ? [{ id: "extras", label: "Accessoires", count: clasps.length + belts.length, warn: false }] : []),
             ] as { id: Dock; label: string; count: number; warn: boolean }[]
           ).map((t) => (
             <button
@@ -1261,9 +1265,10 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                           </span>
                           <span
                             className={`w-20 shrink-0 text-right tabular-nums ${c.warn ? "font-semibold text-[#b2442f]" : "text-muted"}`}
-                            title={c.kind === "match" ? "Écart de longueur entre les deux bords" : "Embu : tête de manche − emmanchure"}
+                            title={c.kind === "match" ? "Écart de longueur entre les deux bords" : undefined}
                           >
-                            {c.kind === "ease" ? "embu " : ""}
+                            {c.kind === "ease" && <Term id="embu">embu</Term>}
+                            {c.kind === "ease" && " "}
                             {signed(c.diff)}
                           </span>
                           {free && drawn && (
@@ -1282,11 +1287,13 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                   </ul>
                 )}
                 <p className="pt-1.5 text-[11px] leading-snug text-muted">
-                  {free
-                    ? checks.length
-                      ? "Longueur des deux bords cousus, et leur écart : ils se cousent bien quand il est nul."
-                      : "Aucune couture : outil « Couture », puis deux bords."
-                    : "Longueur du bord devant / dos, et leur écart. Embu : tête de manche − emmanchure."}
+                  <Gloss>
+                    {free
+                      ? checks.length
+                        ? "Longueur des deux bords cousus, et leur écart : ils se cousent bien quand il est nul."
+                        : "Aucune couture : outil « Couture », puis deux bords."
+                      : "Longueur du bord devant / dos, et leur écart. Embu : tête de manche − emmanchure."}
+                  </Gloss>
                 </p>
               </>
             )}
@@ -1360,7 +1367,9 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                           <IconButton small label="Serrer la ceinture (moins élastique, puis froncée)" onClick={() => stretch(-BELT_STRETCH.step)}>
                             <path d="M4.5 10h11" />
                           </IconButton>
-                          <span className="w-24 text-center tabular-nums">{stretchLabel(b.stretch)}</span>
+                          <span className="w-24 text-center tabular-nums">
+                            <Gloss>{stretchLabel(b.stretch)}</Gloss>
+                          </span>
                           <IconButton small label="Rendre la ceinture plus élastique" onClick={() => stretch(BELT_STRETCH.step)}>
                             <path d="M10 4.5v11M4.5 10h11" />
                           </IconButton>
@@ -1390,7 +1399,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                     </li>
                   ))}
                 </ul>
-                {clasps.length + belts.length === 0 && <p className="py-1 text-[11px] leading-snug text-muted">Aucun accessoire : choisir « Fermoir » ou « Ceinture » dans les outils, puis cliquer sur le patron pour le poser.</p>}
+                {clasps.length + belts.length === 0 && <p className="py-1 text-[11px] leading-snug text-muted">Aucun accessoire : choisir {accessories.map((a) => `« ${a.name} »`).join(" ou ")} dans les outils, puis cliquer sur le patron pour le poser.</p>}
               </>
             )}
           </div>

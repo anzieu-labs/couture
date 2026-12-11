@@ -1,7 +1,7 @@
 import { BONE_STRIDE } from "../avatar/skeleton";
 import { LIMB_STRIDE, type BodySdf } from "./bodySdf";
 import { GRAB, selfInterval, solveGrab, type GrabPatch } from "./grab";
-import { assembling, bandLimit, BELT, PLINTH, substepState, sweepPlan, type ClothModel, type Sweep } from "./model";
+import { assembling, bandLimit, BELT, PLINTH, stuffingLimit, stuffingPressure, substepState, sweepPlan, type ClothModel, type Sweep } from "./model";
 import { applyAffine, applyInverse, blendAt, IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE } from "./posedBody";
 import { bindTethers, TETHER_STRIDE } from "./tether";
 import { SelfCollider, UNTANGLE_INTERVAL } from "./selfCollision";
@@ -133,8 +133,9 @@ export class CpuClothSolver {
     const plans = assembling(p, this.time) ? this.sweeps.assembling : this.sweeps.draping;
     const selfEvery = selfInterval(p, !!grab || this.time < this.heldUntil);
     for (let s = 0; s < p.substeps; s++) {
-      const { gravity, sewK, sewing, selfActive, claspGoal } = substepState(p, this.time);
+      const { gravity, sewK, sewing, selfActive, claspGoal, filled } = substepState(p, this.time);
       const posed = !!(poseAt && this.bones && poseAt(this.time + h, this.bones));
+      if (m.stuffing && filled > 0) this.stuff(filled * m.stuffing.volume, h);
       for (let i = 0; i < m.vertexCount; i++) {
         if (!invMass[i]) continue;
         vel[3 * i + 1] += gravity * h;
@@ -172,6 +173,43 @@ export class CpuClothSolver {
       this.time += h;
     }
     if (grab) grab.from = grab.to;
+  }
+
+  /** Volume the cloth encloses (m³): its triangles face outwards (model.ts StuffingModel). */
+  get volume(): number {
+    const { pos } = this, tri = this.m.triangles;
+    const [ox, oy, oz] = this.m.stuffing?.origin ?? [0, 0, 0];
+    let six = 0;
+    for (let t = 0; t < tri.length; t += 3) {
+      const a = 3 * tri[t], b = 3 * tri[t + 1], c = 3 * tri[t + 2];
+      const ax = pos[a] - ox, ay = pos[a + 1] - oy, az = pos[a + 2] - oz;
+      const bx = pos[b] - ox, by = pos[b + 1] - oy, bz = pos[b + 2] - oz;
+      const cx = pos[c] - ox, cy = pos[c + 1] - oy, cz = pos[c + 2] - oz;
+      six += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+    }
+    return six / 6;
+  }
+
+  /** The filling's pressure (model.ts STUFFING), for `fill` m³ of it: an outside force, added to the velocities. */
+  private stuff(fill: number, h: number) {
+    const { pos, vel } = this, { invMass, triangles: tri, params: p } = this.m;
+    const atFloor = stuffingPressure(p, fill, this.volume, stuffingLimit(this.m.stuffing!, p.density, h));
+    if (!atFloor) return;
+    // Each corner of a triangle gets a third of its area times the pressure at that corner's
+    // height: (b − a) × (c − a) is twice the area, along the normal.
+    const k = h / 6, floor = Number.isFinite(p.floorY) ? p.floorY : 0, weight = p.stuffingWeight;
+    for (let t = 0; t < tri.length; t += 3) {
+      const ia = tri[t], ib = tri[t + 1], ic = tri[t + 2], a = 3 * ia, b = 3 * ib, c = 3 * ic;
+      const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+      const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+      const nx = (uy * vz - uz * vy) * k, ny = (uz * vx - ux * vz) * k, nz = (ux * vy - uy * vx) * k;
+      const wa = invMass[ia] * Math.max(0, atFloor - weight * (pos[a + 1] - floor));
+      const wb = invMass[ib] * Math.max(0, atFloor - weight * (pos[b + 1] - floor));
+      const wc = invMass[ic] * Math.max(0, atFloor - weight * (pos[c + 1] - floor));
+      vel[a] += nx * wa; vel[a + 1] += ny * wa; vel[a + 2] += nz * wa;
+      vel[b] += nx * wb; vel[b + 1] += ny * wb; vel[b + 2] += nz * wb;
+      vel[c] += nx * wc; vel[c + 1] += ny * wc; vel[c + 2] += nz * wc;
+    }
   }
 
   private solveStretch(h: number, reverse: boolean) {
@@ -489,7 +527,7 @@ export class CpuClothSolver {
         const mn = mx * nx + my * ny + mz * nz;
         const tx = mx - mn * nx, ty = my - mn * ny, tz = mz - mn * nz;
         const lt = Math.sqrt(tx * tx + ty * ty + tz * tz);
-        const limit = p.friction * depth;
+        const limit = Math.max(p.friction, p.floorGrip) * depth;
         const k = lt <= limit ? 1 : limit / lt;
         pos[i] -= tx * k; pos[i + 1] -= ty * k; pos[i + 2] -= tz * k;
       }

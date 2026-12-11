@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { FreePattern } from "@/lib/pattern/free";
+import type { Filing } from "@/lib/pattern/garments";
 import type { Belt, Clasp } from "@/lib/pattern/types";
 
 /**
@@ -25,6 +26,8 @@ export interface SavedPattern {
   free: FreePattern;
   clasps: Clasp[];
   belts: Belt[];
+  /** Where the model picker files it (lib/pattern/garments.ts Filing); on both the men's shelf and the women's when left out (kept before there were shelves). */
+  shelf?: Filing;
 }
 
 const STORE = "couture.library.v1";
@@ -68,7 +71,7 @@ const store = (() => {
     },
     read,
     /** A pattern more; its name is made its own when another has it already ("Robe" → "Robe 2"). Returns its id. */
-    add(pattern: Pick<SavedPattern, "name" | "note" | "free" | "clasps" | "belts">): string {
+    add(pattern: Pick<SavedPattern, "name" | "note" | "free" | "clasps" | "belts" | "shelf">): string {
       const taken = new Set(read().map((p) => p.name.toLowerCase()));
       const base = pattern.name.trim() || "Patron";
       let name = base;

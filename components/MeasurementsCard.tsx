@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Girth, GirthTargets } from "@/lib/avatar/fit";
 import type { Measurements } from "@/lib/avatar/measure";
 import { useUnits } from "./hooks/useSettings";
+import { Gloss } from "./Term";
 
 interface Props {
   measurements: Measurements | null;
@@ -88,7 +89,9 @@ function Field(props: {
   return (
     <div className="relative px-1 py-2">
       <label className="block">
-        <span className="text-[10px] uppercase tracking-wider text-muted">{label}</span>
+        <span className="text-[10px] uppercase tracking-wider text-muted">
+          <Gloss>{label}</Gloss>
+        </span>
         <input
           inputMode="decimal"
           value={shown}

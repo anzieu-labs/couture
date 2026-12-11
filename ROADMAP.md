@@ -967,6 +967,59 @@ en place 3D par type dans `lib/garment/place.ts`.
   sans ceinture : la jupe tombe. *À faire* : dessiner la ceinture sur le patron et dans les exports
   (largeur, élastique plus court que la taille) ; image du sélecteur à recapturer.
 - [ ] Pantalon (entrejambe, jambes).
+- [x] **Objets qui ne se portent pas** (2026-12, `lib/pattern/plush.ts`, `cushion.ts`) : deux faces de
+  même forme cousues l'une à l'autre, posées seules sur le socle — rien ne vient du corps. Garnis :
+  coussin (rectangle, quatre points déplaçables), coussin rond, cœur ; à plat : lingette lavable
+  (carré aux coins ronds), pochette plate (haut ouvert).
+  - **Une base, et ce que chaque produit y ajoute** (`Feature`, `lib/pattern/garments.ts`) : la
+    base est le patron, le tissu, la découpe et l'export ; un produit déclare en plus `body` (il
+    se porte : mannequin, onglet Morphologie, pose), `filling` (onglet Rembourrage), `clasp`,
+    `belt` (outils de l'éditeur 2D). Un vêtement a `body`, `clasp`, `belt` ; un coussin `filling` ;
+    une lingette rien ; une pochette `clasp`. L'interface n'affiche que ce qui est déclaré.
+  - **Fenêtre des modèles** : troisième étagère « Autre » à côté de Homme et Femme, pour ce qui
+    ne se porte pas — sans mannequin : un vêtement n'y est jamais, qui que ce soit qui le porte.
+    La carte du modèle choisi est en tête de l'atelier, au-dessus des onglets.
+  - **Rangement des patrons dessinés** (`Filing`, `lib/pattern/garments.ts`) : l'assistant dit,
+    en faisant dessiner un vêtement, s'il est d'homme, de femme ou pour tous (`shelf` de l'outil
+    `drawGarment`) ; un patron « pour tous » est sur les deux étagères, comme ceux d'avant le
+    rangement. Gardé dans la bibliothèque du navigateur et dans la bibliothèque partagée (colonne
+    `shelf` de `db/schema.sql`) ; une retouche ou une variante reste rangée comme son modèle.
+    Tant que la colonne n'est pas en base, la lecture répond « pour tous » et l'ajout se fait
+    sans rangement. Essayé sur une branche Neon jetable : avant et après migration, valeur
+    invalide refusée. Appliqué à la base de production le 2026-12-11 (les quatre patrons
+    existants : « tous »). *Pas essayé de bout en bout avec un vrai dessin de l'assistant.*
+  - **Simulation sans corps** (`prepareAlone`, dit par le bloc du patron : `standsAlone`) : les
+    deux faces à plat l'une au-dessus de l'autre à 3 cm du socle (`placeAlone`), triangles
+    orientés vers l'extérieur (`orientAway`), un champ de collision vide (tout point y lit
+    « loin » : les solveurs ne changent pas), le sol seul. Mannequin masqué quand l'objet arrive
+    à l'écran, caméra au-dessus, à une distance qui suit sa taille.
+  - **Rembourrage** (`STUFFING`, `lib/sim/model.ts`) : la garniture a un volume et pousse le
+    tissu par une pression qui suit sa compression, mise en une seconde après la couture. Et
+    elle **pèse** : sa pression est la plus forte au sol et diminue de son poids par mètre de
+    hauteur — le dessus repose dessus au lieu d'être tendu comme un ballon. Force extérieure,
+    ajoutée aux vitesses. Sur le GPU : volume enfermé sommé par triangle (atomiques entiers, une
+    case par sous-pas), pression rassemblée par sommet. Raideur limitée par ce que l'intégration
+    tient (`stuffingLimit`) : un coussin de 25 cm en tissu de 40 g/m² était projeté 17 cm en l'air.
+  - **Garnitures** (`lib/textiles/fillings.ts`, onglet Rembourrage) : ouate polyester, plumes et
+    duvet, flocons de mousse, balles d'épeautre — masse volumique, raideur, part du poids qui
+    porte sur les côtés (ordres de grandeur, non mesurés). L'onglet donne la quantité (40 à
+    120 % de ce que les faces contiennent sans s'étirer, 0,2 × aire^1,5) en litres et en grammes.
+  - **Mesuré** (jersey) : coussin 45 × 45 cm à 85 % sans poids, 43,5 × 43,5 × 13,4 cm et 15,4 L
+    sur le CPU, 43,6 × 43,3 × 13,3 cm sur le GPU, au repos en 3,5 s ; le même en ouate 12,7 cm
+    d'épaisseur, en plumes 10,7 cm, en balles d'épeautre 9,1 cm (CPU). Cœur de 40 cm à 80 %
+    sur le GPU : 9,3 cm en ouate, 6,9 cm et 1,7 cm plus large en balles d'épeautre.
+    `npm run bench:check` : 33 scénarios sur 33 dans leur budget.
+  - **Adhérence au socle** (`FLOOR_GRIP`, 0,6 au moins) : rien d'autre ne tient un objet, et un
+    coussin trop garni en satin (frottement 0,15) tournait sur lui-même, 6° par seconde, sans
+    jamais s'arrêter — les balayages du solveur ne sont pas exempts de couple là où le tissu est
+    tendu. Cela arrête la rotation, pas sa cause.
+  *Limites* : l'ouverture pour retourner et garnir n'est pas tracée ; une lingette a deux faces
+  du même tissu ; un objet ne se copie pas en dessin et l'assistant ne sait pas en dessiner
+  d'autres (les pièces d'un dessin se posent sur le corps) ni choisir la garniture ; pas d'image
+  dans le sélecteur (un pictogramme) ; pas de scénario dans `tools/sim-bench` ; l'encoche du cœur
+  et les coins d'un tissé raide trop garni montrent 25 à 30 % d'étirement, le résidu connu du
+  solveur. *Ensuite* : le sac banane (porté, garni : il lui faut une pièce cousue sur une ligne
+  à l'intérieur d'une autre, que le patron ne sait pas dire).
 
 ## 5. Socle technique
 

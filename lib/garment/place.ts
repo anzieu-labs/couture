@@ -15,6 +15,26 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 /** Quarter perimeter of an ellipse (Ramanujan). */
 const quarterPerimeter = (a: number, b: number) => (Math.PI / 4) * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
 
+/**
+ * A thing that stands by itself (pattern/types.ts standsAlone) — a cushion: its sides laid
+ * flat over the floor, one above the other, each where its own coordinates put it (x across,
+ * y towards the back), the first piece on top. Sewing closes them on each other; the filling
+ * then gives the thing its shape, and it comes down on the plinth.
+ */
+export function placeAlone(mesh: GarmentMesh, floorY: number): Float32Array {
+  const n = mesh.rest.length / 2;
+  const out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    out[3 * i] = mesh.rest[2 * i];
+    out[3 * i + 1] = floorY + LAID.height + (mesh.piece[i] === 0 ? LAID.apart : 0);
+    out[3 * i + 2] = -mesh.rest[2 * i + 1];
+  }
+  return out;
+}
+
+/** Where the sides of a thing that stands by itself are laid (placeAlone): height of the lower one over the floor, and how far apart they are (m). */
+const LAID = { height: 0.03, apart: 0.03 };
+
 /** Minimum clearance between the body and the panels before sewing (m). */
 const MIN_CLEARANCE = 0.015;
 

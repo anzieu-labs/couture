@@ -2,7 +2,7 @@ import { BONE_STRIDE } from "../../avatar/skeleton";
 import type { SdfGrid } from "../bodySdf";
 import type { PoseAt } from "../cloth";
 import { GRAB, selfInterval, type GrabPatch } from "../grab";
-import { assembling, bandLimit, substepState, sweepPlan, type ClothModel } from "../model";
+import { assembling, bandLimit, stuffingLimit, stuffingMax, substepState, sweepPlan, type ClothModel } from "../model";
 import { TETHER_STRIDE } from "../tether";
 import { SELF_CELLS_PER_AXIS } from "../selfCollision";
 import {
@@ -25,6 +25,8 @@ import {
   selfScanWGSL,
   selfVertexTriangleWGSL,
   stretchWGSL,
+  stuffApplyWGSL,
+  stuffVolumeWGSL,
   velocityWGSL,
   WORKGROUP,
 } from "./shaders";
@@ -32,6 +34,7 @@ import {
 const UNIFORM_SLOT = 256; // minUniformBufferOffsetAlignment
 const SUBSTEP_SIZE = 32;
 const GRAB_SIZE = 32;
+const STUFF_SIZE = 48;
 
 /**
  * WebGPU implementation of the XPBD cloth solver (compute shaders, graph-
@@ -39,7 +42,9 @@ const GRAB_SIZE = 32;
  * colour is a dispatch inside a single compute pass; WebGPU orders dispatches
  * that touch the same storage buffers, so colours run one after another while
  * the constraints of a colour run in parallel. Bands (waistbands, model.ts BandModel) are
- * solved after the sweeps, one invocation each.
+ * solved after the sweeps, one invocation each. The filling of a thing sewn shut (model.ts
+ * STUFFING) pushes before the integration: the volume summed over the triangles, then the
+ * pressure gathered at each vertex.
  *
  * Runs on the renderer's device: positions never leave the GPU (GpuClothShell
  * turns them into the rendered vertex buffers; readPositions copies them back, for the
@@ -69,6 +74,8 @@ export class GpuClothSolver {
   private readonly motionReadback: GPUBuffer;
   /** The bands' longest lengths (model.ts BandModel.rest), rewritten while belts are drawn in. */
   private readonly bandRest: GPUBuffer | null;
+  /** The filling (model.ts STUFFING): its volume and substep cell for each substep, and the cells the enclosed volume is summed in. */
+  private readonly stuffUniform: GPUBuffer | null = null;
   /** Motion mode's tethers (tether.ts): none until setTethers. */
   private readonly tethers: GPUBuffer;
   private bound = false;
@@ -187,6 +194,26 @@ export class GpuClothSolver {
     this.grabUniform = uniform(UNIFORM_SLOT * p.substeps);
     const grab0 = group(grab, 0, [this.positions, this.held]);
     const grab1 = Array.from({ length: p.substeps }, (_, s) => group(grab, 1, [frame, { buffer: this.grabUniform, offset: UNIFORM_SLOT * s, size: GRAB_SIZE }]));
+    // The filling: the enclosed volume (one cell per substep), then its pressure on each vertex.
+    const stuffing = m.stuffing;
+    const triangleCount = m.triangles.length / 3;
+    let stuff: { volume: GPUComputePipeline; apply: GPUComputePipeline; cells: GPUBuffer; volume0: GPUBindGroup; volume1: GPUBindGroup[]; apply0: GPUBindGroup; apply1: GPUBindGroup[] } | null = null;
+    if (stuffing) {
+      const volume = pipeline(stuffVolumeWGSL), apply = pipeline(stuffApplyWGSL);
+      const cells = storage(new Int32Array(p.substeps) as unknown as Uint32Array);
+      const tris = storage(m.triangles);
+      this.stuffUniform = uniform(UNIFORM_SLOT * p.substeps);
+      const slot = (s: number): GPUBufferBinding => ({ buffer: this.stuffUniform!, offset: UNIFORM_SLOT * s, size: STUFF_SIZE });
+      stuff = {
+        volume,
+        apply,
+        cells,
+        volume0: group(volume, 0, [this.positions, tris, cells]),
+        volume1: Array.from({ length: p.substeps }, (_, s) => group(volume, 1, [slot(s)])),
+        apply0: group(apply, 0, [this.positions, vel, invMass, tris, storage(stuffing.cornerStart), storage(stuffing.corners), cells]),
+        apply1: Array.from({ length: p.substeps }, (_, s) => group(apply, 1, [frame, slot(s)])),
+      };
+    }
     // Bands (waistbands): one invocation each.
     const bandCount = m.bands.rest.length;
     const bands = bandCount ? pipeline(bandsWGSL) : null;
@@ -319,6 +346,7 @@ export class GpuClothSolver {
     this.encodeFrame = (encoder, early, held) => {
       const selfEvery = selfInterval(p, held);
       const tethered = this.tethered && this.bound;
+      if (stuff) encoder.clearBuffer(stuff.cells);
       const pass = encoder.beginComputePass();
       let current: GPUComputePipeline | null = null;
       const run = (pipe: GPUComputePipeline, g0: GPUBindGroup, g1: GPUBindGroup | null, count: number) => {
@@ -333,6 +361,10 @@ export class GpuClothSolver {
       };
       for (const s of substeps) {
         run(reset, bg.reset0, null, lambdaCount);
+        if (stuff) {
+          run(stuff.volume, stuff.volume0, stuff.volume1[s], triangleCount);
+          run(stuff.apply, stuff.apply0, stuff.apply1[s], n);
+        }
         run(integrate, bg.integrate0, bg.integrate1[s], n);
         if (this.grab) {
           // An external force: on the predicted positions, before the sweeps.
@@ -378,11 +410,12 @@ export class GpuClothSolver {
     const p = this.m.params;
     const h = dt / p.substeps;
     const offset = p.skinGap + p.thickness / 2;
-    this.device.queue.writeBuffer(this.frameUniform, 0, new Float32Array([h, Math.exp(-p.damping * h), p.friction, offset, p.thickness / 2, 0, 0, 0]));
+    this.device.queue.writeBuffer(this.frameUniform, 0, new Float32Array([h, Math.exp(-p.damping * h), p.friction, offset, p.thickness / 2, Math.max(p.friction, p.floorGrip), 0, 0]));
     const slot = new ArrayBuffer(UNIFORM_SLOT * p.substeps);
     const stride = this.boneCount * BONE_STRIDE;
     const grab = this.grab;
     const hand = grab && new ArrayBuffer(UNIFORM_SLOT * p.substeps);
+    const stuffing = this.m.stuffing, filling = this.stuffUniform && new ArrayBuffer(UNIFORM_SLOT * p.substeps);
     for (let f = 0; f < frames; f++) {
       let anyPosed = false;
       if (grab && hand) {
@@ -404,8 +437,14 @@ export class GpuClothSolver {
         new Float32Array(slot, UNIFORM_SLOT * s, 2).set([st.gravity, st.sewK]);
         new Uint32Array(slot, UNIFORM_SLOT * s + 8, 4).set([st.sewing ? 1 : 0, posed ? 1 : 0, (s * stride) / 4, st.selfActive ? 1 : 0]);
         new Float32Array(slot, UNIFORM_SLOT * s + 24, 1)[0] = Math.min(st.claspGoal, 1e9);
+        if (stuffing && filling) {
+          new Float32Array(filling, UNIFORM_SLOT * s, 4).set([...stuffing.origin, st.filled * stuffing.volume]);
+          new Uint32Array(filling, UNIFORM_SLOT * s + 16, 1)[0] = s;
+          new Float32Array(filling, UNIFORM_SLOT * s + 20, 5).set([stuffingLimit(stuffing, p.density, h), p.stuffingStiffness, p.stuffingWeight, Number.isFinite(p.floorY) ? p.floorY : 0, stuffingMax(p)]);
+        }
       }
       this.device.queue.writeBuffer(this.substepUniform, 0, slot);
+      if (filling) this.device.queue.writeBuffer(this.stuffUniform!, 0, filling);
       if (anyPosed) this.device.queue.writeBuffer(this.bones, 0, this.boneScratch as Float32Array<ArrayBuffer>);
       // Belts being drawn in (model.ts bandLimit): the bands' lengths for this frame.
       if (this.bandRest && this.time <= this.m.fastenedAt + dt)

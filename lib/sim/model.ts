@@ -13,6 +13,7 @@ import { buildSelfCollision, type SelfCollisionModel } from "./selfCollision";
  *    linear, singularity-free constraint driven by the bending rigidity B (N·m);
  *  - sewing: seam vertex pairs pulled together, rest length ramping to 0;
  *  - clasps: vertex pairs fastened once the garment is on (see CLASP);
+ *  - stuffing: the pressure of the filling of a thing sewn shut (see STUFFING);
  *  - self-collisions: see selfCollision.ts.
  *
  * Each constraint family is graph-coloured (no two constraints of a colour share
@@ -60,6 +61,17 @@ export interface ClothParams {
   bendSweeps: number;
   /** Height of the floor under the feet (m, body frame): the top of the plinth. −Infinity: no floor. */
   floorY: number;
+  /** Volume of the filling of a thing sewn shut, a cushion (m³; see STUFFING). 0: none. */
+  stuffing: number;
+  /** How hard the filling pushes back when squeezed (Pa per unit of compression), and its weight as it bears on the cloth (Pa per metre of depth): STUFFING. */
+  stuffingStiffness: number;
+  stuffingWeight: number;
+  /**
+   * Least friction of the cloth on the floor: its own (`friction`, measured against the skin)
+   * when that is more. 0 for a garment; see garment/prepare.ts FLOOR_GRIP for a thing that
+   * stands on the floor.
+   */
+  floorGrip: number;
 }
 
 /**
@@ -90,7 +102,57 @@ export const DEFAULT_CLOTH: ClothParams = {
   stretchSweeps: 4,
   bendSweeps: 1,
   floorY: -Infinity,
+  stuffing: 0,
+  stuffingStiffness: 600,
+  stuffingWeight: 0,
+  floorGrip: 0,
 };
+
+/**
+ * The filling of a thing sewn shut (a cushion: pattern/types.ts Pattern.sim.stuffing). It has a
+ * volume of its own and pushes on the cloth around it by how much it is squeezed: a pressure
+ * of its stiffness (ClothParams.stuffingStiffness, Pa) per unit of compression — the
+ * filling's volume over the volume the cloth encloses, less one —, none once it has the room
+ * it takes, and `max` (Pa) at most. Put in over `time` seconds once the seams are closed.
+ *
+ * And it weighs: unlike air, it bears on what is under it. Its pressure is the greatest at the
+ * floor and less by its weight (ClothParams.stuffingWeight, Pa per metre: its density × g ×
+ * the share of its weight it passes on sideways, as a liquid passes all of it and a block of
+ * foam none) for every metre above — down to none: a filling does not pull the cloth in. The
+ * thing settles on its base and its top lies on the filling instead of being held taut. Over
+ * a closed thing that gradient sums to the filling's weight, borne by the floor.
+ *
+ * A pressure and not a volume to hold: filled past what its sides hold without stretching, the
+ * cloth is in tension and stretches (the fit map shows it), as an overfilled cushion's does;
+ * filled short of it, it lies slack. The pressure is light — a cloth of 160 g/m² weighs 1.6 Pa
+ * — and the cap keeps a flat thing (no volume yet: the first substeps) from being blown apart.
+ *
+ * An outside force, like the weight: applied to the velocities at the start of each substep,
+ * from the positions then — a third of its area's pressure to each corner of a triangle, along
+ * its normal (the triangles face outwards: garment/orient.ts orientAway).
+ *
+ * Applied that way, a pressure that follows the volume is a spring integrated explicitly: it
+ * is stable while stiffness × area × h² / (volume × surface density) stays under 4 (the weight's
+ * gradient is far below: weight × h² / surface density), and that
+ * grows as the volume gets small — a 25 cm cushion of a 40 g/m² cloth, nearly flat when the
+ * filling starts, was at 13 on the CPU's substep: thrown 17 cm up and left crumpled. So the
+ * stiffness is the filling's or, when that is less, what keeps that number at `stable`
+ * (stuffingLimit): a light or flat thing is filled more gently, and gets as full.
+ */
+export const STUFFING = { max: 150, time: 1, stable: 0.5, column: 0.3 };
+
+/** The stiffness a filling may have per unit of enclosed volume (Pa/m³), for a substep of `h` s (STUFFING.stable). */
+export const stuffingLimit = (stuffing: StuffingModel, density: number, h: number) => (STUFFING.stable * density) / (stuffing.area * h * h);
+
+/** The most the filling pushes with at the floor (Pa): STUFFING.max, and its own weight over a column of STUFFING.column m. */
+export const stuffingMax = (p: ClothParams) => STUFFING.max + p.stuffingWeight * STUFFING.column;
+
+/** Pressure at the floor (Pa) of a filling of volume `fill` in cloth that encloses `volume` (m³); `limit`: stuffingLimit. */
+export function stuffingPressure(p: ClothParams, fill: number, volume: number, limit: number): number {
+  if (fill <= 0) return 0;
+  const enclosed = Math.max(volume, 1e-6);
+  return Math.min(stuffingMax(p), Math.max(0, Math.min(p.stuffingStiffness, limit * enclosed) * (fill / enclosed - 1)));
+}
 
 /** Light load used to turn "elongation under light load" into a tensile modulus (N/m). */
 const REFERENCE_LOAD = 20;
@@ -153,6 +215,36 @@ export interface ClothModel {
   self: SelfCollisionModel | null;
   /** Bands: see BandModel. */
   bands: BandModel;
+  /** The filling (STUFFING); null: none. */
+  stuffing: StuffingModel | null;
+}
+
+export interface StuffingModel {
+  /** Volume of the filling (m³). */
+  volume: number;
+  /** Area of the cloth, flat (m²). */
+  area: number;
+  /** A point near the cloth, from which the volume it encloses is summed (triangle by triangle: small numbers). */
+  origin: [number, number, number];
+  /**
+   * The triangles round each vertex, for the pressure to be gathered vertex by vertex (GPU):
+   * `corners` holds, for vertex v, the entries cornerStart[v] … cornerStart[v + 1] — each
+   * 3 × triangle + the corner of it that v is.
+   */
+  cornerStart: Uint32Array;
+  corners: Uint32Array;
+}
+
+function buildStuffing(tri: Uint32Array, initial: Float32Array, volume: number, area: number): StuffingModel {
+  const n = initial.length / 3;
+  const origin: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < initial.length; i++) origin[i % 3] += initial[i] / n;
+  const cornerStart = new Uint32Array(n + 1);
+  for (let k = 0; k < tri.length; k++) cornerStart[tri[k] + 1]++;
+  for (let v = 0; v < n; v++) cornerStart[v + 1] += cornerStart[v];
+  const cursor = cornerStart.slice(0, n), corners = new Uint32Array(tri.length);
+  for (let k = 0; k < tri.length; k++) corners[cursor[tri[k]]++] = k;
+  return { volume, area, origin, cornerStart, corners };
 }
 
 /**
@@ -374,11 +466,12 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
     seams: permute(Uint32Array.from(mesh.seams), sc.order, 2),
     seamStart: permute(seamStart, sc.order, 1),
     seamColors: sc.ranges,
-    fastenedAt: p.sewTime + Math.max(sewn < seamStart.length ? CLASP.delay + CLASP.reach / CLASP.speed : 0, ...Array.from(bands.rest, (r, b) => (bands.from[b] > r ? BELT.delay + (bands.from[b] - r) / BELT.speed : 0))),
+    fastenedAt: p.sewTime + Math.max(p.stuffing > 0 ? STUFFING.time : 0, sewn < seamStart.length ? CLASP.delay + CLASP.reach / CLASP.speed : 0, ...Array.from(bands.rest, (r, b) => (bands.from[b] > r ? BELT.delay + (bands.from[b] - r) / BELT.speed : 0))),
     onSeam,
     triangles: tri,
     self,
     bands,
+    stuffing: p.stuffing > 0 ? buildStuffing(tri, initial, p.stuffing, mass.reduce((sum, m) => sum + m, 0) / p.density) : null,
   };
 }
 
@@ -401,6 +494,8 @@ export function substepState(p: ClothParams, time: number) {
     /** Seam rest length factor: 1 → 0 while sewing. */
     sewK: Math.max(0, 1 - time / p.sewTime),
     sewing: time < p.sewTime,
+    /** Share of the filling put in so far (STUFFING): from none when the seams close to all of it. */
+    filled: Math.min(1, Math.max(0, (time - p.sewTime) / STUFFING.time)),
     /** Largest distance left between the two points of a clasp (m; CLASP): Infinity until they are fastened, then down to 0. */
     claspGoal: time >= p.sewTime + CLASP.delay ? Math.max(0, CLASP.reach - CLASP.speed * (time - p.sewTime - CLASP.delay)) : Infinity,
   };

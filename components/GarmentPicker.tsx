@@ -4,9 +4,11 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import type { SharedPattern } from "@/lib/library/store";
 import { thumbOf, type PatternThumb as Thumb } from "@/lib/pattern/thumb";
-import { CUT_LABELS, CUTS, garmentDef, garmentId, garmentsOf, type Cut } from "@/lib/pattern/garments";
+import { CUT_LABELS, garmentDef, garmentId, garmentsOf, isWorn, OBJECTS, filedOn, filingOf, SHELF_LABELS, SHELVES, type Filing, type GarmentDef, type Shelf } from "@/lib/pattern/garments";
 import type { DxfUnits } from "@/lib/pattern/import/dxf";
+import { GarmentGlyph } from "./GarmentCard";
 import { searchable, type SavedPattern } from "./hooks/useLibrary";
+import { Gloss } from "./Term";
 
 /** Thumbnail size (tools/thumbnails captures them at this ratio). */
 const THUMB = { w: 480, h: 640 };
@@ -34,13 +36,19 @@ interface Props {
   onClose: () => void;
 }
 
+/**
+ * The shelves of the catalogue, one shown at a time: the men's cut, the women's, and "Autre"
+ * — what is not worn (lib/pattern/garments.ts OBJECTS: a cushion), which has no cut.
+ */
+const OTHER = "autre" satisfies Shelf;
+
 /** Id of the user's own drawing among the garments (components/hooks/useGarment.ts FREE). */
 const DRAWING = "free";
 
 /**
  * The garment picker: it takes the place of the workshop's side panel while a garment is
- * chosen (Studio.tsx). A search, the cut (the men's or the women's of
- * each garment of the catalogue), a pattern of one's own to start, then small cards — the
+ * chosen (Studio.tsx). A search, the shelf (the men's or the women's cut of
+ * each garment of the catalogue, or what is not worn), a pattern of one's own to start, then small cards — the
  * shared library, the visitor's own patterns, the catalogue (meant to grow to dozens of
  * garments), each with a picture and its name. Escape goes back.
  */
@@ -72,7 +80,9 @@ function PatternCard({ name, note, thumb, worn, onWear, onForget }: { name: stri
         </div>
         <div className="px-2.5 py-2">
           <p className="truncate text-[13px] font-semibold leading-tight">{name}</p>
-          <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted">{note}</p>
+          <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted">
+            <Gloss passive>{note}</Gloss>
+          </p>
         </div>
       </button>
       {onForget && (
@@ -107,17 +117,25 @@ export function GarmentPicker({ open, current, onSelect, onDraw, onImport, share
   };
   // The garment worn, when it is one of the catalogue's (not the user's own drawing).
   const worn = garmentDef(current) as ReturnType<typeof garmentDef> | undefined;
-  // The cut shown: the worn garment's each time the picker opens, then as switched.
-  const [shown, setShown] = useState<{ cut: Cut; forOpen: boolean }>({ cut: worn?.cut ?? "homme", forOpen: open });
-  if (shown.forOpen !== open) setShown({ cut: worn?.cut ?? shown.cut, forOpen: open });
-  const cut = shown.cut;
+  // The shelf shown — a cut, or what is not worn: the worn garment's each time the picker opens, then as switched.
+  const wornPattern = current === DRAWING && savedId ? (saved.find((p) => p.id === savedId) ?? shared.find((p) => p.id === savedId)) : undefined;
+  // A pattern filed on both the men's shelf and the women's opens the one last shown.
+  const wornFiling = wornPattern && filingOf(wornPattern.shelf);
+  const wornShelf: Shelf | undefined = worn ? (worn.cut ?? OTHER) : wornFiling && wornFiling !== "tous" ? wornFiling : undefined;
+  const [shown, setShown] = useState<{ shelf: Shelf; forOpen: boolean }>({ shelf: wornShelf ?? "homme", forOpen: open });
+  if (shown.forOpen !== open) setShown({ shelf: wornShelf ?? (wornFiling === "tous" && shown.shelf === OTHER ? "homme" : shown.shelf), forOpen: open });
+  const shelf = shown.shelf;
   // Search: the garments of the catalogue (in the cut shown) and the saved patterns whose name or description has every word typed.
   const [query, setQuery] = useState("");
   const words = searchable(query).split(/\s+/).filter(Boolean);
   const matches = (...texts: string[]) => words.every((w) => texts.some((t) => searchable(t).includes(w)));
-  const catalogue = garmentsOf(cut).filter((g) => matches(g.name, g.description, g.short));
-  const mine = saved.filter((p) => matches(p.name, p.note));
-  const common = shared.filter((p) => matches(p.name, p.note));
+  // A search also finds the things that are not worn, whatever the shelf shown.
+  const onShelf = shelf === OTHER ? OBJECTS : words.length ? [...garmentsOf(shelf), ...OBJECTS] : garmentsOf(shelf);
+  const catalogue = onShelf.filter((g) => matches(g.name, g.description, g.short));
+  // Drawn patterns are on the shelves they were filed on — a garment on the men's, the women's or both, never with what is not worn (lib/pattern/garments.ts Filing); a search finds them on any.
+  const shelved = (p: { shelf?: Filing }) => words.length > 0 || filedOn(filingOf(p.shelf), shelf);
+  const mine = saved.filter((p) => shelved(p) && matches(p.name, p.note));
+  const common = shared.filter((p) => shelved(p) && matches(p.name, p.note));
 
   // Opened: the search is where one types; Escape goes back to the panel.
   useEffect(() => {
@@ -145,18 +163,19 @@ export function GarmentPicker({ open, current, onSelect, onDraw, onImport, share
             </svg>
           </button>
           <h2 id="garment-picker-title" className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">
-            Choisir un vêtement
+            Modèles
           </h2>
           <div className="inline-flex gap-1 rounded-full border border-line bg-white/60 p-0.5" role="group" aria-label="Coupe">
-            {CUTS.map((c) => (
+            {SHELVES.map((c) => (
               <button
                 key={c}
                 type="button"
-                onClick={() => setShown({ cut: c, forOpen: open })}
-                aria-pressed={c === cut}
+                onClick={() => setShown({ shelf: c, forOpen: open })}
+                aria-pressed={c === shelf}
+                title={c === OTHER ? "Ce qui ne se porte pas : cousu pour lui-même, sans mannequin" : undefined}
                 className="rounded-full px-2.5 py-1 text-[11px] font-medium text-muted transition-colors hover:text-ink aria-pressed:bg-ink aria-pressed:text-white"
               >
-                {CUT_LABELS[c]}
+                {SHELF_LABELS[c]}
               </button>
             ))}
           </div>
@@ -173,7 +192,8 @@ export function GarmentPicker({ open, current, onSelect, onDraw, onImport, share
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        {/* A pattern of one's own: drawn in the 2D editor, from simple shapes or from a garment of the catalogue. */}
+        {/* A pattern of one's own: drawn in the 2D editor, from simple shapes or from a garment of the catalogue — a garment: not on the shelf of what is not worn. */}
+        {shelf !== OTHER && (
         <section className="mb-5 rounded-xl border border-line bg-white/50 p-3" aria-labelledby="garment-picker-drawing">
           <div className="flex flex-col gap-2.5">
             <div className="min-w-0 flex-1">
@@ -198,7 +218,7 @@ export function GarmentPicker({ open, current, onSelect, onDraw, onImport, share
                 type="button"
                 onClick={() => onDraw("copy")}
                 disabled={!canCopy}
-                title={canCopy ? "Le vêtement porté devient un dessin : mêmes pièces, mêmes coutures, tout modifiable" : "Le vêtement porté est déjà un dessin"}
+                title={canCopy ? "Le vêtement porté devient un dessin : mêmes pièces, mêmes coutures, tout modifiable" : worn && !isWorn(worn) ? "Un objet ne se copie pas en dessin : les pièces d'un dessin se posent sur le corps" : "Le vêtement porté est déjà un dessin"}
                 className="rounded-full border border-ink px-3.5 py-1.5 text-xs font-medium transition-colors hover:bg-ink hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink"
               >
                 Copier le vêtement porté{worn ? ` (${worn.short.toLowerCase()})` : ""}
@@ -236,6 +256,7 @@ export function GarmentPicker({ open, current, onSelect, onDraw, onImport, share
           )}
           {hasDrawing && <p className="mt-2 text-[10.5px] text-muted">Un nouveau départ remplace le patron déjà dessiné.</p>}
         </section>
+        )}
 
         {/* The shared library: what the assistant drew, for every visitor. */}
         {common.length > 0 && (
@@ -278,10 +299,10 @@ export function GarmentPicker({ open, current, onSelect, onDraw, onImport, share
           <p className="rounded-xl border border-line bg-panel p-4 text-xs text-muted">Aucun vêtement ne correspond à « {query.trim()} ». Demandez-le à l&apos;assistant : il le dessinera et il sera gardé ici.</p>
         )}
         <ul className={GRID}>
-          {catalogue.map((g) => {
+          {catalogue.map((g: GarmentDef) => {
             const selected = g.id === current;
             // The same style in the other cut is worn: this card switches the cut.
-            const twin = !selected && !!worn && g.id === garmentId(worn.style, cut);
+            const twin = !selected && !!worn?.cut && shelf !== OTHER && g.id === garmentId(worn.style, shelf);
             return (
               <li key={g.id}>
                 <button
@@ -292,23 +313,29 @@ export function GarmentPicker({ open, current, onSelect, onDraw, onImport, share
                   className="group flex h-full w-full flex-col overflow-hidden rounded-xl border border-line bg-panel text-left shadow-sm transition hover:-translate-y-0.5 hover:border-ink hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:border-ink aria-pressed:ring-1 aria-pressed:ring-ink"
                 >
                   <div className="relative aspect-[3/4] w-full overflow-hidden bg-canvas">
-                    <Image
-                      src={g.image}
-                      alt=""
-                      width={THUMB.w}
-                      height={THUMB.h}
-                      sizes="(min-width: 768px) 160px, 46vw"
-                      className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
+                    {g.image ? (
+                      <Image
+                        src={g.image}
+                        alt=""
+                        width={THUMB.w}
+                        height={THUMB.h}
+                        sizes="(min-width: 768px) 160px, 46vw"
+                        className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    ) : (
+                      <GarmentGlyph garment={g} className="size-full p-9 text-muted" />
+                    )}
                     {(selected || twin) && (
                       <span className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-medium ${selected ? "bg-ink text-white" : "bg-white/90 text-ink"}`}>
-                        {selected ? "Actuel" : `Actuel en ${CUT_LABELS[worn!.cut].toLowerCase()}`}
+                        {selected ? "Actuel" : `Actuel en ${CUT_LABELS[worn!.cut!].toLowerCase()}`}
                       </span>
                     )}
                   </div>
                   <div className="px-2.5 py-2">
                     <p className="truncate text-[13px] font-semibold leading-tight">{g.name}</p>
-                    <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted">{g.description}</p>
+                    <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted">
+                      <Gloss passive>{g.description}</Gloss>
+                    </p>
                   </div>
                 </button>
               </li>

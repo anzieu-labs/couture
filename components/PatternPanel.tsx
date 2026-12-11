@@ -1,11 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import { useMemo, useState } from "react";
 import { download, exportDxf, exportPdf, exportSvg, isPaper, MAX_REDUCE, MINI_ALLOWANCE, miniAllowances, miniature, PAPER_IDS, PAPERS, type ExportOptions } from "@/lib/pattern/export";
 import { cutPieces } from "@/lib/pattern/markings";
 import { layoutRow, pieceBlock, type Prim } from "@/lib/pattern/sheet";
-import { CUT_LABELS, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
+import { CUT_LABELS, isWorn, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
 import type { DxfImport } from "@/lib/pattern/import/dxf";
 import type { BodyMeasures, Pattern } from "@/lib/pattern/types";
 import type { Textile } from "@/lib/textiles/catalog";
@@ -14,6 +13,7 @@ import { MarkerSection, useMarker, type FabricChoice } from "./MarkerSection";
 import { RangeField } from "./RangeField";
 import { seamColor, seamLegend } from "./seamColors";
 import { Section } from "./Section";
+import { Gloss } from "./Term";
 
 /** The three jobs of the tab, one at a time: the cut, what cutting it takes, the files. */
 export type PatternStep = "coupe" | "decoupe" | "export";
@@ -30,8 +30,6 @@ interface Props {
   onStep: (s: PatternStep) => void;
   pattern: Pattern | null;
   garment: GarmentDef;
-  /** The garment picker is asked for (it takes the place of the panel: Studio.tsx). */
-  onPick: () => void;
   /** What the last DXF import read, told under the garment until dismissed. */
   imported: DxfImport | null;
   onDismissImported: () => void;
@@ -84,15 +82,23 @@ function PreviewPrim({ p }: { p: Prim }) {
   }
 }
 
+/** Least width of the preview's frame (cm): what the line widths and the names are sized for. */
+const PREVIEW_MIN = 70;
+/** Room a piece's name takes under it in the preview (cm). */
+const PREVIEW_NAME = 26;
+
 /** Cut pieces side by side: cutting line, stitching line coloured by seam, notches, grain / fold. */
 function PatternSvg({ pattern, cutting }: { pattern: Pattern; cutting: ExportOptions }) {
   const sheet = useMemo(() => {
     const pieces = cutPieces(pattern, cutting.allowances, { fold: cutting.fold });
-    return { pieces, ...layoutRow(pieces.map((p) => pieceBlock(p, "preview")), 6) };
+    const blocks = pieces.map((p) => pieceBlock(p, "preview"));
+    // Pieces narrower than their names (a wipe's) are set further apart: the names are written under them.
+    return { pieces, ...layoutRow(blocks, Math.max(6, PREVIEW_NAME - Math.min(...blocks.map((b) => b.w)))) };
   }, [pattern, cutting]);
   const { width, height, prims, slots, pieces } = sheet;
   return (
-    <svg viewBox={`-3 -3 ${width + 6} ${height + 12}`} className="w-full" role="img" aria-label={`Patron : ${pattern.name}`}>
+    // A small thing (a 10 cm wipe) is drawn small, in a frame no narrower than PREVIEW_MIN: the marks and the names keep their size.
+    <svg viewBox={`${-3 - Math.max(0, PREVIEW_MIN - width) / 2} -3 ${Math.max(width, PREVIEW_MIN) + 6} ${height + 12}`} className="w-full" role="img" aria-label={`Patron : ${pattern.name}`}>
       {prims.map((p, i) => (
         <PreviewPrim key={i} p={p} />
       ))}
@@ -143,7 +149,9 @@ function MarginsSection({ cutting, onCutting }: { cutting: ExportOptions; onCutt
         />
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={cutting.fold} onChange={(e) => onCutting({ ...cutting, fold: e.target.checked })} className="accent-ink" />
-          <span className="font-medium">Pièces symétriques au pli</span>
+          <span className="font-medium">
+            <Gloss>Pièces symétriques au pli</Gloss>
+          </span>
           <span className="text-muted">(demi-pièces)</span>
         </label>
       </div>
@@ -191,7 +199,7 @@ function ExportStep({
   const counts = new Map<string, number>();
   for (const p of pattern?.pieces ?? []) counts.set(p.name, (counts.get(p.name) ?? 0) + 1);
   const rows: [string, string][] = [
-    ["Vêtement", garment.image ? `${garment.name} · ${CUT_LABELS[garment.cut].toLowerCase()}` : garment.name],
+    ["Vêtement", garment.image && garment.cut ? `${garment.name} · ${CUT_LABELS[garment.cut].toLowerCase()}` : garment.name],
     ["Pièces", counts.size ? [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(", ") : "—"],
     [reduce > 1 ? "Marges du mini patron" : "Marges", `${u.length(cutAs.allowances.seam)} · ourlets ${u.length(cutAs.allowances.hem)}${cutting.fold ? " · au pli" : ""}`],
     [reduce > 1 ? "Tissu du mini patron" : "Tissu à acheter", complete ? `${u.fabric(bought)} en ${u.length(fabric.width, 0)}` : "—"],
@@ -202,8 +210,12 @@ function ExportStep({
         <dl className="grid gap-px overflow-hidden rounded-lg border border-line bg-line text-xs">
           {rows.map(([label, value]) => (
             <div key={label} className="flex justify-between gap-3 bg-white px-3 py-2">
-              <dt className="shrink-0 text-muted">{label}</dt>
-              <dd className="text-right font-medium tabular-nums">{value}</dd>
+              <dt className="shrink-0 text-muted">
+                <Gloss>{label}</Gloss>
+              </dt>
+              <dd className="text-right font-medium tabular-nums">
+                <Gloss>{value}</Gloss>
+              </dd>
             </div>
           ))}
         </dl>
@@ -235,9 +247,9 @@ function ExportStep({
         />
         {reduce > 1 && (
           <p className="mt-2 text-[11px] leading-relaxed text-muted">
-            Mini patron, pour essayer le montage sur une chute
-            {mini?.dims[0] ? ` : ${mini.dims[0].label.toLowerCase()} ${u.length(mini.dims[0].value)}` : ""}. Les marges (étape Découpe) rétrécissent
-            avec lui, sans descendre sous {u.length(MINI_ALLOWANCE)} : en dessous, il ne se coud plus.
+            <Gloss>
+              {`Mini patron, pour essayer le montage sur une chute${mini?.dims[0] ? ` : ${mini.dims[0].label.toLowerCase()} ${u.length(mini.dims[0].value)}` : ""}. Les marges (étape Découpe) rétrécissent avec lui, sans descendre sous ${u.length(MINI_ALLOWANCE)} : en dessous, il ne se coud plus.`}
+            </Gloss>
           </p>
         )}
       </Section>
@@ -253,7 +265,9 @@ function ExportStep({
             >
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] font-semibold">{e.id === "pdf" ? `PDF ${PAPERS[paper].label}` : e.label}</span>
-                <span className="block text-[11px] text-muted">{e.id === "pdf" ? `À l'échelle 1, tuilé sur pages ${PAPERS[paper].label} à assembler` : e.note}</span>
+                <span className="block text-[11px] text-muted">
+                  <Gloss passive>{e.id === "pdf" ? `À l'échelle 1, tuilé sur pages ${PAPERS[paper].label} à assembler` : e.note}</Gloss>
+                </span>
               </span>
               {busy === e.id ? (
                 <span className="text-xs text-muted">…</span>
@@ -270,7 +284,7 @@ function ExportStep({
             </p>
           )}
           <p className="pt-1 text-[11px] leading-relaxed text-muted">
-            Les crans se font face d&apos;une pièce à l&apos;autre (doubles côté dos). Le DXF contient toujours les pièces entières.
+            <Gloss>Les crans se font face d&apos;une pièce à l&apos;autre (doubles côté dos). Le DXF contient toujours les pièces entières.</Gloss>
           </p>
         </div>
       </Section>
@@ -279,7 +293,7 @@ function ExportStep({
 }
 
 export function PatternPanel({
-  step, onStep, pattern, garment, onPick, imported, onDismissImported, params, onParams, measures, progress, cutting, onCutting, reduce, onReduce, textile, fabric, onFabric, editorOpen, onEditor, editCount, onResetEdits, issues,
+  step, onStep, pattern, garment, imported, onDismissImported, params, onParams, measures, progress, cutting, onCutting, reduce, onReduce, textile, fabric, onFabric, editorOpen, onEditor, editCount, onResetEdits, issues,
 }: Props) {
   const u = useUnits();
   const [dims, setDims] = useState(false);
@@ -314,33 +328,6 @@ export function PatternPanel({
 
       {step === "coupe" && (
         <>
-          <div className="flex items-center gap-3 rounded-xl border border-line bg-white/60 p-2 pr-3">
-            {garment.image ? (
-              <Image src={garment.image} alt="" width={48} height={64} className="h-16 w-12 shrink-0 rounded-lg bg-canvas object-cover" />
-            ) : (
-              <span className="grid h-16 w-12 shrink-0 place-items-center rounded-lg bg-canvas text-muted" aria-hidden>
-                <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
-                  <path d="M5 20 4 9l4-5h8l4 5-1 11z" />
-                  <circle cx="8" cy="4" r="1.2" fill="currentColor" />
-                  <circle cx="16" cy="4" r="1.2" fill="currentColor" />
-                </svg>
-              </span>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">
-                {garment.name} {garment.image && <span className="font-normal text-muted">· {CUT_LABELS[garment.cut].toLowerCase()}</span>}
-              </p>
-              <p className="truncate text-[11px] text-muted">{garment.description}</p>
-            </div>
-            <button
-              type="button"
-              onClick={onPick}
-              className="shrink-0 rounded-full border border-ink px-3 py-1.5 text-xs font-medium transition-colors hover:bg-ink hover:text-white"
-            >
-              Changer
-            </button>
-          </div>
-
           {read && (
             <div className="rounded-lg border border-line bg-white/70 p-3 text-[11px] leading-relaxed" role="status">
               <p className="flex items-start justify-between gap-2 font-semibold">
@@ -353,7 +340,7 @@ export function PatternPanel({
               </p>
               <p className="mt-1 text-muted">
                 Lu en {{ mm: "millimètres", cm: "centimètres", in: "pouces" }[read.units]}
-                {read.guessed ? " (unité devinée d'après les tailles)" : ""}, sur {{ sew: "la ligne de couture", cut: "la ligne de coupe (marges comprises, s'il y en a)", other: "le plus grand contour fermé" }[read.line]} :{" "}
+                {read.guessed ? " (unité devinée d'après les tailles)" : ""}, sur <Gloss>{{ sew: "la ligne de couture", cut: "la ligne de coupe (marges comprises, s'il y en a)", other: "le plus grand contour fermé" }[read.line]}</Gloss> :{" "}
                 {read.pieces.map((p) => `${p.name} ${u.number(p.width, 0)} × ${u.length(p.height, 0)}`).join(", ")}.
               </p>
               <p className="mt-1">
@@ -408,7 +395,9 @@ export function PatternPanel({
               <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-line bg-line text-center text-xs">
                 {pattern.dims.map(({ label, value }) => (
                   <div key={label} className="bg-panel px-1 py-2">
-                    <dt className="text-[10px] text-muted">{label}</dt>
+                    <dt className="text-[10px] text-muted">
+                      <Gloss>{label}</Gloss>
+                    </dt>
                     <dd className="font-semibold tabular-nums">{u.length(value)}</dd>
                   </div>
                 ))}
@@ -417,10 +406,10 @@ export function PatternPanel({
           </Section>
 
           {/* A pattern drawn or imported has no settings: its shape is its tracing. */}
-          {garment.params.length > 0 && (
-            <Section title="Réglages de la coupe">
+          {garment.params.some((s) => !s.tab) && (
+            <Section title={isWorn(garment) ? "Réglages de la coupe" : "Réglages"}>
               <div className="space-y-4">
-                {garment.params.map((s) => {
+                {garment.params.filter((s) => !s.tab).map((s) => {
                   const v = params[s.key] ?? garment.defaults[s.key];
                   // A length unless the setting says otherwise: written in the unit of the settings, to the slider's step.
                   const text = (x: number, digits: number) => (s.unit ? `${x.toFixed(digits)} ${s.unit}` : u.length(x, digits));
@@ -458,7 +447,9 @@ export function PatternPanel({
       {step === "export" && <ExportStep pattern={pattern} garment={garment} cutting={cutting} reduce={reduce} onReduce={onReduce} textile={textile} fabric={fabric} issue={issues[0]} />}
 
       {/* The garment is sewn again by itself whenever the pattern, the body or the fabric changes. */}
-      <p className="text-[11px] text-muted">{simulating ? `Couture et drapé… ${Math.round(progress * 100)} %` : "Le patron suit la morphologie du mannequin."}</p>
+      <p className="text-[11px] text-muted">
+        <Gloss>{simulating ? `Couture et drapé… ${Math.round(progress * 100)} %` : isWorn(garment) ? "Le patron suit la morphologie du mannequin." : "L'objet est recousu et garni à chaque changement."}</Gloss>
+      </p>
     </>
   );
 }
@@ -467,7 +458,9 @@ function Legend({ color, label, thin }: { color: string; label: string; thin?: b
   return (
     <span className="flex items-center gap-1">
       <span className={`${thin ? "h-px" : "h-0.5"} w-3 rounded`} style={{ background: color }} />
-      {label}
+      <span>
+        <Gloss>{label}</Gloss>
+      </span>
     </span>
   );
 }

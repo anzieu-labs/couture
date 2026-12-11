@@ -1,7 +1,8 @@
-import { generateText, Output, type ModelMessage } from "ai";
+import { generateText, NoObjectGeneratedError, Output, type ModelMessage } from "ai";
 import { z } from "zod";
 import { changePrompt, DESCRIPTION_MAX, describePrompt, readSketch, retryPrompt, unchangedPieces, ZONE_IDS, type Sketch } from "@/lib/pattern/describe";
 import { addShared, libraryConfigured } from "@/lib/library/store";
+import { filingOf } from "@/lib/pattern/garments";
 import type { FreePattern } from "@/lib/pattern/free";
 import type { Belt, BodyMeasures, Clasp } from "@/lib/pattern/types";
 
@@ -21,6 +22,12 @@ import type { Belt, BodyMeasures, Clasp } from "@/lib/pattern/types";
 const MODEL = process.env.PATTERN_MODEL ?? "google/gemini-2.5-flash";
 /** Answers asked of the model for one pattern: the first, then one more when it cannot be sewn as it is (each takes 20 to 50 s). */
 const ATTEMPTS = 2;
+/**
+ * The most one answer may hold, its reasoning included (tokens). A sketch is 2 to 5 thousand
+ * and the reasoning before it 10 to 20: an answer that goes on further is the model repeating
+ * itself until its own limit (65 thousand, two minutes and more), and is cut here instead.
+ */
+const OUTPUT_MAX = 32000;
 
 export const maxDuration = 240;
 
@@ -96,7 +103,9 @@ function statusOf(error: unknown): number | undefined {
 export async function POST(request: Request) {
   const body: unknown = await request.json().catch(() => null);
   // `asNew`: the change made to `base` is a garment of its own (drawn from a model of the same kind), not a retouch of the one worn.
-  const { description, measures, base: told, asNew } = (body ?? {}) as { description?: unknown; measures?: unknown; base?: unknown; asNew?: unknown };
+  // `shelf`: where the model picker files the pattern (lib/pattern/garments.ts Filing), as the assistant tells it.
+  const { description, measures, base: told, asNew, shelf: filed } = (body ?? {}) as { description?: unknown; measures?: unknown; base?: unknown; asNew?: unknown; shelf?: unknown };
+  const shelf = filingOf(filed);
   const m = readMeasures(measures);
   if (typeof description !== "string" || !description.trim() || description.length > DESCRIPTION_MAX || !m)
     return refuse(400, `Décrivez le vêtement en quelques mots (${DESCRIPTION_MAX} caractères au plus).`);
@@ -109,23 +118,38 @@ export async function POST(request: Request) {
   try {
     let answer: { sketch: Sketch; read: ReturnType<typeof readSketch> } | null = null;
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-      const { output, usage } = await generateText({ model: MODEL, system: describePrompt(m), messages, output: Output.object({ schema: sketchSchema }) });
       attempts++;
-      tokens += usage.totalTokens ?? 0;
+      let output: Sketch;
+      try {
+        const drawn = await generateText({ model: MODEL, system: describePrompt(m), messages, output: Output.object({ schema: sketchSchema }), maxOutputTokens: OUTPUT_MAX });
+        tokens += drawn.usage.totalTokens ?? 0;
+        output = drawn.output;
+      } catch (e) {
+        // An answer that is not a sketch (cut at OUTPUT_MAX, or not in the form asked): the same question is asked again.
+        if (!NoObjectGeneratedError.isInstance(e)) throw e;
+        tokens += e.usage?.totalTokens ?? 0;
+        console.warn(`pattern from description: answer ${attempts} was not a sketch (${e.finishReason ?? "unread"})`);
+        continue;
+      }
       const read = readSketch(output, m);
       // A second answer is kept only if it is better than the first.
       if (!answer || (read.usable && (!answer.read.usable || read.issues.length <= answer.read.issues.length))) answer = { sketch: output, read };
       if (!read.issues.length) break;
       messages.push({ role: "assistant", content: JSON.stringify(output) }, { role: "user", content: retryPrompt(read.issues) });
     }
-    if (!answer?.read.usable) return refuse(422, "Le patron dessiné n'a pas pu être cousu. Reformulez la description, ou partez de formes simples.");
+    if (!answer?.read.usable) {
+      // What kept it from being sewn is told: to the user, and to the assistant, which otherwise makes up a reason (lib/assistant/tools.ts).
+      const why = answer ? answer.read.blocking.slice(0, 3).map((i) => i.replace(/\.$/, "")).join(" ; ") : "la réponse du modèle n'a pas pu être lue";
+      console.warn(`pattern from description: ${MODEL}, ${attempts} answer(s), ${tokens} tokens, ${((Date.now() - started) / 1000).toFixed(0)} s, none usable:`, answer?.read.issues ?? why);
+      return refuse(422, `Le patron dessiné n'a pas pu être cousu (${why}). Redemandez-le — le dessin change d'une fois à l'autre —, reformulez la description, ou partez de formes simples.`);
+    }
     const { sketch, read } = answer;
     // A new model, drawn without a fault, is kept for everyone in the shared library; a retouch
     // of the garment worn, or a pattern left with something to put right, stays the visitor's.
     let shared: DescribedPattern["shared"];
     if ((!base || asNew === true) && !read.issues.length && libraryConfigured()) {
       try {
-        const kept = await addShared(sketch.name, sketch.note, { free: read.free, clasps: read.clasps, belts: read.belts });
+        const kept = await addShared(sketch.name, sketch.note, { free: read.free, clasps: read.clasps, belts: read.belts }, shelf);
         shared = { id: kept.id, name: kept.name };
       } catch (e) {
         console.error("pattern from description: not added to the shared library:", e);

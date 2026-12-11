@@ -5,6 +5,7 @@ import type { TextileColors } from "@/lib/textiles/generate";
 import { RangeField } from "./RangeField";
 import { Section } from "./Section";
 import { Swatch } from "./Swatch";
+import { Gloss } from "./Term";
 import { textileSummary } from "./TextilePicker";
 
 type Custom = Textile & { look: string };
@@ -27,7 +28,9 @@ export function TextilePanel({ textile, onPick, onCustom, colors, onColor }: Pro
           <Swatch textile={textile} colors={colors} className="size-14 shrink-0 rounded-lg ring-1 ring-line" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{textile.name}</p>
-            <p className="truncate text-[11px] text-muted">{textileSummary(textile)}</p>
+            <p className="truncate text-[11px] text-muted">
+              <Gloss>{textileSummary(textile)}</Gloss>
+            </p>
           </div>
           <button
             type="button"
@@ -70,7 +73,9 @@ function CustomFields({ textile: t, onChange }: { textile: Custom; onChange: (t:
   const set = (patch: Partial<Custom>) => onChange({ ...t, ...patch });
   const text = (label: string, key: "name" | "structure" | "composition") => (
     <label className="block text-xs">
-      <span className="font-medium">{label}</span>
+      <span className="font-medium">
+        <Gloss>{label}</Gloss>
+      </span>
       <input type="text" value={t[key]} maxLength={60} onChange={(e) => set({ [key]: e.target.value })} className={FIELD} />
     </label>
   );
@@ -179,8 +184,12 @@ function TechSheet({ textile: t }: { textile: Textile }) {
     <dl className="divide-y divide-line rounded-lg border border-line bg-white/60 text-xs">
       {rows.map(([k, v]) => (
         <div key={k} className="flex justify-between gap-4 px-3 py-2">
-          <dt className="text-muted">{k}</dt>
-          <dd className="text-right font-medium first-letter:uppercase">{v}</dd>
+          <dt className="text-muted">
+            <Gloss>{k}</Gloss>
+          </dt>
+          <dd className="text-right font-medium first-letter:uppercase">
+            <Gloss>{v}</Gloss>
+          </dd>
         </div>
       ))}
     </dl>

@@ -9,6 +9,7 @@ import type { LocalTape } from "./hooks/useLocalSpans";
 import { MeasurementsCard } from "./MeasurementsCard";
 import { RangeField } from "./RangeField";
 import { Section } from "./Section";
+import { Gloss } from "./Term";
 
 interface Props {
   value: Morphology;
@@ -127,7 +128,7 @@ Mesures du corps en {u.symbol} (survolez une valeur pour savoir où elle est pri
                   key={key}
                   label={
                     <span className="font-normal">
-                      {label}
+                      <Gloss>{label}</Gloss>
                       {isDriven && <span className="text-muted"> · piloté par la mensuration</span>}
                     </span>
                   }

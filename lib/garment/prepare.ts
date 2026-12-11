@@ -3,8 +3,9 @@ import { Skeleton } from "../avatar/skeleton";
 import { meshPattern, type GarmentMesh } from "../pattern/mesh";
 import { BodySdf } from "../sim/bodySdf";
 import { buildClothModel, type ClothModel, type ClothParams, DEFAULT_CLOTH } from "../sim/model";
-import { orientOutward } from "./orient";
-import { placeGarment, seatGarment } from "./place";
+import { standsAlone } from "../pattern/types";
+import { orientAway, orientOutward } from "./orient";
+import { placeAlone, placeGarment, seatGarment } from "./place";
 import type { DressRequest } from "./protocol";
 
 /**
@@ -116,10 +117,51 @@ export interface PreparedGarment {
   model: ClothModel;
 }
 
+/**
+ * Least friction on the floor of a thing that stands on it (ClothParams.floorGrip). Nothing
+ * else holds it — a garment is held by the body —, and the solver's sweeps are not free of
+ * torque where the cloth is taut: a cushion filled to 120 % in a slippery cloth (satin, 0.15)
+ * turned on the plinth, 6° a second and for good (13° in a 40 g/m² cloth, 25 cm wide). 0.3
+ * slows it, 0.5 stops it.
+ */
+const FLOOR_GRIP = 0.6;
+
+/**
+ * A collision field with nothing in it, for a thing that stands by itself: every point reads
+ * "far" (BodySdf.sample outside its grid), and the solvers run as they are.
+ */
+const noBody = () => new BodySdf(new Float32Array(0), new Float32Array(0), [1e6, 1e6, 1e6], [1e6, 1e6, 1e6], 1);
+
+/**
+ * A thing that stands by itself (pattern/types.ts standsAlone), a cushion: laid over the
+ * floor, with no body to collide with — the floor only —, and filled once sewn.
+ */
+function prepareAlone(req: Pick<DressRequest, "mode" | "pattern" | "torso" | "cloth">, spacing: number, mesh: GarmentMesh): PreparedGarment {
+  const { mode, pattern, torso } = req;
+  const initial = placeAlone(mesh, torso.floorY);
+  orientAway(mesh, initial);
+  const hints = pattern.sim ?? {};
+  const params: ClothParams = {
+    ...DEFAULT_CLOTH,
+    substeps: SUBSTEPS[mode],
+    selfInterval: SELF_INTERVAL[mode],
+    selfIntervalHeld: SELF_INTERVAL_HELD[mode],
+    skinGap: skinGapFor(spacing),
+    ...req.cloth,
+    ...(hints.damping !== undefined && { damping: hints.damping }),
+    ...(hints.duration !== undefined && { duration: hints.duration }),
+    floorY: torso.floorY,
+    stuffing: hints.stuffing ?? 0,
+    floorGrip: FLOOR_GRIP,
+  };
+  return { mesh, initial, sdf: noBody(), params, model: buildClothModel(mesh, initial, params) };
+}
+
 export function prepareGarment(req: Pick<DressRequest, "mode" | "pattern" | "body" | "torso" | "cloth">): PreparedGarment {
   const { mode, pattern, body, torso } = req;
   const spacing = SPACING[mode] * (pattern.sim?.spacingScale ?? 1);
   const mesh = meshPattern(pattern, spacing);
+  if (standsAlone(pattern.kind)) return prepareAlone(req, spacing, mesh);
   // Everything from here on is about the body as it stands: the garment is placed around it,
   // and collides with it.
   const skeleton = new Skeleton(body.rig.labels, body.rig.parents, body.joints, body.positions, body.skin);

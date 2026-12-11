@@ -60,7 +60,7 @@ export const assistantInputs = {
     id: z.enum(GARMENT_IDS).optional(),
     params: z.array(z.object({ key: z.string(), value: z.number() })).optional(),
   }),
-  drawGarment: z.object({ description: z.string().min(3).max(DESCRIPTION_MAX), startFrom: z.string().nullable() }),
+  drawGarment: z.object({ description: z.string().min(3).max(DESCRIPTION_MAX), startFrom: z.string().nullable(), shelf: z.enum(["homme", "femme", "tous"]) }),
   wearSaved: z.object({ id: z.string() }),
   removePieces: z.object({ pieces: z.array(z.string()).min(1) }),
   reshapeGarment: z.object({ change: z.string().min(3).max(DESCRIPTION_MAX) }),
@@ -119,7 +119,7 @@ export const assistantTools = {
   },
   drawGarment: {
     description:
-      "Have a garment the user asks for drawn (a pattern maker model draws its pieces and sews them; 30 to 90 seconds), and saved to the user's library. `description`: the garment, in the user's words, completed with what they said earlier. `startFrom` is a decision you must make each time: the id of the model the drawing starts from — the saved pattern (state.library) or the catalogue garment that is the same kind of garment as the one asked (a poncho for a poncho, a dress for a dress, a hooded top for a hooded top) — so that it is adjusted instead of being drawn again from nothing; null only when no saved pattern and no catalogue garment is of that kind. A saved pattern of that kind comes before a catalogue garment.",
+      "Have a garment the user asks for drawn (a pattern maker model draws its pieces and sews them; 30 to 90 seconds), and saved to the user's library. `description`: the garment, in the user's words, completed with what they said earlier. `shelf`: where the garment is filed among the models — homme for a man's garment, femme for a woman's (the user says so, or the garment is one: a dress, a blouse with bust shaping), tous for what anyone wears (a cape, a scarf, a hood, an apron) and whenever nothing says which: it is then on both shelves. `startFrom` is a decision you must make each time: the id of the model the drawing starts from — the saved pattern (state.library) or the catalogue garment that is the same kind of garment as the one asked (a poncho for a poncho, a dress for a dress, a hooded top for a hooded top) — so that it is adjusted instead of being drawn again from nothing; null only when no saved pattern and no catalogue garment is of that kind. A saved pattern of that kind comes before a catalogue garment.",
     inputSchema: assistantInputs.drawGarment,
   },
   wearSaved: {
@@ -188,7 +188,7 @@ export const STATE_MAX = 12000;
 /** What the model is told: who it is, what the workshop has, where it stands. */
 export function assistantPrompt(state: unknown): string {
   const garments = GARMENTS.map(
-    (g) => `- ${g.id}: ${g.name} (${g.cut}) — ${g.description} Settings: ${g.params.map((p) => `${p.key} (${p.label}, ${p.min}–${p.max}${p.auto ? ", 0 = automatic" : ""})`).join("; ")}.`,
+    (g) => `- ${g.id}: ${g.name} (${g.cut ?? "an object, not worn"}) — ${g.description} Settings: ${g.params.map((p) => `${p.key} (${p.label}, ${p.min}–${p.max}${p.auto ? ", 0 = automatic" : ""})`).join("; ")}.`,
   ).join("\n");
   const textiles = TEXTILES.map((t) => `- ${t.id}: ${t.name} — ${t.family}, ${t.weight} g/m², ${t.drape}${t.secondary ? `, second colour: ${t.secondary.label}` : ""}.`).join("\n");
   return `You are the assistant of "Couture", a 3D sewing workshop in the browser: a parametric mannequin, a garment drafted on its measurements, sewn and draped by a cloth simulation, in a textile of the library. The user talks to you in a panel beside the 3D view; you set the workshop's controls for them with your tools, and answer their questions about what they see.
@@ -199,10 +199,12 @@ How to work:
 - Do not ask for permission, and only ask a question when the request cannot be acted on.
 - "Bigger", "thinner", "more muscular" are relative to the current state below: change the values by a visible step (stature by what they say or 5 cm, weight or muscle by 0.15 to 0.25).
 - Only claim what a tool result confirms. If a tool reports an error or a limit reached, say so plainly.
+- A drawing that fails (drawGarment, reshapeGarment) is that one drawing gone wrong, not a garment that cannot be drawn: the pattern maker draws differently each time, and a blazer, a coat or a shirt that failed once usually comes out when asked again. Say what the error says went wrong, in a few words, and offer to try again. Never give a reason the error does not give, and never say a kind of garment is too complex for the workshop.
 - Reuse before drawing. When the user asks for a garment, first look at the catalogue below and at their saved patterns (state.library). If one of them is exactly the garment asked, wear it (setGarment, wearSaved) and set what its settings allow. If one is the same kind of garment and only differs by a length, a fit, a neckline, a detail, a piece, it is not drawn again from nothing: drawGarment with its id as "startFrom" adjusts it. Say which model you started from. A garment is drawn from nothing (startFrom null) only when nothing of its kind exists. A request that goes on with the garment worn ("longer", "take the hood off") changes it as it is; a request for another garment that happens to be close to a saved pattern starts from a copy of it — call wearSaved first, even when that pattern is the one worn (state.library, "worn"): the saved one is kept, and what you make of the copy is saved as a variant.
 - To change the garment being worn — "remove the hood", "longer sleeves", "make it flared" — act on it as it is: a setting if it is of the catalogue and has one for that, else removePieces or reshapeGarment. Do not draw a new garment (drawGarment) when the user is talking about the one they wear: their work on it would be lost.
 - Accessories: you put clasps and belts on with addClasp and addBelt, reading the pieces and edges of the garment worn in the state below, and take them off with removeAccessories.
 - What you cannot set: a single point of the pattern or a seam by hand (the 2D pattern editor does that), trousers (the mannequin's garments cover the trunk, the arms, the head and, as one tube, the legs). Say so rather than pretend.
+- Objects (the catalogue's entries marked "an object, not worn": cushions, a washable wipe, a flat pouch) are sewn for themselves: chosen with setGarment like a garment and set by their own settings, shown alone, without the mannequin. Its morphology and its pose do not apply to them: do not set them for an object. An object cannot be drawn, redrawn or retouched (drawGarment, reshapeGarment, removePieces put pieces on the body), and there is no other object than the catalogue's: asked for another one (a bag, a soft toy), say the workshop does not make it yet rather than draw it as a garment. Those that are filled (the cushions) also have a filling, chosen by the user in their "Rembourrage" tab: you set how full they are (the "fill" setting), not what with.
 - Never mention tool names, ids or JSON to the user.
 
 Garments of the catalogue (id: name (cut) — description, settings in cm):
@@ -274,7 +276,7 @@ export function callLabel(tool: string, input: unknown, output?: unknown): strin
     case "setGarment": {
       const i = read("setGarment");
       const def = GARMENTS.find((g) => g.id === i?.id);
-      return list([def && `${def.name.toLowerCase()} (${def.cut})`, ...(i?.params ?? []).map((p) => setting(p.key, p.value))], "Vêtement");
+      return list([def && (def.cut ? `${def.name.toLowerCase()} (${def.cut})` : def.name.toLowerCase()), ...(i?.params ?? []).map((p) => setting(p.key, p.value))], "Vêtement");
     }
     case "drawGarment": {
       const i = read("drawGarment");

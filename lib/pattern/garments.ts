@@ -1,7 +1,9 @@
+import { CUSHION, DEFAULT_CUSHION, draftCushion, type CushionParams } from "./cushion";
+import { DEFAULT_HEART, DEFAULT_POUCH, DEFAULT_ROUND, DEFAULT_WIPE, draftHeart, draftPouch, draftRound, draftWipe, HEART, POUCH, ROUND, WIPE, type HeartParams, type PouchParams, type RoundParams, type WipeParams } from "./plush";
 import { CAPE, CAPE_CLASPS, capeAutoLength, capeletAutoLength, DEFAULT_CAPE, draftCape, type CapeParams, type CapeStyle } from "./cape";
 import { DEFAULT_SKIRT, draftSkirt, longSkirtAutoLength, SKIRT, SKIRT_BELTS, skirtAutoLength, type SkirtParams, type SkirtStyle } from "./skirt";
 import { DEFAULT_TSHIRT, draftTShirt, dressAutoLength, sleeveAutoLength, TSHIRT, tshirtAutoLength, type TShirtParams, type TShirtStyle } from "./tshirt";
-import type { Belt, BodyMeasures, Clasp, GarmentKind, Pattern, PatternEdits } from "./types";
+import { type Belt, type BodyMeasures, type Clasp, type GarmentKind, type Pattern, type PatternEdits } from "./types";
 
 /**
  * Catalogue of garments: how to draft them and which settings the panel shows.
@@ -12,6 +14,9 @@ import type { Belt, BodyMeasures, Clasp, GarmentKind, Pattern, PatternEdits } fr
  * mannequin's measurements whatever its morphology: the cut is the garment's, not the body's.
  * The styles are built on three blocks (t-shirt, cape, skirt: `kind`, which also says how the
  * garment is put on the body before sewing, lib/garment/place.ts).
+ *
+ * After the garments, the things that are not worn (OBJECTS: a cushion): one of each, with no
+ * cut, drafted from their own settings — nothing of them comes from the body.
  */
 
 export type GarmentParams = Record<string, number>;
@@ -19,6 +24,28 @@ export type GarmentParams = Record<string, number>;
 export type Cut = "homme" | "femme";
 export const CUTS: readonly Cut[] = ["homme", "femme"];
 export const CUT_LABELS: Record<Cut, string> = { homme: "Homme", femme: "Femme" };
+
+/**
+ * The shelves of the model picker, one shown at a time: the men's cut, the women's, and
+ * "autre" — what neither wears: the things that are not worn (OBJECTS), which need no
+ * mannequin. A garment is never there, whoever wears it: a cape is on the men's shelf and on
+ * the women's.
+ */
+export type Shelf = Cut | "autre";
+export const SHELVES: readonly Shelf[] = [...CUTS, "autre"];
+export const SHELF_LABELS: Record<Shelf, string> = { ...CUT_LABELS, autre: "Autre" };
+
+/**
+ * Where a drawn pattern is filed (the assistant says which when it has one drawn:
+ * lib/assistant/tools.ts): on one shelf, or — "tous" — on both the men's and the women's, as
+ * what anyone wears is (a cape, a snood), and as a pattern is when nothing says (those drawn
+ * before there were shelves). "autre" is for a thing that is not worn.
+ */
+export type Filing = Shelf | "tous";
+export const FILINGS: readonly Filing[] = [...SHELVES, "tous"];
+export const filingOf = (told: unknown): Filing => (FILINGS.includes(told as Filing) ? (told as Filing) : "tous");
+/** Whether a pattern filed that way is on that shelf. */
+export const filedOn = (filing: Filing, shelf: Shelf) => filing === shelf || (filing === "tous" && shelf !== "autre");
 
 export interface ParamSpec {
   key: string;
@@ -30,18 +57,38 @@ export interface ParamSpec {
   auto?: (m: BodyMeasures) => number;
   /** Unit shown after the value (default: cm). */
   unit?: string;
+  /** Shown in the filling's tab instead of with the pattern's settings (a thing that is filled). */
+  tab?: "stuffing";
   /** Labels under both ends of the slider, and the text shown instead of the value at its maximum. */
   ends?: [string, string];
   maxLabel?: string;
 }
 
+/**
+ * What a product adds to the base that every one has — a pattern in pieces and seams, a
+ * fabric, the cutting and the exports. The interface shows what each asks for and no more:
+ *  - "body": it is worn — the mannequin, its morphology and its pose;
+ *  - "filling": it is filled — what with, and how much (the "Rembourrage" tab);
+ *  - "clasp", "belt": the accessories the 2D editor puts on it.
+ * A new kind of product starts from the base and names its own.
+ */
+export type Feature = "body" | "filling" | "clasp" | "belt";
+
+/** What a garment has: worn, and fastened or held by an accessory. */
+export const WORN: readonly Feature[] = ["body", "clasp", "belt"];
+
+export const hasFeature = (garment: Pick<GarmentDef, "features">, feature: Feature) => garment.features.includes(feature);
+
 export interface GarmentDef {
-  /** `<style>.<cut>`: what the interface selects and keeps settings and edits by. */
+  /** `<style>.<cut>` (the style alone for a thing that is not worn): what the interface selects and keeps settings and edits by. */
   id: string;
   style: string;
-  cut: Cut;
+  /** None for a thing that is not worn. */
+  cut?: Cut;
   /** The block it is built on. */
   kind: GarmentKind;
+  /** What it adds to the base (Feature). */
+  features: readonly Feature[];
   name: string;
   /** Short label. */
   short: string;
@@ -57,6 +104,17 @@ export interface GarmentDef {
   /** Belts it comes with (lib/pattern/belt.ts), likewise: a skirt's waistband. */
   belts?: readonly Belt[];
 }
+
+/**
+ * Whether the garment is worn on the mannequin. A garment is: the mannequin's morphology and
+ * its pose are part of the work on it. A thing sewn for itself — a cushion — is not, and what
+ * is about the body leaves the interface while it is the one chosen. (For the simulation, the
+ * same is told by the pattern's block: types.ts standsAlone.)
+ */
+export const isWorn = (garment: Pick<GarmentDef, "features">) => hasFeature(garment, "body");
+
+/** Whether the thing is filled (a cushion): it then has the filling's tab, where what with and how full is set. */
+export const isFilled = (garment: Pick<GarmentDef, "features">) => hasFeature(garment, "filling");
 
 /** A style: what its two cuts share, and what each starts from. */
 interface Style {
@@ -250,10 +308,91 @@ const STYLES: Style[] = [
 
 export const garmentId = (style: string, cut: Cut) => `${style}.${cut}`;
 
-/** Every garment: each style in both cuts. */
-export const GARMENTS: GarmentDef[] = STYLES.flatMap(({ cuts, id, ...style }) =>
-  CUTS.map((cut) => ({ ...style, ...cuts[cut], id: garmentId(id, cut), style: id, cut, image: `/garments/${id}-${cut}.webp` })),
-);
+/** How full a thing is: 100 % is what its sides hold without stretching. Set in the filling's tab. */
+const FILL: ParamSpec = { key: "fill", label: "Quantité", min: 40, max: 120, step: 5, unit: "%", ends: ["Mou", "Tendu"], tab: "stuffing" };
+
+/**
+ * The things that are not worn: sewn for themselves (lib/pattern/plush.ts: two sides of the
+ * same shape), filled — the cushions — or left flat — a wipe, a pouch —, with no cut and no
+ * picture of them on the mannequin. All of the block "cushion", which is what says they stand
+ * alone; those that are filled have a setting of the filling's tab (isFilled).
+ */
+export const OBJECTS: GarmentDef[] = [
+  {
+    id: "cushion",
+    style: "cushion",
+    kind: "cushion",
+    features: ["filling"],
+    name: CUSHION.name,
+    short: "Coussin",
+    description: "Deux faces cousues sur tout le tour, puis garni. Il se pose seul, sans mannequin.",
+    image: "",
+    params: [{ key: "width", label: "Largeur", min: 25, max: 60 }, { key: "height", label: "Hauteur", min: 25, max: 60 }, FILL],
+    defaults: { ...DEFAULT_CUSHION },
+    draft: (_m, p, e) => draftCushion(p as unknown as CushionParams, e),
+  },
+  {
+    id: "round",
+    style: "round",
+    kind: "cushion",
+    features: ["filling"],
+    name: ROUND.name,
+    short: "Coussin rond",
+    description: "Deux disques cousus bord à bord et garnis : une galette bombée.",
+    image: "",
+    params: [{ key: "diameter", label: "Diamètre", min: 25, max: 60 }, FILL],
+    defaults: { ...DEFAULT_ROUND },
+    draft: (_m, p) => draftRound(p as unknown as RoundParams),
+  },
+  {
+    id: "heart",
+    style: "heart",
+    kind: "cushion",
+    features: ["filling"],
+    name: HEART.name,
+    short: "Cœur",
+    description: "Un coussin en forme de cœur : deux faces, une couture qui en fait le tour.",
+    image: "",
+    params: [{ key: "width", label: "Largeur", min: 25, max: 55 }, FILL],
+    defaults: { ...DEFAULT_HEART },
+    draft: (_m, p) => draftHeart(p as unknown as HeartParams),
+  },
+  {
+    id: "wipe",
+    style: "wipe",
+    kind: "cushion",
+    features: [],
+    name: WIPE.name,
+    short: "Lingette",
+    description: "Un carré aux coins ronds en deux épaisseurs cousues sur tout le tour, à plat : sans rembourrage.",
+    image: "",
+    params: [{ key: "size", label: "Côté", min: 7, max: 16, step: 0.5 }, { key: "corner", label: "Arrondi des coins", min: 0, max: 4, step: 0.5 }],
+    defaults: { ...DEFAULT_WIPE },
+    draft: (_m, p) => draftWipe(p as unknown as WipeParams),
+  },
+  {
+    id: "pouch",
+    style: "pouch",
+    kind: "cushion",
+    // A press stud or a button closes it.
+    features: ["clasp"],
+    name: POUCH.name,
+    short: "Pochette",
+    description: "Deux rectangles cousus sur trois côtés, le haut laissé ouvert : une trousse plate.",
+    image: "",
+    params: [{ key: "width", label: "Largeur", min: 12, max: 35 }, { key: "height", label: "Hauteur", min: 8, max: 25 }],
+    defaults: { ...DEFAULT_POUCH },
+    draft: (_m, p) => draftPouch(p as unknown as PouchParams),
+  },
+];
+
+/** Every garment — each style in both cuts — then the things that are not worn. */
+export const GARMENTS: GarmentDef[] = [
+  ...STYLES.flatMap(({ cuts, id, ...style }) =>
+    CUTS.map((cut): GarmentDef => ({ ...style, ...cuts[cut], features: WORN, id: garmentId(id, cut), style: id, cut, image: `/garments/${id}-${cut}.webp` })),
+  ),
+  ...OBJECTS,
+];
 
 /** The garments of a cut, in the catalogue's order. */
 export const garmentsOf = (cut: Cut) => GARMENTS.filter((g) => g.cut === cut);

@@ -9,10 +9,11 @@ import type { DescribedPattern } from "@/app/api/pattern/route";
 import { sketchOf } from "@/lib/pattern/describe";
 import { bakeFree, copyFree, draftFree, simpleFree, type FreePattern } from "@/lib/pattern/free";
 import { importDxf, type DxfImport, type DxfUnits } from "@/lib/pattern/import/dxf";
-import { GARMENTS, garmentDef, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
+import { GARMENTS, garmentDef, isWorn, filingOf, WORN, type GarmentDef, type GarmentParams, type Filing } from "@/lib/pattern/garments";
 import { NO_EDITS, type Belt, type BodyMeasures, type Clasp, type PatternEdits } from "@/lib/pattern/types";
 import { patternIssues } from "@/lib/pattern/validate";
 import type { Textile } from "@/lib/textiles/catalog";
+import { fillingMechanics, type Filling } from "@/lib/textiles/fillings";
 import type { GarmentViewer } from "@/lib/viewer/GarmentViewer";
 import { useLibrary } from "./useLibrary";
 import { fetchShared, useSharedLibrary } from "./useSharedLibrary";
@@ -43,6 +44,8 @@ interface History {
   future: Changes[];
 }
 
+/** A thing that is not worn (lib/pattern/garments.ts OBJECTS) is not turned into a drawing: the pieces of a drawing are put on the body. */
+const NOT_DRAWN = "Un objet (coussin, lingette, pochette) ne se retouche pas pièce par pièce : seuls ses réglages se changent.";
 const NO_CLASPS: readonly Clasp[] = [];
 const NO_BELTS: readonly Belt[] = [];
 /** Where each garment's history starts: the draft as it is, with the accessories the garment comes with. */
@@ -96,6 +99,8 @@ export function useGarment(
   ready: boolean,
   measurements: BodyMeasurement | null,
   textile: Textile,
+  /** What a thing that is not worn is filled with (lib/textiles/fillings.ts): its mechanics, as the textile's. */
+  filling: Filling,
 ) {
   // The garment's id (lib/pattern/garments.ts): a style in one of its cuts.
   const [kind, setKind] = useState(GARMENTS[0].id);
@@ -108,7 +113,7 @@ export function useGarment(
   const library = useLibrary();
   // `shared`: the pattern is of the shared library (lib/library/store.ts, the same for every visitor and never
   // changed from here) — worn as a copy, as it was drawn.
-  type Kept = { name: string; note: string; free: FreePattern; clasps: readonly Clasp[]; belts: readonly Belt[] };
+  type Kept = { name: string; note: string; free: FreePattern; clasps: readonly Clasp[]; belts: readonly Belt[]; shelf?: Filing };
   const [entry, setEntry] = useState<{ id: string; own: boolean; shared?: Kept } | null>(null);
   const saved: Kept | undefined = entry?.shared ?? (entry ? library.patterns.find((p) => p.id === entry.id) : undefined);
   const sharedLibrary = useSharedLibrary();
@@ -121,7 +126,7 @@ export function useGarment(
       // The library holds the history's very arrays: that is how a drawing is told unchanged, above.
       const now = { free: drawing, clasps: drawingClasps as Clasp[], belts: drawingBelts as Belt[] };
       if (entry.own) saveOver(entry.id, now);
-      else setEntry({ id: saveNew({ name: `${saved.name} · variante`, note: saved.note, ...now }), own: true });
+      else setEntry({ id: saveNew({ name: `${saved.name} · variante`, note: saved.note, shelf: saved.shelf, ...now }), own: true });
     }, 500);
     return () => clearTimeout(timer);
   }, [entry, saved, drawing, drawingClasps, drawingBelts, saveNew, saveOver]);
@@ -131,6 +136,7 @@ export function useGarment(
       style: FREE,
       cut: "homme",
       kind: "tshirt",
+      features: WORN,
       name: saved?.name ?? "Patron libre",
       short: "Libre",
       description: saved?.note || "Dessiné à la main : pièces, points, coutures.",
@@ -173,6 +179,7 @@ export function useGarment(
   const resew = useCallback(() => setStitching((n) => n + 1), []);
   // Only the mechanical properties matter here: re-sew on textile changes, not colours.
   const { weight, bending, stretch, thickness, friction } = textile;
+  const { stuffingStiffness, stuffingWeight } = fillingMechanics(filling);
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!ready || !viewer || !sewn || !torso.current) return;
@@ -184,10 +191,12 @@ export function useGarment(
         stretchWeft: stretch.weft,
         thickness: thickness / 1000,
         friction,
+        stuffingStiffness,
+        stuffingWeight,
       });
     }, DRESS_DELAY);
     return () => clearTimeout(timer);
-  }, [ready, sewn, weight, bending, stretch, thickness, friction, viewerRef, stitching]);
+  }, [ready, sewn, weight, bending, stretch, thickness, friction, stuffingStiffness, stuffingWeight, viewerRef, stitching]);
 
   /**
    * A new drawing, and the garment worn becomes it: from simple shapes, or as a copy of the
@@ -196,7 +205,8 @@ export function useGarment(
   const startFree = (source: "simple" | "copy") => {
     if (!measures) return;
     const worn = garment.draft(measures, params, history.edits);
-    const copy = source === "copy" && kind !== FREE;
+    // A thing that is not worn is not copied: the pieces of a drawing are put on the body.
+    const copy = source === "copy" && kind !== FREE && isWorn(garment);
     history.restart(FREE, {
       edits: NO_EDITS,
       clasps: copy ? history.clasps : NO_CLASPS,
@@ -232,12 +242,12 @@ export function useGarment(
     if (!response.ok || !drawn?.free) throw new Error(drawn?.error ?? "Le service de dessin n'a pas répondu. Réessayez dans un instant.");
     return drawn;
   };
-  const describeFree = async (description: string): Promise<DescribedPattern> => {
+  const describeFree = async (description: string, shelf: Filing): Promise<DescribedPattern> => {
     if (!measures) throw new Error("Le mannequin n'est pas encore prêt.");
-    const drawn = await askPattern({ description, measures });
+    const drawn = await askPattern({ description, measures, shelf });
     const clasps = drawn.clasps ?? [], belts = drawn.belts ?? [];
     history.restart(FREE, { edits: NO_EDITS, clasps, belts, free: drawn.free });
-    keep(drawn, { name: drawn.name, note: drawn.note, free: drawn.free, clasps, belts });
+    keep(drawn, { name: drawn.name, note: drawn.note, free: drawn.free, clasps, belts, shelf });
     setKind(FREE);
     return drawn;
   };
@@ -274,28 +284,31 @@ export function useGarment(
 
   // ---- The garment worn, changed (the assistant's retouches): whatever it is, it is changed as
   // a drawing — its own when it is one (a step to undo), a copy of it when it is of the catalogue.
-  type Worn = { free: FreePattern; clasps: readonly Clasp[]; belts: readonly Belt[]; own: boolean; name: string };
+  /** `shelf`: the shelf of the model picker it is on, which what is made of it stays on. */
+  type Worn = { free: FreePattern; clasps: readonly Clasp[]; belts: readonly Belt[]; own: boolean; name: string; shelf: Filing };
   /** A model to start from, told by its id: a saved pattern of the library, or a garment of the catalogue as it is set — as a drawing, whatever is being worn. */
   const modelDrawing = async (id: string): Promise<Worn | null> => {
     if (!measures) throw new Error("Le mannequin n'est pas encore prêt.");
     const kept = library.patterns.find((p) => p.id === id) ?? (sharedLibrary.patterns.some((p) => p.id === id) ? await fetchShared(id) : undefined);
-    if (kept) return { free: kept.free, clasps: kept.clasps, belts: kept.belts, own: false, name: `${kept.name} · variante` };
+    if (kept) return { free: kept.free, clasps: kept.clasps, belts: kept.belts, own: false, name: `${kept.name} · variante`, shelf: filingOf(kept.shelf ?? sharedLibrary.patterns.find((p) => p.id === id)?.shelf) };
     const def = GARMENTS.find((g) => g.id === id);
     if (!def) return null;
-    return { free: copyFree(def.draft(measures, allParams[id] ?? def.defaults, NO_EDITS), measures), clasps: def.clasps ?? NO_CLASPS, belts: def.belts ?? NO_BELTS, own: false, name: `${def.name} retouché` };
+    if (!isWorn(def)) throw new Error(NOT_DRAWN);
+    return { free: copyFree(def.draft(measures, allParams[id] ?? def.defaults, NO_EDITS), measures), clasps: def.clasps ?? NO_CLASPS, belts: def.belts ?? NO_BELTS, own: false, name: `${def.name} retouché`, shelf: filingOf(def.cut) };
   };
   const wornDrawing = (): Worn => {
     if (!measures) throw new Error("Le mannequin n'est pas encore prêt.");
-    if (kind !== FREE) return { free: copyFree(garment.draft(measures, params, history.edits), measures), clasps: history.clasps, belts: history.belts, own: false, name: `${garment.name} retouché` };
+    if (!isWorn(garment)) throw new Error(NOT_DRAWN);
+    if (kind !== FREE) return { free: copyFree(garment.draft(measures, params, history.edits), measures), clasps: history.clasps, belts: history.belts, own: false, name: `${garment.name} retouché`, shelf: filingOf(garment.cut) };
     if (!drawing) throw new Error("Il n'y a pas de patron à retoucher.");
-    return { free: drawing, clasps: history.clasps, belts: history.belts, own: true, name: garment.name };
+    return { free: drawing, clasps: history.clasps, belts: history.belts, own: true, name: garment.name, shelf: filingOf(saved?.shelf) };
   };
   const putOn = (worn: Worn, free: FreePattern, clasps: readonly Clasp[], belts: readonly Belt[], note: string) => {
     if (worn.own) return history.commitDrawing(free, clasps, belts);
     // A garment of the catalogue retouched: a drawing from now on, kept in the library under its name.
     const own = { clasps: [...clasps], belts: [...belts] };
     history.restart(FREE, { edits: NO_EDITS, ...own, free });
-    setEntry({ id: saveNew({ name: worn.name, note, free, ...own }), own: true });
+    setEntry({ id: saveNew({ name: worn.name, note, free, shelf: worn.shelf, ...own }), own: true });
     setKind(FREE);
   };
   /** Pieces taken off the garment worn, told by their id or their name, with their seams and what was fastened to them. */
@@ -344,13 +357,15 @@ export function useGarment(
    * `base`). What the model gives back unchanged is kept as it was drawn here — its curves to
    * the point, the way its seams were sewn — and not as the model retold it.
    */
-  const reshape = async (change: string, from?: string): Promise<DescribedPattern> => {
+  const reshape = async (change: string, from?: string, filed?: Filing): Promise<DescribedPattern> => {
     // `from`: another model than the garment worn to start from (modelDrawing) — the result is then a new pattern of the library.
     const worn = (from !== undefined && (await modelDrawing(from))) || wornDrawing();
     // Drawn from another model or from a garment of the catalogue, it is a garment of its own (`asNew`: the
     // server keeps it in the shared library); a drawing being worked on is retouched as it is.
     const fresh = from !== undefined || !worn.own;
-    const drawn = await askPattern({ description: change, measures, base: sketchOf(worn.free, worn.belts, worn.clasps, worn.name, ""), ...(fresh && { asNew: true }) });
+    // A garment of its own is filed where the assistant says; a retouch stays on the shelf of what it retouches.
+    const shelf = (fresh && filed) || worn.shelf;
+    const drawn = await askPattern({ description: change, measures, base: sketchOf(worn.free, worn.belts, worn.clasps, worn.name, ""), ...(fresh && { asNew: true, shelf }) });
     const kept = new Set(drawn.unchanged ?? []);
     const sides = (s: FreePattern["seams"][number]) => [`${s.a.piece}/${s.a.edge}`, `${s.b.piece}/${s.b.edge}`].sort().join(" ");
     const sewn = new Map(worn.free.seams.map((s) => [sides(s), s.reverse]));
@@ -363,12 +378,12 @@ export function useGarment(
       // A new model in the shared library: worn as such.
       const clasps = drawn.clasps ?? [], belts = drawn.belts ?? [];
       history.restart(FREE, { edits: NO_EDITS, clasps, belts, free });
-      keep(drawn, { name: drawn.name, note: drawn.note, free, clasps, belts });
+      keep(drawn, { name: drawn.name, note: drawn.note, free, clasps, belts, shelf });
       setKind(FREE);
       return { ...drawn, free };
     }
     // Started from another model: a garment of its own, under the name the pattern maker gave it.
-    putOn(fresh && drawn.name ? { ...worn, name: drawn.name } : worn, free, drawn.clasps ?? NO_CLASPS, drawn.belts ?? NO_BELTS, drawn.note);
+    putOn(fresh && drawn.name ? { ...worn, name: drawn.name, shelf } : worn, free, drawn.clasps ?? NO_CLASPS, drawn.belts ?? NO_BELTS, drawn.note);
     return { ...drawn, free };
   };
   /**
@@ -458,6 +473,6 @@ export function useGarment(
     allParams,
     restore,
     hasDrawing: !!drawing,
-    canCopy: kind !== FREE && !!pattern,
+    canCopy: kind !== FREE && !!pattern && isWorn(garment),
   };
 }

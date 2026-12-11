@@ -11,7 +11,8 @@ import { NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_MAX_CANDIDATES } from "../selfCo
 export const WORKGROUP = 64;
 
 const common = /* wgsl */ `
-struct Frame { h: f32, damp: f32, friction: f32, offset: f32, halfThickness: f32, pad0: f32, pad1: f32, pad2: f32 }
+// floorFriction: the cloth's friction on the floor (model.ts ClothParams.floorGrip).
+struct Frame { h: f32, damp: f32, friction: f32, offset: f32, halfThickness: f32, floorFriction: f32, pad1: f32, pad2: f32 }
 // posed: the body is animated; bones: first vec4 of this substep's bone transforms.
 struct Substep { gravity: f32, sewK: f32, sewing: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, pad2: u32 }
 struct Range { start: u32, count: u32, pad0: u32, pad1: u32 }
@@ -42,6 +43,70 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     prev[o + a] = pos[o + a];
     pos[o + a] += vel[o + a] * frame.damp * frame.h;
   }
+}`;
+
+/**
+ * The filling of a thing sewn shut (model.ts STUFFING; cloth.ts stuff, same formulas), in two
+ * kernels before the integration. The first sums the volume the cloth encloses, triangle by
+ * triangle, in billionths of a cubic metre (atomics are integers) — into this substep's own
+ * cell, all of them cleared once a frame. The second turns it into a pressure and gathers,
+ * vertex by vertex, what its triangles get of it: added to the velocity, as the weight is.
+ */
+const VOLUME_UNIT = "1e9";
+// limit: the stiffness the filling may have per unit of enclosed volume (model.ts stuffingLimit);
+// stiffness, weight, most: the filling's own (ClothParams.stuffingStiffness, stuffingWeight; stuffingMax).
+const stuffStruct = "struct Stuff { origin: vec3f, fill: f32, cell: u32, limit: f32, stiffness: f32, weight: f32, floor: f32, most: f32, pad0: u32, pad1: u32 }";
+
+export const stuffVolumeWGSL = /* wgsl */ `
+${stuffStruct}
+@group(0) @binding(0) var<storage, read> pos: array<f32>;
+@group(0) @binding(1) var<storage, read> tris: array<u32>;
+@group(0) @binding(2) var<storage, read_write> volume: array<atomic<i32>>;
+@group(1) @binding(0) var<uniform> stuff: Stuff;
+fn at(i: u32) -> vec3f { return vec3f(pos[3u * i], pos[3u * i + 1u], pos[3u * i + 2u]) - stuff.origin; }
+@compute @workgroup_size(${WORKGROUP})
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let t = 3u * id.x;
+  if (t >= arrayLength(&tris) || stuff.fill <= 0.0) { return; }
+  let six = dot(at(tris[t]), cross(at(tris[t + 1u]), at(tris[t + 2u])));
+  atomicAdd(&volume[stuff.cell], i32(round(clamp(six / 6.0, -1.0, 1.0) * ${VOLUME_UNIT})));
+}`;
+
+export const stuffApplyWGSL = /* wgsl */ `
+${stuffStruct}
+struct Frame { h: f32, damp: f32, friction: f32, offset: f32, halfThickness: f32, pad0: f32, pad1: f32, pad2: f32 }
+@group(0) @binding(0) var<storage, read> pos: array<f32>;
+@group(0) @binding(1) var<storage, read_write> vel: array<f32>;
+@group(0) @binding(2) var<storage, read> invMass: array<f32>;
+@group(0) @binding(3) var<storage, read> tris: array<u32>;
+// The triangles round each vertex (model.ts StuffingModel): 3 × triangle + corner.
+@group(0) @binding(4) var<storage, read> cornerStart: array<u32>;
+@group(0) @binding(5) var<storage, read> corners: array<u32>;
+@group(0) @binding(6) var<storage, read> volume: array<i32>;
+@group(1) @binding(0) var<uniform> frame: Frame;
+@group(1) @binding(1) var<uniform> stuff: Stuff;
+fn at(i: u32) -> vec3f { return vec3f(pos[3u * i], pos[3u * i + 1u], pos[3u * i + 2u]); }
+@compute @workgroup_size(${WORKGROUP})
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= arrayLength(&invMass) || invMass[i] == 0.0 || stuff.fill <= 0.0) { return; }
+  let enclosed = max(f32(volume[stuff.cell]) / ${VOLUME_UNIT}, 1e-6);
+  // At the floor, and less by the filling's weight for every metre above.
+  let a = at(i);
+  let atFloor = clamp(min(stuff.stiffness, stuff.limit * enclosed) * (stuff.fill / enclosed - 1.0), 0.0, stuff.most);
+  let pressure = atFloor - stuff.weight * (a.y - stuff.floor);
+  if (pressure <= 0.0) { return; }
+  // A third of each triangle's area times the pressure at the vertex: (b − a) × (c − a) is twice the area, along the normal.
+  var n = vec3f(0.0);
+  for (var k = cornerStart[i]; k < cornerStart[i + 1u]; k++) {
+    let t = corners[k] / 3u;
+    let c = corners[k] % 3u;
+    n += cross(at(tris[3u * t + (c + 1u) % 3u]) - a, at(tris[3u * t + (c + 2u) % 3u]) - a);
+  }
+  let dv = n * (pressure / 6.0 * frame.h * invMass[i]);
+  vel[3u * i] += dv.x;
+  vel[3u * i + 1u] += dv.y;
+  vel[3u * i + 2u] += dv.z;
 }`;
 
 /**
@@ -562,7 +627,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let m = p - vec3f(prev[3u * i], prev[3u * i + 1u], prev[3u * i + 2u]);
     let t = m - dot(m, n) * n;
     let lt = length(t);
-    let limit = frame.friction * depth;
+    let limit = frame.floorFriction * depth;
     p -= t * select(limit / lt, 1.0, lt <= limit);
   }
   pos[3u * i] = p.x;
