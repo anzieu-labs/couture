@@ -3,7 +3,7 @@ import Delaunator from "delaunator";
 import { piecePointPosition } from "./clasp";
 import { polylineLength, resample, type P2 } from "./curves";
 import { defaultZone } from "./free";
-import type { Pattern, Piece, PieceId, PiecePoint, Zone } from "./types";
+import type { Pattern, Piece, PieceId, Zone } from "./types";
 
 /**
  * Turns a pattern into a simulation mesh: every piece is sampled at ~`spacing`
@@ -24,8 +24,6 @@ export interface GarmentMesh {
   zones: Zone[];
   /** The bands that stand round the first piece of a thing that stands by itself (types.ts Piece.rim), by piece; null for the others. */
   rims?: (Piece["rim"] | null)[];
-  /** The piece each piece is sewn flat onto (types.ts Piece.patch: a pocket), by index; -1 for the others. None when no piece is. */
-  patches?: number[];
   /** Mesh vertices along each pattern edge, in loop order (both end points included). */
   edges: { piece: PieceId; edge: string; vertices: Uint32Array }[];
   /** Stitched vertex pairs: the seams, then the clasps. */
@@ -189,26 +187,6 @@ export function meshPattern(pattern: Pattern, spacing = 2): GarmentMesh {
   // 5. Clasps: one more stitch each, between the mesh vertices nearest to their ends (a corner
   // of a piece is a vertex; elsewhere the end is off by half the mesh spacing at most).
   const clasps: number[] = [];
-  const nearest = (end: PiecePoint) => {
-    const at = piecePointPosition(pattern, end);
-    const piece = pattern.pieces.findIndex((p) => p.id === end.piece);
-    let best = -1, bestD = Infinity;
-    if (at)
-      for (let v = 0; v < pieceOf.length; v++) {
-        if (pieceOf[v] !== piece) continue;
-        const d = Math.hypot(rest[2 * v] * 100 - at[0], rest[2 * v + 1] * 100 - at[1]);
-        if (d < bestD) [bestD, best] = [d, v];
-      }
-    return best;
-  };
-  // Tacks (types.ts Tack): sewn as the seams are, between the vertices nearest to their ends.
-  const tacked = new Set<string>();
-  for (const tack of pattern.tacks ?? []) {
-    const a = nearest(tack.a), b = nearest(tack.b);
-    if (a < 0 || b < 0 || a === b || tacked.has(`${a}:${b}`)) continue;
-    tacked.add(`${a}:${b}`);
-    seams.push(a, b);
-  }
   for (const clasp of pattern.clasps ?? []) {
     const ends = [clasp.a, clasp.b].map((end) => {
       const at = piecePointPosition(pattern, end);
@@ -242,7 +220,6 @@ export function meshPattern(pattern: Pattern, spacing = 2): GarmentMesh {
     pieceIds: pattern.pieces.map((p) => p.id),
     zones: pattern.pieces.map((p) => p.zone ?? defaultZone(pattern.kind, p.id)),
     ...(pattern.pieces.some((p) => p.rim) && { rims: pattern.pieces.map((p) => p.rim ?? null) }),
-    ...(pattern.pieces.some((p) => p.patch) && { patches: pattern.pieces.map((p) => (p.patch ? pattern.pieces.findIndex((q) => q.id === p.patch) : -1)) }),
     edges: pattern.pieces.flatMap((p) => p.edges.map((e) => ({ piece: p.id, edge: e.id, vertices: Uint32Array.from(edgeVerts.get(key(p.id, e.id))!) }))),
     seams: new Uint32Array([...seams, ...clasps]),
     clasps: new Uint32Array(clasps),

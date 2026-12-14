@@ -65,6 +65,34 @@ export const SHORTS: TrousersStyle = { name: "Short", autoLength: shortsAutoLeng
 /** How far in from the hip (cm) the side of a straight leg is at the knee. */
 const SIDE_IN = 1.5;
 
+/**
+ * Waist darts. The waist is far narrower than the hips — a woman's by 25 to 35 cm —, and that
+ * difference cannot all be taken in at the side seams: it is the belly and the seat that the
+ * waist curves in from, not the sides. Curved in by all of it, the side stood off the high hip
+ * (the cloth bulged at the sides, gathered at the centre back). As patternmaking methods share
+ * it (W. Aldrich, Metric Pattern Cutting; skirt and trouser blocks of French fashion courses):
+ * the centre back is slanted in (LegSizes.topIn), each side seam takes up to `side`, and the
+ * rest goes into darts — at the back, longer, where the seat is; at the front, short and
+ * shallow —, each at most `width` wide, two at most.
+ */
+const DARTS = {
+  front: { side: 2.5, width: 2.5, most: 2, length: 9, at: [0.5, 0.35] },
+  back: { side: 2, width: 3, most: 2, length: 13, at: [0.5, 0.33] },
+};
+/** The least worth a dart (cm): under it, the side takes it. */
+const LEAST_DART = 0.6;
+
+/** The darts of a piece whose waist is `excess` narrower than its hip (cm), the side taking its share. */
+function waistDarts(excess: number, rule: (typeof DARTS)["front"], hd: number): LegSizes["darts"] {
+  const total = Math.min(rule.width * rule.most, excess - rule.side);
+  if (total < LEAST_DART) return [];
+  const n = Math.min(rule.most, Math.ceil(total / rule.width));
+  // One dart half-way along the waist; two at a third and two thirds (`at`: the first's place; the second as far from the side).
+  const places = n === 1 ? [rule.at[0]] : [rule.at[1], 1 - rule.at[1]];
+  const length = Math.min(rule.length, hd - 3);
+  return places.map((at) => ({ at, width: total / n, length }));
+}
+
 /** How far the back crotch may be dropped to even the inseams (cm), and the search's step. */
 const DROP = { max: 4, step: 0.05 };
 
@@ -84,11 +112,15 @@ interface LegSizes {
   /** Half widths of the leg at the knee and at the hem (cm). */
   kh: number;
   hh: number;
+  /** Waist darts: where along the waist (fraction of W from the centre line), how wide at the waist and how long (cm). */
+  darts: { at: number; width: number; length: number }[];
 }
 
 /** The outline of a front or a back of the left leg (`drop`: how much lower its crotch point is). */
 function legPiece(kind: "front" | "back", s: LegSizes, drop: number, edits: PatternEdits) {
-  const { W, Hh, hd, D, K, L, ext, topIn, topUp, kh, hh } = s;
+  const { W, Hh, hd, D, K, L, ext, topIn, topUp, kh, hh, darts } = s;
+  // The waist is as wide as the piece's share of the waist with its darts open.
+  const open = W + darts.reduce((sum, d) => sum + d.width, 0);
   const P = new PointSet(kind, `${kind}+`, edits);
   const knee = L > K + 4;
   // The crease line: half-way across the leg at the crotch — or further out, so that the side
@@ -105,7 +137,7 @@ function legPiece(kind: "front" | "back", s: LegSizes, drop: number, edits: Patt
   const HO = P.anchor("HO", "Bas · côté", [xc + hh, -L]);
   const KO = knee ? P.anchor("KO", "Genou · côté", [xc + kh, -K]) : null;
   const HS = P.anchor("HS", "Hanche", [Hh, -hd]);
-  const WS = P.anchor("WS", "Taille · côté", [W + topIn, 0.6]);
+  const WS = P.anchor("WS", "Taille · côté", [open + topIn, 0.6]);
 
   const r = C1[1] - X[1];
   // The crotch: down the centre line, then round under the body to the crotch point, level there.
@@ -121,15 +153,33 @@ function legPiece(kind: "front" | "back", s: LegSizes, drop: number, edits: Patt
   const outer = KO ?? HO;
   const up = HS[1] - outer[1];
   const side = [...(KO ? [HO] : []), ...cubic(outer, [outer[0] + 0.45 * (HS[0] - outer[0]), outer[1] + 0.45 * up], [HS[0], HS[1] - 0.15 * up], HS), ...cubic(HS, [Hh, HS[1] + 0.2 * hd], [WS[0] + 0.35 * (HS[0] - WS[0]), WS[1] + 0.35 * (HS[1] - WS[1])], WS).slice(1)];
+  // The waist, from the side to the centre line, cut by the darts: each a V whose two legs are
+  // sewn together (draftTrousers), taking in the cloth the waist has more than the body there.
+  const yAt = (x: number) => CW[1] + ((WS[1] - CW[1]) * (x - CW[0])) / (WS[0] - CW[0] || 1);
+  const waistEdges: Edge[] = [];
+  let from = WS, x = topIn;
+  const tops = darts.map((d) => {
+    const centre = x + d.at * W + d.width / 2;
+    x += d.width;
+    return { centre, ...d };
+  });
+  tops.sort((p, q) => q.centre - p.centre).forEach((d, k) => {
+    const outer: P2 = [d.centre + d.width / 2, yAt(d.centre + d.width / 2)], inner: P2 = [d.centre - d.width / 2, yAt(d.centre - d.width / 2)];
+    const apex: P2 = [d.centre, yAt(d.centre) - d.length];
+    waistEdges.push({ id: k ? `waist${k + 1}+` : "waist+", pts: [from, outer], allowance: "seam" });
+    waistEdges.push({ id: `dart${k + 1}a+`, pts: [outer, apex], allowance: "seam" }, { id: `dart${k + 1}b+`, pts: [apex, inner], allowance: "seam" });
+    from = inner;
+  });
+  waistEdges.push({ id: darts.length ? `waist${darts.length + 1}+` : "waist+", pts: [from, CW], allowance: "seam" });
   const waist: P2[] = [WS, CW];
   const plus: Edge[] = [
     { id: "hem+", pts: [HI, HO], allowance: "hem" },
     { id: "side+", pts: side, allowance: "seam" },
-    { id: "waist+", pts: waist, allowance: "seam" },
+    ...waistEdges,
     { id: "crotch+", pts: crotch, allowance: "seam" },
     { id: "inseam+", pts: inseam, allowance: "seam" },
   ];
-  return { edges: plus, handles: P.handles, xc, X, HS, side, inseam, crotch, waist, hem: [HI, HO] as P2[] };
+  return { edges: plus, handles: P.handles, xc, X, HS, side, inseam, crotch, waist, waistEdges, darts: darts.length, hem: [HI, HO] as P2[] };
 }
 
 /** The same piece for the right leg: the mirror image, its edges named "-". */
@@ -146,8 +196,10 @@ export function draftTrousers(b: BodyMeasures, p: TrousersParams = DEFAULT_TROUS
   const hemG = p.hem > 0 ? p.hem : style.autoHem(b);
   // At the hem of shorts the leg is near its widest: no narrower than the thigh and some.
   const hemAt = L < K ? Math.max(hemG, b.thigh + 6) : hemG;
-  const front: LegSizes = { W: Wt / 4 - 0.5, Hh: H / 4 - 1, hd, D, K, L, ext: H / 16, topIn: 0, topUp: 0, kh: (kneeG / 2 - 1) / 2, hh: (hemAt / 2 - 1) / 2 };
-  const back: LegSizes = { W: Wt / 4 + 0.5, Hh: H / 4 + 1, hd, D, K, L, ext: H / 9, topIn: 2.5, topUp: 2, kh: (kneeG / 2 + 1) / 2, hh: (hemAt / 2 + 1) / 2 };
+  const front: LegSizes = { W: Wt / 4 - 0.5, Hh: H / 4 - 1, hd, D, K, L, ext: H / 16, topIn: 0, topUp: 0, kh: (kneeG / 2 - 1) / 2, hh: (hemAt / 2 - 1) / 2, darts: [] };
+  const back: LegSizes = { W: Wt / 4 + 0.5, Hh: H / 4 + 1, hd, D, K, L, ext: H / 9, topIn: 2.5, topUp: 1.5, kh: (kneeG / 2 + 1) / 2, hh: (hemAt / 2 + 1) / 2, darts: [] };
+  front.darts = waistDarts(front.Hh - front.W, DARTS.front, hd);
+  back.darts = waistDarts(back.Hh - back.W - back.topIn, DARTS.back, hd);
 
   const f = legPiece("front", front, 0, edits);
   // The back crotch dropped until its inseam is as long as the front's.
@@ -187,9 +239,17 @@ export function draftTrousers(b: BodyMeasures, p: TrousersParams = DEFAULT_TROUS
     // The crotch seam, the left leg's to its mirror image: run against each other.
     seam("crotchFront", "front+", "front-", "crotch+", true),
     seam("crotchBack", "back+", "back-", "crotch+", true),
+    // The darts: the two legs of each sewn together, from the waist down to its point.
+    ...(["+", "-"] as const).flatMap((s) =>
+      [["front", f.darts], ["back", k.darts]].flatMap(([piece, n]) =>
+        Array.from({ length: n as number }, (_, i): Seam => ({ id: `${piece}Dart${i + 1}${s}`, a: { piece: `${piece}${s}`, edge: `dart${i + 1}a${s}`, reverse: false }, b: { piece: `${piece}${s}`, edge: `dart${i + 1}b${s}`, reverse: true } })),
+      ),
+    ),
   ];
 
-  const waist = 2 * (polylineLength(f.waist) + polylineLength(k.waist));
+  // The waist once sewn: its stretches between the darts.
+  const closed = (d: ReturnType<typeof legPiece>) => d.waistEdges.filter((e) => e.id.startsWith("waist")).reduce((sum, e) => sum + polylineLength(e.pts), 0);
+  const waist = 2 * (closed(f) + closed(k));
   const rise = polylineLength(f.crotch) + polylineLength(k.crotch);
   return {
     kind: "trousers",

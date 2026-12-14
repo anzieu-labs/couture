@@ -142,69 +142,12 @@ function armPath(shape: BodyShape, side: "L" | "R") {
  * unstretched.
  */
 export function placeGarment(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame, kind: GarmentKind, indices?: ArrayLike<number>): Float32Array {
-  let out: Float32Array;
-  if (kind === "cape") out = placeCape(mesh, shape, torso);
-  else if (kind === "skirt") out = placeSkirt(mesh, torso);
-  else {
-    out = placeTShirt(mesh, shape, torso);
-    // Trousers, drafted from the waist or drawn from the shoulder line (lib/pattern/free.ts).
-    if (mesh.zones.some(isLeg) && indices) placeLegs(mesh, out, lowerBody(shape, indices, torso), kind === "trousers" ? torso.waistY : torso.hpsY);
-  }
-  placePatches(mesh, out);
+  if (kind === "cape") return placeCape(mesh, shape, torso);
+  if (kind === "skirt") return placeSkirt(mesh, torso);
+  const out = placeTShirt(mesh, shape, torso);
+  // Trousers, drafted from the waist or drawn from the shoulder line (lib/pattern/free.ts).
+  if (mesh.zones.some(isLeg) && indices) placeLegs(mesh, out, lowerBody(shape, indices, torso), kind === "trousers" ? torso.waistY : torso.hpsY);
   return out;
-}
-
-/** How many of the nearest points of the piece under it a point of a pocket is put among. */
-const PATCH_NEIGHBOURS = 4;
-/** How far off the piece under it (m) a pocket starts, outwards: just over the cloth's thickness. */
-const PATCH_LIFT = 0.004;
-
-/**
- * Pieces sewn flat onto another (types.ts Piece.patch: a pocket): each point where the same
- * point of the piece under it was put — its coordinates are that piece's —, among its nearest
- * points of that piece. liftPatches then moves it off that piece, outwards.
- */
-function placePatches(mesh: GarmentMesh, out: Float32Array) {
-  const patches = mesh.patches;
-  if (!patches) return;
-  const r = mesh.rest, n = r.length / 2;
-  for (let i = 0; i < n; i++) {
-    const host = patches[mesh.piece[i]];
-    if (host < 0) continue;
-    const near: [number, number][] = [];
-    for (let v = 0; v < n; v++) {
-      if (mesh.piece[v] !== host) continue;
-      const d = Math.hypot(r[2 * v] - r[2 * i], r[2 * v + 1] - r[2 * i + 1]);
-      if (near.length < PATCH_NEIGHBOURS || d < near[near.length - 1][0]) {
-        near.push([d, v]);
-        near.sort((p, q) => p[0] - q[0]);
-        if (near.length > PATCH_NEIGHBOURS) near.pop();
-      }
-    }
-    let sum = 0;
-    const at = [0, 0, 0];
-    for (const [d, v] of near) {
-      const w = 1 / (d + 1e-4);
-      sum += w;
-      for (let a = 0; a < 3; a++) at[a] += w * out[3 * v + a];
-    }
-    for (let a = 0; a < 3; a++) out[3 * i + a] = at[a] / (sum || 1);
-  }
-}
-
-/** Pockets moved off the piece under them, away from the body (its distance field's gradient), so that the two layers start apart. */
-export function liftPatches(mesh: GarmentMesh, placed: Float32Array, body: { sample(x: number, y: number, z: number): number }) {
-  const patches = mesh.patches;
-  if (!patches) return;
-  const h = 0.005;
-  for (let i = 0; i < placed.length / 3; i++) {
-    if (patches[mesh.piece[i]] < 0) continue;
-    const [x, y, z] = [placed[3 * i], placed[3 * i + 1], placed[3 * i + 2]];
-    const g = [body.sample(x + h, y, z) - body.sample(x - h, y, z), body.sample(x, y + h, z) - body.sample(x, y - h, z), body.sample(x, y, z + h) - body.sample(x, y, z - h)];
-    const l = Math.hypot(g[0], g[1], g[2]);
-    if (!l) continue;
-    for (let a = 0; a < 3; a++) placed[3 * i + a] += (PATCH_LIFT * g[a]) / l;
-  }
 }
 
 /**
@@ -587,20 +530,31 @@ function placeLegs(mesh: GarmentMesh, out: Float32Array, body: ReturnType<typeof
     return loop.map((v) => [r[2 * v], r[2 * v + 1]] as [number, number]);
   });
   /** From where to where a piece goes across at height y (u, from the mid-plane on its side): the stretch of it that holds `u` (the widest when left out). */
-  const across = (piece: number, sign: number, y: number, u?: number) => {
+  /**
+   * How a piece goes across at height y (u, from the mid-plane on its side): from where to where,
+   * how much cloth there is on the way — a dart's V cut in it is not cloth —, and how much of it
+   * comes before a point. The cloth is wrapped as it is once sewn: a dart's two legs come
+   * together on the ring, closed before the garment is sewn.
+   */
+  const across = (piece: number, sign: number, y: number) => {
     const pts = outlines[piece], xs: number[] = [];
     for (let k = 0; k < pts.length; k++) {
       const p = pts[k], q = pts[(k + 1) % pts.length];
       if (p[1] <= y !== q[1] <= y) xs.push(sign * (p[0] + ((y - p[1]) / (q[1] - p[1])) * (q[0] - p[0])));
     }
     xs.sort((p, q) => p - q);
-    let best: { min: number; max: number } | null = null;
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      const run = { min: xs[k], max: xs[k + 1] };
-      const score = (o: { min: number; max: number }) => (u === undefined ? o.max - o.min : -Math.max(0, o.min - u, u - o.max));
-      if (!best || score(run) > score(best)) best = run;
-    }
-    return best ?? (u === undefined ? { min: 0, max: 0 } : { min: u, max: u });
+    const runs: [number, number][] = [];
+    for (let k = 0; k + 1 < xs.length; k += 2) runs.push([xs[k], xs[k + 1]]);
+    const cloth = runs.reduce((sum, [a, b]) => sum + b - a, 0);
+    // Past either end (a corner, read on a row further in): on in a straight line.
+    const before = (u: number) => {
+      if (!runs.length) return 0;
+      const first = runs[0][0], last = runs[runs.length - 1][1];
+      if (u <= first) return u - first;
+      if (u >= last) return cloth + u - last;
+      return runs.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, u) - a), 0);
+    };
+    return { cloth, before };
   };
   const rowOf = (i: number) => Math.round(-r[2 * i + 1] / ROW);
   // Each piece's height: its top and bottom rows are slivers (a corner) that say nothing of where the piece goes across.
@@ -617,9 +571,8 @@ function placeLegs(mesh: GarmentMesh, out: Float32Array, body: ReturnType<typeof
       const w = { front: 0, back: 0 };
       mesh.zones.forEach((zone, p) => {
         if (!isLeg(zone) || sideOf(zone) !== side) return;
-        const run = across(p, side === "L" ? 1 : -1, -k * ROW);
         const face = frontOf(zone) ? "front" : "back";
-        w[face] = Math.max(w[face], run.max - run.min);
+        w[face] = Math.max(w[face], across(p, side === "L" ? 1 : -1, -k * ROW).cloth);
       });
       widest.set(id, w.front && w.back ? (w.front + w.back) / 2 : Math.max(w.front, w.back));
     }
@@ -657,13 +610,13 @@ function placeLegs(mesh: GarmentMesh, out: Float32Array, body: ReturnType<typeof
     const side = sideOf(zone), sign = side === "L" ? 1 : -1;
     const k = rowOf(i);
     const [low, high] = spans[mesh.piece[i]];
-    const row = across(mesh.piece[i], sign, Math.min(high, Math.max(low, r[2 * i + 1])), sign * r[2 * i]);
+    const row = across(mesh.piece[i], sign, Math.min(high, Math.max(low, r[2 * i + 1])));
     const { ring, d, table } = ringFor(side, k);
     const N = table.arc.length - 1;
     // Along the ring, the row centred on it — or, longer than the ring, its side on the ring's
     // outer end and the rest past the inner one.
-    const w = row.max - row.min;
-    const s = Math.min(table.arc[N], Math.max(0, table.start + (w > table.length ? table.length - w : (table.length - w) / 2) + (sign * r[2 * i] - row.min)));
+    const w = row.cloth;
+    const s = Math.min(table.arc[N], Math.max(0, table.start + (w > table.length ? table.length - w : (table.length - w) / 2) + row.before(sign * r[2 * i])));
     let j = 1;
     while (j < N && table.arc[j] < s) j++;
     const f = (s - table.arc[j - 1]) / (table.arc[j] - table.arc[j - 1] || 1);

@@ -10,7 +10,7 @@ import { BONE_STRIDE, Skeleton, skinVertices, type Vec3 } from "../avatar/skelet
 import { GarmentSimulator } from "../garment/GarmentSimulator";
 import { MeshSlicer } from "../geometry/slice";
 import type { P2 } from "../pattern/curves";
-import { standsAlone, type BodyMeasures, type Handle, type Pattern } from "../pattern/types";
+import { standsAlone, type BodyMeasures, type Handle, type Pattern, type Pocket } from "../pattern/types";
 import { PLINTH, REST, restDeadline, SELF_DELAY, type ClothParams } from "../sim/model";
 import { UNTANGLE_INTERVAL } from "../sim/selfCollision";
 import type { Textile } from "../textiles/catalog";
@@ -23,7 +23,10 @@ import type { ClothModel } from "../sim/model";
 import { ClothGrab, type PickMesh } from "./ClothGrab";
 import { ClothShell } from "./ClothShell";
 import { shellPieces } from "./shellTopology";
+import { materialColor } from "three/tsl";
 import { EmbroideryDecal, type EmbroideryPlacement } from "./EmbroideryDecal";
+import { PocketDecal } from "./PocketDecal";
+import { GpuPocketShell, pocketBuffers, pocketGeometry, updatePockets } from "./PocketShell";
 import type { Design } from "../embroidery/pes";
 import type { FitMode } from "./fitMap";
 import { GpuClothShell } from "./GpuClothShell";
@@ -161,6 +164,8 @@ export class GarmentViewer {
   private readonly grabber: ClothGrab;
   private readonly overlay: PatternOverlay;
   private readonly embroidery: EmbroideryDecal;
+  /** Patch pockets, drawn on the cloth (PocketDecal.ts). */
+  private readonly pockets = new PocketDecal();
   /** Pattern coordinates of the garment on screen (its UVs), for placing the embroidery. */
   private garmentRest: Float32Array | null = null;
   /** An embroidery is shown and waits for cloth under the middle of the view to be placed on. */
@@ -286,7 +291,7 @@ export class GarmentViewer {
     };
 
     this.fabric = new FabricMaterial(renderer.getMaxAnisotropy());
-    this.embroidery.apply(this.fabric.material);
+    this.embroidery.apply(this.fabric.material, this.pockets.color(materialColor.rgb));
     this.simulator = new GarmentSimulator({
       onMesh: (m) => this.showCpuGarment(m),
       onModel: (m) => this.startGpuGarment(m, m.model, m.sdf),
@@ -630,6 +635,7 @@ export class GarmentViewer {
     geometry.setAttribute("piece", new THREE.BufferAttribute(shellPieces(g.rest, g.triangles, g.piece), 1));
     this.garmentPieces = { piece: g.piece, ids: g.pieceIds };
     this.embroidery.setPieces(this.garmentPieces);
+    this.pockets.setPieces(g.pieceIds);
   }
   private garmentPieces: { piece: Uint8Array; ids: string[] } | null = null;
 
@@ -643,12 +649,55 @@ export class GarmentViewer {
     this.onEmbroideryPlace?.(placement, true);
   }
 
+  /** The patch pockets to draw on the garment (pattern coordinates, cm; lib/pattern/pocket.ts): in relief over the cloth, their topstitching drawn on them. */
+  setPockets(pockets: readonly Pocket[]) {
+    this.pockets.setPockets(pockets);
+    this.shownPockets = pockets;
+    this.buildPockets();
+  }
+  private shownPockets: readonly Pocket[] = [];
+  /** The garment's mesh as the simulation gave it, what the pockets are built on. */
+  private garmentGeometry: GarmentGeometry | null = null;
+  /** The pockets in relief (PocketShell.ts), on the garment shown. */
+  private pocketSolid: { mesh: THREE.Mesh; update?: () => void; gpu?: GpuPocketShell; dispose: () => void } | null = null;
+
+  /** The pockets' solid, built again on the garment shown (a pocket put on, moved, taken off; another garment). */
+  private buildPockets() {
+    this.pocketSolid?.mesh.removeFromParent();
+    this.pocketSolid?.dispose();
+    this.pocketSolid = null;
+    const g = this.garment, geo = this.garmentGeometry;
+    if (!g || !geo) return;
+    const pg = pocketGeometry(geo.rest, geo.triangles, geo.piece, geo.pieceIds, this.shownPockets, geo.thickness);
+    if (!pg) return;
+    if (g.cpu) {
+      const cpu = g.cpu;
+      const { geometry, position, normal } = pocketBuffers(pg);
+      const update = () => g.positions && updatePockets(pg, g.positions, cpu.vertexNormals, position, normal);
+      update();
+      this.pocketSolid = { mesh: new THREE.Mesh(geometry, this.fabric.material), update, dispose: () => geometry.dispose() };
+    } else if (g.gpu && this.gpuDevice) {
+      const shell = new GpuPocketShell(this.renderer, pg, g.gpu.solver.positions, g.gpu.shell.normalBuffer);
+      const encoder = this.gpuDevice.createCommandEncoder();
+      shell.encode(encoder);
+      this.gpuDevice.queue.submit([encoder.finish()]);
+      this.pocketSolid = { mesh: new THREE.Mesh(shell.geometry, this.fabric.material), gpu: shell, dispose: () => shell.dispose() };
+    }
+    const mesh = this.pocketSolid?.mesh;
+    if (!mesh) return;
+    mesh.frustumCulled = false;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.visible = !this.fitMode;
+    this.figure.add(mesh);
+  }
+
   /** Shows the fit map (tension or stretch) instead of the fabric, or back (null). */
   setFitMap(mode: FitMode | null) {
     this.fitMode = mode;
     const g = this.garment;
     if (!g) return;
     g.mesh.material = mode ? this.fitMaterial : this.fabric.material;
+    if (this.pocketSolid) this.pocketSolid.mesh.visible = !mode;
     if (mode) g.setFitMode(mode);
   }
 
@@ -670,6 +719,8 @@ export class GarmentViewer {
       setFitMode: (mode) => shell.setFitMode(mode),
       dispose: () => shell.dispose(),
     }, g.initial);
+    this.garmentGeometry = g;
+    this.buildPockets();
     this.overlayGarment(g);
     this.onSimBackend?.("cpu");
   }
@@ -678,6 +729,7 @@ export class GarmentViewer {
     if (!this.garment?.cpu) return;
     this.garment.cpu.update(positions);
     this.garment.positions = positions;
+    this.pocketSolid?.update?.();
     this.garment.time = time;
     this.overlay.update(positions);
     if (progress >= 1) this.overlay.hold(false);
@@ -697,6 +749,7 @@ export class GarmentViewer {
     const rebuildShell = () => {
       const encoder = device.createCommandEncoder();
       shell.encode(encoder);
+      this.pocketSolid?.gpu?.encode(encoder);
       device.queue.submit([encoder.finish()]);
     };
     rebuildShell();
@@ -733,6 +786,8 @@ export class GarmentViewer {
         shell.dispose();
       },
     }, g.initial);
+    this.garmentGeometry = g;
+    this.buildPockets();
     this.overlayGarment(g);
     this.onSimBackend?.("gpu");
   }
@@ -758,7 +813,10 @@ export class GarmentViewer {
     solver.tethered = this.animator.running(this.clock);
     if (frames > 0) {
       const t0 = this.clock;
-      solver.simulate(frames, SIM_DT, (encoder) => shell.encode(encoder), (t, out) => this.animator.sample(t0 + t, out));
+      solver.simulate(frames, SIM_DT, (encoder) => {
+        shell.encode(encoder);
+        this.pocketSolid?.gpu?.encode(encoder);
+      }, (t, out) => this.animator.sample(t0 + t, out));
       this.gpuInFlight++;
       this.gpuDevice?.queue.onSubmittedWorkDone().then(() => this.gpuInFlight--);
       this.clock += frames * SIM_DT;
@@ -807,6 +865,8 @@ export class GarmentViewer {
     this.figure.remove(this.garment.mesh);
     this.garment.dispose();
     this.garment = null;
+    this.garmentGeometry = null;
+    this.buildPockets();
   }
 
   // --- Camera ---------------------------------------------------------------

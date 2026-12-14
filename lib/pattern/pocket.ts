@@ -1,14 +1,13 @@
-import { insidePiece, piecePointAt } from "./clasp";
+import { insidePiece } from "./clasp";
 import type { P2 } from "./curves";
 import { defaultZone } from "./free";
-import type { Edge, Pattern, Piece, Pocket, Tack } from "./types";
+import type { Edge, Pattern, Piece, Pocket } from "./types";
 
 /**
  * Patch pockets (types.ts Pocket): a rectangle of cloth laid flat on a piece and sewn to it on
  * three sides — its two sides and its bottom —, its top left open. It becomes a piece of the
- * pattern (cut like any other, in the piece's own coordinates: drawn where it is sewn) and,
- * every STITCH along its three sewn sides, a tack (types.ts Tack) to the point of the piece
- * under it. The 3D puts it on over that piece (lib/garment/place.ts placePatches).
+ * pattern (cut like any other, in the piece's own coordinates: drawn where it is sewn); the 3D
+ * draws it on that piece rather than sewing it (withoutPatches).
  *
  * Told by the middle of its opening, so that the pocket grows downwards from where it was
  * put; it must lie on its piece whole.
@@ -18,8 +17,6 @@ import type { Edge, Pattern, Piece, Pocket, Tack } from "./types";
 export const POCKET = { width: 14, height: 15 };
 /** The sizes it may take (cm). */
 export const POCKET_SIZE = { min: 5, max: 40 };
-/** Distance between two tacks along a sewn side (cm): tight enough that the side does not gape. */
-const STITCH = 2;
 
 /** The corners of a pocket, counter-clockwise from the bottom left. */
 function corners(p: Pocket): P2[] {
@@ -35,12 +32,11 @@ export function validPockets(pattern: Pattern, pockets: readonly Pocket[]): Pock
   });
 }
 
-/** The pattern with its pockets sewn on: a piece each, and the tacks that hold it. */
+/** The pattern with its pockets: a piece each, on the piece it is sewn on (Piece.patch). */
 export function withPockets(pattern: Pattern, pockets: readonly Pocket[]): Pattern {
   const kept = validPockets(pattern, pockets);
   if (!kept.length) return pattern;
   const pieces: Piece[] = [];
-  const tacks: Tack[] = [];
   kept.forEach((pocket, k) => {
     const host = pattern.pieces.find((q) => q.id === pocket.piece)!;
     const id = `pocket${k + 1}`;
@@ -63,14 +59,15 @@ export function withPockets(pattern: Pattern, pockets: readonly Pocket[]): Patte
       zone: host.zone ?? defaultZone(pattern.kind, host.id),
       patch: host.id,
     });
-    for (const edge of edges.filter((e) => e.allowance === "seam")) {
-      const [a, b] = edge.pts, length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const n = Math.max(2, Math.ceil(length / STITCH));
-      for (let i = 0; i <= n; i++) {
-        const t = i / n, at: P2 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-        tacks.push({ a: { piece: id, edge: edge.id, t, offset: [0, 0] }, b: piecePointAt(host, at) });
-      }
-    }
   });
-  return { ...pattern, pieces: [...pattern.pieces, ...pieces], tacks: [...(pattern.tacks ?? []), ...tacks] };
+  return { ...pattern, pieces: [...pattern.pieces, ...pieces] };
 }
+
+/**
+ * The pattern as it is sewn in 3D: without its pockets. A pocket lies flat on its piece; sewn
+ * on as a second layer of cloth it went through that piece while the garment was put together
+ * (the layers do not collide then) and stayed under it, a third of it 1 cm under. It is drawn
+ * on the cloth instead, where it is sewn (lib/viewer/PocketDecal.ts).
+ */
+export const withoutPatches = (pattern: Pattern): Pattern =>
+  pattern.pieces.some((p) => p.patch) ? { ...pattern, pieces: pattern.pieces.filter((p) => !p.patch) } : pattern;

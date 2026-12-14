@@ -117,7 +117,7 @@ export interface Piece {
   /**
    * A piece sewn onto another one, flat on it, not edge to edge — a patch pocket
    * (lib/pattern/pocket.ts): the id of the piece it is on. Its coordinates are that piece's: it
-   * is drawn where it is sewn. Put on the garment over that piece (lib/garment/place.ts).
+   * is drawn where it is sewn. Not sewn in 3D: drawn on that piece (pocket.ts withoutPatches).
    */
   patch?: PieceId;
 }
@@ -169,16 +169,6 @@ export interface PiecePoint {
  * the neck). Sewn like a single stitch: the points are brought together with the seams.
  */
 export interface Clasp {
-  a: PiecePoint;
-  b: PiecePoint;
-}
-
-/**
- * A tack: a point of a piece sewn to a point of another, through the cloth, as a seam is sewn
- * (from the start, not fastened once the garment is on as a clasp is) — what holds a patch
- * pocket on the piece under it, every few centimetres along its sides.
- */
-export interface Tack {
   a: PiecePoint;
   b: PiecePoint;
 }
@@ -251,8 +241,6 @@ export interface Pattern {
   bands?: Band[];
   /** Clasps added on the pattern (the 2D editor's tool). */
   clasps?: readonly Clasp[];
-  /** Points sewn through the cloth, from the start as seams are: what holds pockets (Tack). */
-  tacks?: readonly Tack[];
   /** Editable points (all pieces). */
   handles: Handle[];
   /** Key dimensions, for display (cm). */

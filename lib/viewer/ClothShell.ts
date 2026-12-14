@@ -43,6 +43,11 @@ export class ClothShell {
     this.geometry.setIndex(new THREE.BufferAttribute(this.topo.index, 1));
   }
 
+  /** The cloth's unit vertex normals as of the last update (3 floats each): what the pockets stand off along (PocketShell.ts). */
+  get vertexNormals(): Float32Array {
+    return this.normals;
+  }
+
   /** Selects what the fit-map colours show. */
   setFitMode(mode: FitMode) {
     this.fitMode = mode;

@@ -127,6 +127,8 @@ export class GpuClothShell {
   private readonly shell: { pipeline: GPUComputePipeline; group: GPUBindGroup; count: number };
   private readonly fitParams: GPUBuffer;
   private readonly device: GPUDevice;
+  /** The cloth's unit vertex normals (3 floats each), written by the normals pass: what the pockets stand off along (PocketShell.ts). */
+  readonly normalBuffer: GPUBuffer;
   private readonly tensile: Tensile;
 
   constructor(
@@ -181,6 +183,7 @@ export class GpuClothShell {
     const tris = upload(triangles), startBuf = upload(start), listBuf = upload(list);
     const rimBuf = upload(rim);
     const nrm = upload(new Float32Array(3 * n));
+    this.normalBuffer = nrm;
     const countData = new Uint32Array([n, nRim, 0, 0]);
     new Float32Array(countData.buffer)[2] = topo.halfThickness; // read as f32 by the shell pass only
     const counts = upload(countData, GPUBufferUsage.UNIFORM);

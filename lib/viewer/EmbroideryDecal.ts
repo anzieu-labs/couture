@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import type { Node } from "three/webgpu";
 import { abs, attribute, bumpMap, dot, float, materialColor, materialNormal, materialRoughness, mix, step, texture, uniform, uv, vec2, vec4 } from "three/tsl";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Design } from "../embroidery/pes";
@@ -79,7 +80,8 @@ export class EmbroideryDecal {
   }
 
   /** Lays the embroidery over a material's own colour, roughness and normals. */
-  apply(material: THREE.MeshPhysicalNodeMaterial) {
+  /** Lays the embroidery over `material`'s colour — or over `base`, what is already drawn on it (the pockets: PocketDecal.ts). */
+  apply(material: THREE.MeshPhysicalNodeMaterial, base: Node<"vec3"> = materialColor.rgb) {
     // The design's frame: the pattern point turned and scaled into the picture (0..1, y down).
     const d = uv().sub(this.center);
     const local = vec2(dot(d, this.axisU), dot(d, this.axisV)).add(0.5);
@@ -89,7 +91,7 @@ export class EmbroideryDecal {
     const at = vec2(local.x, float(1).sub(local.y));
     const thread = texture(this.color, at);
     const a = thread.a.mul(inside).mul(this.shown);
-    material.colorNode = vec4(mix(materialColor.rgb, thread.rgb, a), 1);
+    material.colorNode = vec4(mix(base, thread.rgb, a), 1);
     material.roughnessNode = mix(materialRoughness, 0.42, a);
     const relief = bumpMap(texture(this.height, at), float(2.5)) as unknown as typeof materialNormal;
     material.normalNode = mix(materialNormal, relief, a);
