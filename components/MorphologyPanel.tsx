@@ -4,7 +4,10 @@ import { GIRTH_LOCAL_CHANGE, type Girth, type GirthTargets } from "@/lib/avatar/
 import { LOCAL_TAPES, localChangeCm, type LocalSpan } from "@/lib/avatar/localMeasures";
 import type { Measurements } from "@/lib/avatar/measure";
 import { LOCAL_CHANGE_LABELS, MORPHOLOGY_SLIDERS, type Morphology, type SliderDef } from "@/lib/avatar/morphology";
+import { messages } from "@/lib/i18n";
+import { term } from "@/lib/i18n/terms";
 import { useUnits } from "./hooks/useSettings";
+import { useT } from "./hooks/useT";
 import type { LocalTape } from "./hooks/useLocalSpans";
 import { MeasurementsCard } from "./MeasurementsCard";
 import { RangeField } from "./RangeField";
@@ -29,6 +32,42 @@ interface Props {
   localSpans: Record<string, LocalSpan>;
 }
 
+const T = messages({
+  fr: {
+    measurements: "Mensurations",
+    silhouette: "Silhouette",
+    morphotype: "Morphotype",
+    local: "Ajustements de couture",
+    hide: "Masquer",
+    show: "Afficher",
+    localHelp: (symbol: string) => `Mesures du corps en ${symbol} (survolez une valeur pour savoir où elle est prise). La stature reste la même : allonger une partie du corps raccourcit un peu les autres.`,
+    driven: " · piloté par la mensuration",
+    reset: "Réinitialiser les ajustements",
+  },
+  en: {
+    measurements: "Measurements",
+    silhouette: "Silhouette",
+    morphotype: "Body type",
+    local: "Fitting adjustments",
+    hide: "Hide",
+    show: "Show",
+    localHelp: (symbol: string) => `Body measurements in ${symbol} (hover a value to see where it is taken). The height stays the same: lengthening one part of the body shortens the others a little.`,
+    driven: " · driven by the measurement",
+    reset: "Reset the adjustments",
+  },
+  es: {
+    measurements: "Medidas",
+    silhouette: "Silueta",
+    morphotype: "Morfotipo",
+    local: "Ajustes de costura",
+    hide: "Ocultar",
+    show: "Mostrar",
+    localHelp: (symbol: string) => `Medidas del cuerpo en ${symbol} (pasa el cursor sobre un valor para saber dónde se toma). La estatura no cambia: alargar una parte del cuerpo acorta un poco las demás.`,
+    driven: " · controlado por la medida",
+    reset: "Restablecer los ajustes",
+  },
+});
+
 /** Sliders shown for a woman only. */
 const FEMALE_ONLY = new Set(["cupsize", "firmness"]);
 
@@ -51,6 +90,7 @@ function tapeCm(tape: LocalTape | undefined, span: LocalSpan | undefined, v: num
 export function MorphologyPanel(props: Props) {
   const { value, onChange, measurements, presets, onPreset, targets, onTargets, saturated, fitting, showLocal, onShowLocal, localTapes, localSpans } = props;
   const u = useUnits();
+  const t = useT(T);
   const driven = new Set(
     (Object.keys(targets) as Girth[]).filter((k) => targets[k] !== undefined).map((k) => GIRTH_LOCAL_CHANGE[k]),
   );
@@ -59,7 +99,7 @@ export function MorphologyPanel(props: Props) {
 
   return (
     <>
-      <Section title="Mensurations">
+      <Section title={t.measurements}>
         <MeasurementsCard
           measurements={measurements}
           statureCm={value.statureCm}
@@ -71,8 +111,8 @@ export function MorphologyPanel(props: Props) {
         />
       </Section>
 
-      <Section title="Silhouette">
-        <div className="mb-4 inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label="Morphotype">
+      <Section title={t.silhouette}>
+        <div className="mb-4 inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label={t.morphotype}>
           {Object.entries(presets).map(([name, preset]) => (
             <button
               key={name}
@@ -81,7 +121,7 @@ export function MorphologyPanel(props: Props) {
               aria-pressed={preset.gender === value.gender}
               className="rounded-full px-3 py-1 text-xs font-medium text-muted transition-colors hover:text-ink aria-pressed:bg-ink aria-pressed:text-white"
             >
-              {name}
+              {term(name)}
             </button>
           ))}
         </div>
@@ -110,14 +150,15 @@ export function MorphologyPanel(props: Props) {
           className="flex w-full items-baseline justify-between text-left"
         >
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
-            Ajustements de couture{localCount ? ` · ${localCount}` : ""}
+            {t.local}
+            {localCount ? ` · ${localCount}` : ""}
           </h2>
-          <span className="text-xs text-muted">{showLocal ? "Masquer" : "Afficher"}</span>
+          <span className="text-xs text-muted">{showLocal ? t.hide : t.show}</span>
         </button>
         {showLocal && (
           <div className="mt-3 space-y-3.5">
             <p className="text-[11px] leading-relaxed text-muted">
-Mesures du corps en {u.symbol} (survolez une valeur pour savoir où elle est prise). La stature reste la même : allonger une partie du corps raccourcit un peu les autres.
+{t.localHelp(u.symbol)}
             </p>
             {Object.entries(LOCAL_CHANGE_LABELS).map(([key, label]) => {
               const v = value.local[key] ?? 0;
@@ -129,7 +170,7 @@ Mesures du corps en {u.symbol} (survolez une valeur pour savoir où elle est pri
                   label={
                     <span className="font-normal">
                       <Gloss>{label}</Gloss>
-                      {isDriven && <span className="text-muted"> · piloté par la mensuration</span>}
+                      {isDriven && <span className="text-muted">{t.driven}</span>}
                     </span>
                   }
                   min={-1}
@@ -152,7 +193,7 @@ Mesures du corps en {u.symbol} (survolez une valeur pour savoir où elle est pri
                 }}
                 className="text-xs font-medium text-muted underline underline-offset-2 hover:text-ink"
               >
-                Réinitialiser les ajustements
+                {t.reset}
               </button>
             )}
           </div>

@@ -1,3 +1,4 @@
+import { localized } from "@/lib/i18n";
 import { seamKinds, type Pattern } from "@/lib/pattern/types";
 
 /** Seam colours and legend labels, by seam kind (seam id without its "+" / "-" side). */
@@ -51,4 +52,26 @@ export function seamLegend(pattern: Pattern): { color: string; label: string }[]
     if (style && !seen.has(style.label)) seen.set(style.label, style.color);
   }
   return [...seen].map(([label, color]) => ({ label, color }));
+}
+
+// In the language of the page (lib/i18n).
+const LABELS: Record<string, { en: string; es: string }> = {
+  Épaules: { en: "Shoulders", es: "Hombros" },
+  Côtés: { en: "Sides", es: "Costados" },
+  Emmanchures: { en: "Armholes", es: "Sisas" },
+  "Dessous de bras": { en: "Underarms", es: "Bajo del brazo" },
+  Encolure: { en: "Neckline", es: "Escote" },
+  "Milieu de capuche": { en: "Hood centre", es: "Centro de la capucha" },
+  Entrejambes: { en: "Inseams", es: "Entrepiernas" },
+  Fourche: { en: "Crotch", es: "Tiro" },
+  Haut: { en: "Top", es: "Arriba" },
+  Bas: { en: "Bottom", es: "Abajo" },
+  Soufflet: { en: "Gusset", es: "Fuelle" },
+  "Bande de fermeture": { en: "Zip band", es: "Banda de cierre" },
+  "Fermeture à glissière": { en: "Zip", es: "Cremallera" },
+  "Bouts (sangle prise dedans)": { en: "Ends (strap caught in)", es: "Extremos (correa incluida)" },
+};
+for (const style of Object.values(SEAM_STYLES)) {
+  const t = LABELS[style.label];
+  if (t) localized(style, { en: { label: t.en }, es: { label: t.es } });
 }

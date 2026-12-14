@@ -1,3 +1,4 @@
+import { localized } from "../i18n";
 /**
  * Fit map: colours the garment by how much the fabric works.
  *
@@ -104,3 +105,7 @@ fn fitColor(value: f32, fp: FitParams) -> vec3f {
   return mix(ramp[i], ramp[i + 1u], x - f32(i));
 }
 `;
+
+// In the language of the page (lib/i18n).
+localized(FIT_SCALES.tension, { en: { label: "Tension" }, es: { label: "Tensión" } });
+localized(FIT_SCALES.stretch, { en: { label: "Stretch" }, es: { label: "Estiramiento" } });

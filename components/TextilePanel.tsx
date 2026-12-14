@@ -1,12 +1,92 @@
 "use client";
 
-import { CUSTOM_TEXTILE, drapeOf, PALETTE, TEXTILE_FIELDS, TEXTILES, withLook, type Textile } from "@/lib/textiles/catalog";
+import { LOCALE, messages } from "@/lib/i18n";
+import { CUSTOM_TEXTILE, drapeOf, PALETTE, TEXTILE_FIELDS, TEXTILES, textileWord, withLook, type Textile } from "@/lib/textiles/catalog";
 import type { TextileColors } from "@/lib/textiles/generate";
 import { RangeField } from "./RangeField";
 import { Section } from "./Section";
 import { Swatch } from "./Swatch";
 import { Gloss } from "./Term";
-import { textileSummary } from "./TextilePicker";
+import { useLanguage, useT } from "./hooks/useT";
+import { textileName, textileSummary } from "./TextilePicker";
+
+const T = messages({
+  fr: {
+    textile: "Tissu",
+    change: "Changer",
+    mainColour: "Couleur principale",
+    colour: "Couleur",
+    custom: "Tissu sur mesure",
+    name: "Nom",
+    look: "Aspect",
+    family: "Famille",
+    weave: "Armure",
+    composition: "Composition",
+    resewn: "Le vêtement est recousu dans ce tissu à chaque changement de sa mécanique.",
+    ownColour: "Couleur personnalisée",
+    sheet: "Fiche technique",
+    weight: "Grammage",
+    thickness: "Épaisseur",
+    bending: "Rigidité en flexion",
+    stretch: "Élasticité",
+    wale: "colonne",
+    warp: "chaîne",
+    course: "rangée",
+    weft: "trame",
+    drape: "Tombé",
+    friction: "Frottement",
+  },
+  en: {
+    textile: "Fabric",
+    change: "Change",
+    mainColour: "Main colour",
+    colour: "Colour",
+    custom: "Custom fabric",
+    name: "Name",
+    look: "Look",
+    family: "Family",
+    weave: "Weave",
+    composition: "Composition",
+    resewn: "The garment is sewn again in this fabric each time its mechanics change.",
+    ownColour: "Custom colour",
+    sheet: "Technical sheet",
+    weight: "Weight",
+    thickness: "Thickness",
+    bending: "Bending rigidity",
+    stretch: "Stretch",
+    wale: "wale",
+    warp: "warp",
+    course: "course",
+    weft: "weft",
+    drape: "Drape",
+    friction: "Friction",
+  },
+  es: {
+    textile: "Tela",
+    change: "Cambiar",
+    mainColour: "Color principal",
+    colour: "Color",
+    custom: "Tela a medida",
+    name: "Nombre",
+    look: "Aspecto",
+    family: "Familia",
+    weave: "Ligamento",
+    composition: "Composición",
+    resewn: "La prenda se vuelve a coser con esta tela cada vez que cambia su mecánica.",
+    ownColour: "Color personalizado",
+    sheet: "Ficha técnica",
+    weight: "Gramaje",
+    thickness: "Grosor",
+    bending: "Rigidez a la flexión",
+    stretch: "Elasticidad",
+    wale: "columna",
+    warp: "urdimbre",
+    course: "pasada",
+    weft: "trama",
+    drape: "Caída",
+    friction: "Fricción",
+  },
+});
 
 type Custom = Textile & { look: string };
 
@@ -21,13 +101,14 @@ interface Props {
 }
 
 export function TextilePanel({ textile, onPick, onCustom, colors, onColor }: Props) {
+  const t = useT(T);
   return (
     <>
-      <Section title="Tissu">
+      <Section title={t.textile}>
         <div className="flex items-center gap-3 rounded-xl border border-line bg-white/60 p-2 pr-3">
           <Swatch textile={textile} colors={colors} className="size-14 shrink-0 rounded-lg ring-1 ring-line" />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{textile.name}</p>
+            <p className="truncate text-sm font-semibold">{textileName(textile)}</p>
             <p className="truncate text-[11px] text-muted">
               <Gloss>{textileSummary(textile)}</Gloss>
             </p>
@@ -37,24 +118,24 @@ export function TextilePanel({ textile, onPick, onCustom, colors, onColor }: Pro
             onClick={onPick}
             className="shrink-0 rounded-full border border-ink px-3 py-1.5 text-xs font-medium transition-colors hover:bg-ink hover:text-white"
           >
-            Changer
+            {t.change}
           </button>
         </div>
       </Section>
 
       {textile.id === CUSTOM_TEXTILE && <CustomFields textile={textile as Custom} onChange={onCustom} />}
 
-      <Section title={textile.secondary ? "Couleur principale" : "Couleur"}>
+      <Section title={textile.secondary ? t.mainColour : t.colour}>
         <ColorPicker value={colors.primary} onChange={(hex) => onColor("primary", hex)} />
       </Section>
 
       {textile.secondary && colors.secondary && (
-        <Section title={`Couleur — ${textile.secondary.label.toLowerCase()}`}>
+        <Section title={`${t.colour} — ${textile.secondary.label.toLowerCase()}`}>
           <ColorPicker value={colors.secondary} onChange={(hex) => onColor("secondary", hex)} />
         </Section>
       )}
 
-      <Section title="Fiche technique">
+      <Section title={t.sheet}>
         <TechSheet textile={textile} />
       </Section>
     </>
@@ -79,16 +160,18 @@ function CustomFields({ textile: t, onChange }: { textile: Custom; onChange: (t:
       <input type="text" value={t[key]} maxLength={60} onChange={(e) => set({ [key]: e.target.value })} className={FIELD} />
     </label>
   );
-  const num = (v: number, digits = 0) => v.toLocaleString("fr-FR", { maximumFractionDigits: digits });
+  const tt = useT(T);
+  const locale = LOCALE[useLanguage()];
+  const num = (v: number, digits = 0) => v.toLocaleString(locale, { maximumFractionDigits: digits });
   // Bending rigidity: three decades, set by its exponent.
   const lo = Math.log10(F.bending.min), hi = Math.log10(F.bending.max);
   return (
-    <Section title="Tissu sur mesure">
+    <Section title={tt.custom}>
       <div className="space-y-3.5">
-        {text("Nom", "name")}
+        {text(tt.name, "name")}
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-xs">
-            <span className="font-medium">Aspect</span>
+            <span className="font-medium">{tt.look}</span>
             <select value={t.look} onChange={(e) => onChange(withLook(t, e.target.value))} className={FIELD}>
               {TEXTILES.map((x) => (
                 <option key={x.id} value={x.id}>
@@ -98,16 +181,18 @@ function CustomFields({ textile: t, onChange }: { textile: Custom; onChange: (t:
             </select>
           </label>
           <label className="block text-xs">
-            <span className="font-medium">Famille</span>
+            <span className="font-medium">{tt.family}</span>
             <select value={t.family} onChange={(e) => set({ family: e.target.value as Textile["family"] })} className={FIELD}>
               {(["Maille", "Chaîne et trame", "Velours"] as const).map((f) => (
-                <option key={f}>{f}</option>
+                <option key={f} value={f}>
+                  {textileWord(f)}
+                </option>
               ))}
             </select>
           </label>
         </div>
-        {text("Armure", "structure")}
-        {text("Composition", "composition")}
+        {text(tt.weave, "structure")}
+        {text(tt.composition, "composition")}
         <RangeField label={F.weight.label} min={F.weight.min} max={F.weight.max} step={F.weight.step} value={t.weight} display={`${num(t.weight)} ${F.weight.unit}`} onChange={(weight) => set({ weight })} />
         <RangeField label={F.thickness.label} min={F.thickness.min} max={F.thickness.max} step={F.thickness.step} value={t.thickness} display={`${num(t.thickness, 2)} ${F.thickness.unit}`} onChange={(thickness) => set({ thickness })} />
         <RangeField
@@ -126,7 +211,7 @@ function CustomFields({ textile: t, onChange }: { textile: Custom; onChange: (t:
         <RangeField label={F.warp.label} min={F.warp.min} max={F.warp.max} step={F.warp.step} value={t.stretch.warp} display={`${t.stretch.warp} ${F.warp.unit}`} onChange={(warp) => set({ stretch: { ...t.stretch, warp } })} />
         <RangeField label={F.weft.label} min={F.weft.min} max={F.weft.max} step={F.weft.step} value={t.stretch.weft} display={`${t.stretch.weft} ${F.weft.unit}`} onChange={(weft) => set({ stretch: { ...t.stretch, weft } })} />
         <RangeField label={F.friction.label} min={F.friction.min} max={F.friction.max} step={F.friction.step} value={t.friction} display={num(t.friction, 2)} onChange={(friction) => set({ friction })} />
-        <p className="text-[11px] leading-relaxed text-muted">Le vêtement est recousu dans ce tissu à chaque changement de sa mécanique.</p>
+        <p className="text-[11px] leading-relaxed text-muted">{tt.resewn}</p>
       </div>
     </Section>
   );
@@ -149,7 +234,7 @@ function ColorPicker({ value, onChange }: { value: string; onChange: (hex: strin
         />
       ))}
       <label
-        title="Couleur personnalisée"
+        title={T[useLanguage()].ownColour}
         className={`relative size-7 cursor-pointer overflow-hidden rounded-full ring-1 ring-black/10 ${isCustom ? "ring-2 ring-ink ring-offset-2 ring-offset-panel" : ""}`}
         style={{
           background: isCustom ? value : "conic-gradient(#e0533b, #e8c33f, #6cbf5a, #3fa7d6, #7d5bd6, #d65ba8, #e0533b)",
@@ -160,7 +245,7 @@ function ColorPicker({ value, onChange }: { value: string; onChange: (hex: strin
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className="absolute inset-0 size-full cursor-pointer opacity-0"
-          aria-label="Couleur personnalisée"
+          aria-label={T[useLanguage()].ownColour}
         />
       </label>
     </div>
@@ -168,17 +253,19 @@ function ColorPicker({ value, onChange }: { value: string; onChange: (hex: strin
 }
 
 function TechSheet({ textile: t }: { textile: Textile }) {
+  const language = useLanguage();
+  const w = T[language], locale = LOCALE[language];
   const knit = t.family === "Maille";
   const rows: [string, string][] = [
-    ["Famille", t.family],
-    ["Armure", t.structure],
-    ["Composition", t.composition],
-    ["Grammage", `${t.weight} g/m²`],
-    ["Épaisseur", `${t.thickness.toLocaleString("fr-FR")} mm`],
-    ["Rigidité en flexion", `${(t.bending * 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} µN·m`],
-    ["Élasticité", `${t.stretch.warp} % ${knit ? "colonne" : "chaîne"} · ${t.stretch.weft} % ${knit ? "rangée" : "trame"}`],
-    ["Tombé", t.drape],
-    ["Frottement", t.friction.toLocaleString("fr-FR")],
+    [w.family, textileWord(t.family)],
+    [w.weave, t.structure],
+    [w.composition, t.composition],
+    [w.weight, `${t.weight} g/m²`],
+    [w.thickness, `${t.thickness.toLocaleString(locale)} mm`],
+    [w.bending, `${(t.bending * 1e6).toLocaleString(locale, { maximumFractionDigits: 1 })} µN·m`],
+    [w.stretch, `${t.stretch.warp} % ${knit ? w.wale : w.warp} · ${t.stretch.weft} % ${knit ? w.course : w.weft}`],
+    [w.drape, textileWord(t.drape)],
+    [w.friction, t.friction.toLocaleString(locale)],
   ];
   return (
     <dl className="divide-y divide-line rounded-lg border border-line bg-white/60 text-xs">

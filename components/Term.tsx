@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { glossarySpans, glossaryTerm, glossaryText } from "@/lib/glossary";
 import { GlossaryFigure } from "./GlossaryFigure";
 import { useUnits } from "./hooks/useSettings";
+import { useLanguage } from "./hooks/useT";
 
 /** Space kept between the word and its card, and between the card and the window's edges (px). */
 const GAP = 8;
@@ -121,7 +122,9 @@ export function Term({ id, passive, children }: TermProps) {
 
 /** A text with its sewing words explained (see Term): whatever the glossary knows is underlined, the rest is left as written. */
 export function Gloss({ children, passive }: { children: string; passive?: boolean }) {
-  const spans = useMemo(() => glossarySpans(children), [children]);
+  // The words are found in the language of the page.
+  const language = useLanguage();
+  const spans = useMemo(() => glossarySpans(children), [children, language]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       {spans.map((s, i) =>

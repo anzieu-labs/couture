@@ -1,3 +1,4 @@
+import { localized } from "../i18n";
 /**
  * The embroidery file formats of the machines offered (machines.ts), besides Brother's PES
  * (pes.ts): Tajima DST (read by most machines), Janome JEF, Bernina EXP, Husqvarna Viking /
@@ -406,3 +407,6 @@ function writeXxx(design: Design): Uint8Array {
   out.bytes([0, 1]);
   return out.done();
 }
+
+// In the language of the page (lib/i18n).
+localized(FORMATS.dst, { en: { label: "DST (Tajima, universal, no colours)" }, es: { label: "DST (Tajima, universal, sin colores)" } });

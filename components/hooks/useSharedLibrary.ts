@@ -2,7 +2,14 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import type { SharedDrawing, SharedPattern } from "@/lib/library/store";
+import { messages, tr } from "@/lib/i18n";
 import type { Filing } from "@/lib/pattern/garments";
+
+const T = messages({
+  fr: "La bibliothèque commune n'a pas répondu. Réessayez dans un instant.",
+  en: "The shared library did not answer. Try again in a moment.",
+  es: "La biblioteca común no ha respondido. Vuelve a intentarlo en un momento.",
+});
 
 /**
  * The shared library of patterns as the page knows it (lib/library/store.ts, app/api/library):
@@ -44,7 +51,7 @@ const store = (() => {
 export async function fetchShared(id: string): Promise<SharedDrawing & { name: string; note: string; shelf?: Filing }> {
   const response = await fetch(`/api/library/${encodeURIComponent(id)}`).catch(() => null);
   const drawing = (await response?.json().catch(() => null)) as (SharedDrawing & { name: string; note: string; shelf?: Filing; error?: string }) | null;
-  if (!response?.ok || !drawing?.free) throw new Error(drawing?.error ?? "La bibliothèque commune n'a pas répondu. Réessayez dans un instant.");
+  if (!response?.ok || !drawing?.free) throw new Error(tr(T));
   return drawing;
 }
 

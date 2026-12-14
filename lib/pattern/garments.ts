@@ -1,3 +1,5 @@
+import { localized } from "../i18n";
+import { termIn } from "../i18n/terms";
 import { BAG, DEFAULT_BAG, draftBag, type BagParams } from "./bag";
 import { CUSHION, DEFAULT_CUSHION, draftCushion, type CushionParams } from "./cushion";
 import { DEFAULT_HEART, DEFAULT_POUCH, DEFAULT_ROUND, DEFAULT_WIPE, draftHeart, draftPouch, draftRound, draftWipe, HEART, POUCH, ROUND, WIPE, type HeartParams, type PouchParams, type RoundParams, type WipeParams } from "./plush";
@@ -71,13 +73,13 @@ export interface ParamSpec {
  * fabric, the cutting and the exports. The interface shows what each asks for and no more:
  *  - "body": it is worn — the mannequin, its morphology and its pose;
  *  - "filling": it is filled — what with, and how much (the "Rembourrage" tab);
- *  - "clasp", "belt": the accessories the 2D editor puts on it.
+ *  - "clasp", "belt", "pocket": the accessories the 2D editor puts on it.
  * A new kind of product starts from the base and names its own.
  */
-export type Feature = "body" | "filling" | "clasp" | "belt";
+export type Feature = "body" | "filling" | "clasp" | "belt" | "pocket";
 
 /** What a garment has: worn, and fastened or held by an accessory. */
-export const WORN: readonly Feature[] = ["body", "clasp", "belt"];
+export const WORN: readonly Feature[] = ["body", "clasp", "belt", "pocket"];
 
 export const hasFeature = (garment: Pick<GarmentDef, "features">, feature: Feature) => garment.features.includes(feature);
 
@@ -457,3 +459,62 @@ export const garmentsOf = (cut: Cut) => GARMENTS.filter((g) => g.cut === cut);
 
 /** A garment by its id, or by its style and cut. */
 export const garmentDef = (id: string, cut: Cut = "homme") => GARMENTS.find((g) => g.id === id || (g.style === id && g.cut === cut))!;
+
+// --- In the language of the page (lib/i18n) -------------------------------------------------
+// Names, labels and descriptions are written in French above (what the assistant is told, and
+// what is kept); shown, they follow the language of the page.
+
+const DESCRIPTIONS: Record<string, { en: string; es: string }> = {
+  "tshirt.homme": { en: "Short sleeves, straight cut. Front, back and two sleeves.", es: "Manga corta, corte recto. Delantero, espalda y dos mangas." },
+  "tshirt.femme": { en: "Short sleeves, close-fitting, shaped at the waist, open neckline.", es: "Manga corta, ajustada, entallada en la cintura, escote abierto." },
+  "longsleeve.homme": { en: "Sleeves down to the wrist, narrowing towards the cuff, straight cut.", es: "Mangas hasta la muñeca, estrechas hacia abajo, corte recto." },
+  "longsleeve.femme": { en: "Sleeves down to the wrist, close-fitting, shaped at the waist.", es: "Mangas hasta la muñeca, ajustada, entallada en la cintura." },
+  "tank.homme": { en: "Sleeveless, wide straps, low armholes. Front and back.", es: "Sin mangas, tirantes anchos, sisas bajas. Delantero y espalda." },
+  "tank.femme": { en: "Sleeveless, thin straps, fitted, low neckline. Front and back.", es: "Sin mangas, tirantes finos, entallada, escote bajo. Delantero y espalda." },
+  "dress.homme": { en: "Long T-shirt to just above the knee, straight cut, slightly open hem.", es: "Camiseta larga hasta encima de la rodilla, corte recto, bajo ligeramente abierto." },
+  "dress.femme": { en: "Above-the-knee dress, shaped at the waist, flared below the hip.", es: "Vestido por encima de la rodilla, entallado en la cintura, con vuelo bajo la cadera." },
+  "cape.homme": { en: "Full circle open at the front, closed at the neck by a clasp, pointed hood.", es: "Círculo completo abierto delante, cerrado en el cuello con un cierre, capucha en pico." },
+  "cape.femme": { en: "Full circle open at the front, closed at the neck by a clasp, round and roomy hood.", es: "Círculo completo abierto delante, cerrado en el cuello con un cierre, capucha redonda y amplia." },
+  "capelet.homme": { en: "Short cape without a hood, down to the elbow, closed at the neck by a clasp.", es: "Capa corta sin capucha, hasta el codo, cerrada en el cuello con un cierre." },
+  "capelet.femme": { en: "Short cape without a hood, over the shoulders, closed at the neck by a clasp.", es: "Capa corta sin capucha, sobre los hombros, cerrada en el cuello con un cierre." },
+  "skirt.homme": { en: "Straight knee-length skirt, kilt style: little flare, roomy at the hips. Front and back.", es: "Falda recta hasta la rodilla, estilo kilt: poco vuelo, holgada en la cadera. Delantero y espalda." },
+  "skirt.femme": { en: "Natural waist, flared below the hip, no darts. Front and back.", es: "Cintura natural, con vuelo bajo la cadera, sin pinzas. Delantero y espalda." },
+  "longskirt.homme": { en: "Ankle-length skirt, straight and roomy, open enough at the hem to walk.", es: "Falda hasta el tobillo, recta y holgada, lo bastante abierta abajo para caminar." },
+  "longskirt.femme": { en: "Ankle-length skirt, natural waist, well flared.", es: "Falda hasta el tobillo, cintura natural, con mucho vuelo." },
+  "trousers.homme": { en: "Straight leg down to the ankle, waistband at the waist, no darts. Two fronts, two backs.", es: "Pierna recta hasta el tobillo, pretina en la cintura, sin pinzas. Dos delanteros, dos espaldas." },
+  "trousers.femme": { en: "Natural waist, close at the hips, straight leg down to the ankle. Two fronts, two backs.", es: "Cintura natural, ajustado en la cadera, pierna recta hasta el tobillo. Dos delanteros, dos espaldas." },
+  "shorts.homme": { en: "Mid-thigh legs, wide at the hem, waistband at the waist.", es: "Perneras a medio muslo, anchas abajo, pretina en la cintura." },
+  "shorts.femme": { en: "Short legs, close at the hips, waistband at the waist.", es: "Perneras cortas, ajustado en la cadera, pretina en la cintura." },
+  cushion: { en: "Two faces sewn all the way round, then filled. It stands on its own, without the mannequin.", es: "Dos caras cosidas por todo el contorno y luego rellenas. Se presenta sola, sin maniquí." },
+  round: { en: "Two discs sewn edge to edge and filled: a domed round cushion.", es: "Dos discos cosidos borde con borde y rellenos: una galleta abombada." },
+  heart: { en: "A heart-shaped cushion: two faces, one seam all the way round.", es: "Un cojín en forma de corazón: dos caras y una costura por todo el contorno." },
+  wipe: { en: "A square with rounded corners in two layers sewn all the way round, flat: no filling.", es: "Un cuadrado de esquinas redondeadas en dos capas cosidas por todo el contorno, plano: sin relleno." },
+  pouch: { en: "Two rectangles sewn on three sides, the top left open: a flat pouch.", es: "Dos rectángulos cosidos por tres lados, la parte de arriba abierta: un neceser plano." },
+  bag: { en: "A bag worn at the waist: front, back, gusset and zip band, strap with a clip buckle.", es: "Una bolsa que se lleva en la cintura: delantero, espalda, fuelle y banda de cremallera, correa con hebilla de clip." },
+};
+
+const localizedSpecs = new WeakSet<ParamSpec>();
+for (const g of GARMENTS) {
+  const description = DESCRIPTIONS[g.id];
+  const { name, short } = g;
+  localized(g, {
+    en: { name: termIn(name, "en"), short: termIn(short, "en"), description: description?.en ?? g.description },
+    es: { name: termIn(name, "es"), short: termIn(short, "es"), description: description?.es ?? g.description },
+  });
+  for (const spec of g.params) {
+    if (localizedSpecs.has(spec)) continue;
+    localizedSpecs.add(spec);
+    const ends = spec.ends;
+    localized(spec, {
+      en: { label: termIn(spec.label, "en"), ...(ends && { ends: ends.map((e) => termIn(e, "en")) as [string, string] }) },
+      es: { label: termIn(spec.label, "es"), ...(ends && { ends: ends.map((e) => termIn(e, "es")) as [string, string] }) },
+    });
+  }
+}
+for (const labels of [CUT_LABELS, SHELF_LABELS] as Record<string, string>[]) {
+  const fr = { ...labels };
+  localized(labels, {
+    en: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "en")])),
+    es: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "es")])),
+  });
+}

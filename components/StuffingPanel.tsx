@@ -1,10 +1,30 @@
 "use client";
 
+import { LOCALE, messages } from "@/lib/i18n";
 import type { GarmentDef, GarmentParams } from "@/lib/pattern/garments";
 import type { Pattern } from "@/lib/pattern/types";
 import { FILLINGS, type Filling } from "@/lib/textiles/fillings";
 import { RangeField } from "./RangeField";
+import { useLanguage } from "./hooks/useT";
 import { Section } from "./Section";
+
+const T = messages({
+  fr: {
+    filling: "Garniture",
+    amount: "Quantité",
+    note: "À 100 %, les faces sont pleines sans que le tissu s'étire ; au-delà il se tend (carte « Tension » sur la vue 3D). Le poids est celui de la garniture à acheter.",
+  },
+  en: {
+    filling: "Filling",
+    amount: "Amount",
+    note: "At 100 %, the faces are full without the fabric stretching; beyond, it gets taut (the “Tension” map on the 3D view). The weight is that of the filling to buy.",
+  },
+  es: {
+    filling: "Relleno",
+    amount: "Cantidad",
+    note: "Al 100 %, las caras están llenas sin que la tela se estire; por encima, se tensa (mapa «Tensión» en la vista 3D). El peso es el del relleno que hay que comprar.",
+  },
+});
 
 interface Props {
   /** The thing being sewn (lib/pattern/garments.ts OBJECTS) and its settings: those of the filling's tab are set here. */
@@ -16,7 +36,7 @@ interface Props {
   onFilling: (id: string) => void;
 }
 
-const fr = (x: number, digits: number) => x.toFixed(digits).replace(".", ",");
+
 
 /**
  * The filling's tab, for a thing that is sewn shut and filled (a cushion): what it is filled
@@ -24,14 +44,17 @@ const fr = (x: number, digits: number) => x.toFixed(digits).replace(".", ",");
  * It takes the place of the morphology's tab, which is the body's.
  */
 export function StuffingPanel({ garment, params, onParams, pattern, filling, onFilling }: Props) {
+  const language = useLanguage();
+  const t = T[language];
+  const fr = (x: number, digits: number) => x.toLocaleString(LOCALE[language], { minimumFractionDigits: digits, maximumFractionDigits: digits });
   const specs = garment.params.filter((s) => s.tab === "stuffing");
   // What to buy: the volume the pattern asks for, and what that much of this filling weighs.
   const litres = (pattern?.sim?.stuffing ?? 0) * 1000;
   const grams = litres * filling.density;
   return (
     <>
-      <Section title="Garniture">
-        <ul className="space-y-2" role="radiogroup" aria-label="Garniture">
+      <Section title={t.filling}>
+        <ul className="space-y-2" role="radiogroup" aria-label={t.filling}>
           {FILLINGS.map((f) => (
             <li key={f.id}>
               <button
@@ -52,7 +75,7 @@ export function StuffingPanel({ garment, params, onParams, pattern, filling, onF
         </ul>
       </Section>
 
-      <Section title="Quantité" aside={litres > 0 ? `${fr(litres, 1)} L · ${grams >= 1000 ? `${fr(grams / 1000, 2)} kg` : `${Math.round(grams / 10) * 10} g`}` : undefined}>
+      <Section title={t.amount} aside={litres > 0 ? `${fr(litres, 1)} L · ${grams >= 1000 ? `${fr(grams / 1000, 2)} kg` : `${Math.round(grams / 10) * 10} g`}` : undefined}>
         <div className="space-y-4">
           {specs.map((s) => {
             const v = params[s.key] ?? garment.defaults[s.key];
@@ -73,7 +96,7 @@ export function StuffingPanel({ garment, params, onParams, pattern, filling, onF
           })}
         </div>
         <p className="mt-3 text-[11px] leading-relaxed text-muted">
-          À 100 %, les faces sont pleines sans que le tissu s&apos;étire ; au-delà il se tend (carte « Tension » sur la vue 3D). Le poids est celui de la garniture à acheter.
+          {t.note}
         </p>
       </Section>
     </>

@@ -2,17 +2,64 @@
 
 import { useEffect } from "react";
 import { testSquareLabel } from "@/lib/pattern/sheet";
+import { useAccount } from "@/lib/account/client";
+import { LANGUAGES, messages, type Language } from "@/lib/i18n";
 import { formatLength, UNIT_NAME, UNITS } from "@/lib/units";
 import { setSettings, useSettings } from "./hooks/useSettings";
+import { useT } from "./hooks/useT";
 import { Section } from "./Section";
 
+const T = messages({
+  fr: {
+    title: "Réglages",
+    close: "Fermer les réglages",
+    closeShort: "Fermer",
+    language: "Langue",
+    languageNote: "La langue de l'atelier, de ses exports (instructions, ordre de montage) et des réponses de l'assistant.",
+    unit: "Unité de longueur",
+    unitNote: (cm: string, inch: string, square: string) =>
+      `Mensurations, cotes du patron, marges et métrage s'affichent et se saisissent dans cette unité (${cm} = ${inch}). Les fichiers exportés restent à l'échelle 1 : ce qui y est écrit (taille, marges, carré test de ${square}) suit l'unité, le DXF reste tracé en millimètres ; l'assistant, lui, parle en centimètres.`,
+    saved: "Les réglages et votre atelier sont enregistrés sur votre compte, automatiquement.",
+    guest: "Vous n'êtes pas connecté : les réglages et votre atelier durent le temps de cette visite. Connectez-vous pour les retrouver la prochaine fois.",
+    unsaved: "Connecté, mais l'enregistrement n'est pas disponible sur ce serveur : les réglages durent le temps de cette visite.",
+  },
+  en: {
+    title: "Settings",
+    close: "Close the settings",
+    closeShort: "Close",
+    language: "Language",
+    languageNote: "The language of the workshop, of its exports (instructions, sewing order) and of the assistant's answers.",
+    unit: "Length unit",
+    unitNote: (cm: string, inch: string, square: string) =>
+      `Measurements, pattern dimensions, seam allowances and yardage are shown and typed in this unit (${cm} = ${inch}). Exported files stay at full scale: what is written on them (size, allowances, ${square} test square) follows the unit, the DXF is still drawn in millimetres; the assistant speaks in centimetres.`,
+    saved: "Your settings and your workshop are saved to your account automatically.",
+    guest: "You are not signed in: your settings and your workshop last for this visit only. Sign in to find them again next time.",
+    unsaved: "Signed in, but saving is not available on this server: your settings last for this visit only.",
+  },
+  es: {
+    title: "Ajustes",
+    close: "Cerrar los ajustes",
+    closeShort: "Cerrar",
+    language: "Idioma",
+    languageNote: "El idioma del taller, de sus exportaciones (instrucciones, orden de montaje) y de las respuestas del asistente.",
+    unit: "Unidad de longitud",
+    unitNote: (cm: string, inch: string, square: string) =>
+      `Las medidas, cotas del patrón, márgenes y metraje se muestran y se escriben en esta unidad (${cm} = ${inch}). Los archivos exportados quedan a escala 1: lo que llevan escrito (talla, márgenes, cuadrado de prueba de ${square}) sigue la unidad, el DXF se sigue trazando en milímetros; el asistente habla en centímetros.`,
+    saved: "Tus ajustes y tu taller se guardan automáticamente en tu cuenta.",
+    guest: "No has iniciado sesión: tus ajustes y tu taller duran lo que dura esta visita. Inicia sesión para recuperarlos la próxima vez.",
+    unsaved: "Sesión iniciada, pero el guardado no está disponible en este servidor: los ajustes duran lo que dura esta visita.",
+  },
+});
+
 /**
- * The settings (the length unit; the paper of the PDF is chosen where it is exported, PatternPanel.tsx), in a menu that opens under « Réglages » at the top right of the workshop, as the
- * account's does (Studio.tsx). Each is kept in this browser as soon as it is changed
- * (hooks/useSettings.ts). Escape closes it.
+ * The settings (the language, the length unit; the paper of the PDF is chosen where it is exported, PatternPanel.tsx), in a menu that opens under « Réglages » at the top right of the workshop, as the
+ * account's does (Studio.tsx). Each is saved on the signed-in person's account as soon as it is
+ * changed, and lasts the visit for someone not signed in (hooks/useSettings.ts). Escape closes it.
  */
 export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const settings = useSettings();
+  const t = useT(T);
+  const account = useAccount();
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -24,13 +71,13 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
     <div className="flex min-h-0 flex-col" role="region" aria-labelledby="settings-title">
       <header className="flex items-center gap-2 px-5 pt-4">
         <h2 id="settings-title" className="min-w-0 flex-1 truncate font-serif text-2xl leading-tight">
-          Réglages
+          {t.title}
         </h2>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Fermer les réglages"
-          title="Fermer"
+          aria-label={t.close}
+          title={t.closeShort}
           className="grid size-7 shrink-0 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink"
         >
           <svg viewBox="0 0 20 20" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
@@ -40,8 +87,26 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
       </header>
 
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-5 pt-4">
-        <Section title="Unité de longueur">
-          <div className="inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label="Unité de longueur">
+        <Section title={t.language}>
+          <div className="inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label={t.language}>
+            {(Object.keys(LANGUAGES) as Language[]).map((l) => (
+              <button
+                key={l}
+                type="button"
+                lang={l}
+                onClick={() => setSettings({ language: l })}
+                aria-pressed={settings.language === l}
+                className="rounded-full px-3 py-1 text-xs font-medium text-muted transition-colors hover:text-ink aria-pressed:bg-ink aria-pressed:text-white"
+              >
+                {LANGUAGES[l]}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-muted">{t.languageNote}</p>
+        </Section>
+
+        <Section title={t.unit}>
+          <div className="inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label={t.unit}>
             {UNITS.map((u) => (
               <button
                 key={u}
@@ -54,14 +119,10 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
               </button>
             ))}
           </div>
-          <p className="mt-2 text-[11px] leading-relaxed text-muted">
-            Mensurations, cotes du patron, marges et métrage s&apos;affichent et se saisissent dans cette unité ({formatLength(92, "cm", 0)} = {formatLength(92, "in", 0)}). Les fichiers
-            exportés restent à l&apos;échelle 1 : ce qui y est écrit (taille, marges, carré test de {testSquareLabel(settings.units)}) suit l&apos;unité, le DXF reste tracé en
-            millimètres ; l&apos;assistant, lui, parle en centimètres.
-          </p>
+          <p className="mt-2 text-[11px] leading-relaxed text-muted">{t.unitNote(formatLength(92, "cm", 0), formatLength(92, "in", 0), testSquareLabel(settings.units))}</p>
         </Section>
 
-        <p className="text-[11px] leading-relaxed text-muted">Les réglages sont gardés dans ce navigateur, sans compte.</p>
+        <p className="text-[11px] leading-relaxed text-muted">{account.status === "signed-in" ? (account.saving ? t.saved : t.unsaved) : t.guest}</p>
       </div>
     </div>
   );

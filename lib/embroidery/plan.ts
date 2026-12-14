@@ -1,3 +1,22 @@
+import { messages, tr } from "../i18n";
+
+const PROBLEMS = messages({
+  fr: {
+    empty: "Aucun point : l'image est vide une fois le fond retiré.",
+    tooLarge: (design: string, hoop: string) => `Le motif (${design} mm) dépasse le cadre de ${hoop} mm.`,
+    colours: "Trop de changements de couleur.",
+  },
+  en: {
+    empty: "No stitch: the image is empty once the background is removed.",
+    tooLarge: (design: string, hoop: string) => `The design (${design} mm) is larger than the ${hoop} mm hoop.`,
+    colours: "Too many colour changes.",
+  },
+  es: {
+    empty: "Ninguna puntada: la imagen queda vacía una vez quitado el fondo.",
+    tooLarge: (design: string, hoop: string) => `El motivo (${design} mm) supera el bastidor de ${hoop} mm.`,
+    colours: "Demasiados cambios de color.",
+  },
+});
 /**
  * A digitized plan (digitize.ts) as the machine will sew it: in 0.1 mm, centred on the hoop,
  * each path tied on and off, too-long stitches split, a jump (and a trim) between paths and a
@@ -95,10 +114,10 @@ export function designOf(plan: Plan, name: string, threads: ThreadColor[], hoop:
   }
   const widthMm = count ? (x1 - x0) / 10 : 0, heightMm = count ? (y1 - y0) / 10 : 0;
   const problems: string[] = [];
-  if (!count) problems.push("Aucun point : l'image est vide une fois le fond retiré.");
-  if (widthMm > hoop.w || heightMm > hoop.h)
-    problems.push(`Le motif (${widthMm.toFixed(1)} × ${heightMm.toFixed(1)} mm) dépasse le cadre de ${hoop.w} × ${hoop.h} mm.`);
-  if (threads.length > 60) problems.push("Trop de changements de couleur.");
+  const t = tr(PROBLEMS);
+  if (!count) problems.push(t.empty);
+  if (widthMm > hoop.w || heightMm > hoop.h) problems.push(t.tooLarge(`${widthMm.toFixed(1)} × ${heightMm.toFixed(1)}`, `${hoop.w} × ${hoop.h}`));
+  if (threads.length > 60) problems.push(t.colours);
   const design: Design = { name, threads, stitches };
   return {
     design,

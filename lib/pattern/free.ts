@@ -1,3 +1,5 @@
+import { localized } from "../i18n";
+import { termIn } from "../i18n/terms";
 import { distanceToPolyline, polylineLength, resample, spline, type P2 } from "./curves";
 import { PointSet, type BodyMeasures, type Edge, type Pattern, type PatternEdits, type Piece, type Seam, type Zone } from "./types";
 
@@ -549,4 +551,13 @@ export function copyFree(pattern: Pattern, m: BodyMeasures): FreePattern {
   });
   const seams = pattern.seams.map((s): FreeSeam => ({ a: { piece: s.a.piece, edge: s.a.edge }, b: { piece: s.b.piece, edge: s.b.edge }, reverse: s.a.reverse !== s.b.reverse }));
   return { pieces, seams, next: 1 };
+}
+
+// In the language of the page (lib/i18n): what the editor lists, and names a new piece after.
+{
+  const fr = { ...ZONES };
+  localized(ZONES, {
+    en: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "en")])) as Record<Zone, string>,
+    es: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "es")])) as Record<Zone, string>,
+  });
 }

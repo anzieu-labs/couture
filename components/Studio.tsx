@@ -2,6 +2,9 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { accountDocument, saveDocument, useAccount } from "@/lib/account/client";
+import { messages } from "@/lib/i18n";
+import { useLanguage } from "./hooks/useT";
 import type { AssistantState } from "@/lib/assistant/tools";
 import { FEMALE, MALE, MORPHOLOGY_SLIDERS, type Morphology } from "@/lib/avatar/morphology";
 import { CADENCE, RUN_CADENCE, type Posture } from "@/lib/avatar/motion";
@@ -37,18 +40,18 @@ import { edgeColorer } from "./seamColors";
 import { SettingsPanel } from "./SettingsPanel";
 import { StuffingPanel } from "./StuffingPanel";
 import { TextilePanel } from "./TextilePanel";
-import { TextilePicker } from "./TextilePicker";
+import { textileName, TextilePicker } from "./TextilePicker";
 
 type Tab = "morpho" | "patron" | "tissu" | "garniture" | "broderie";
 
 /** The panel's tabs. `body`: about the mannequin — shown while the garment chosen is worn (lib/pattern/garments.ts isWorn) —, or (false) only for a thing that is not. */
-const TABS: { id: Tab; label: string; body?: boolean }[] = [
-  { id: "patron", label: "Patron" },
-  { id: "tissu", label: "Tissu" },
-  { id: "morpho", label: "Morphologie", body: true },
+const TABS: { id: Tab; body?: boolean }[] = [
+  { id: "patron" },
+  { id: "tissu" },
+  { id: "morpho", body: true },
   // In the morphology's place for a thing that is not worn: what it is filled with (StuffingPanel.tsx).
-  { id: "garniture", label: "Rembourrage", body: false },
-  { id: "broderie", label: "Broderie" },
+  { id: "garniture", body: false },
+  { id: "broderie" },
 ];
 const TABS_WORN = TABS.filter((t) => t.body !== false);
 /** The tabs of a thing that is not worn. */
@@ -60,18 +63,100 @@ const PRESETS = { Homme: MALE, Femme: FEMALE };
 
 /** The mannequin's poses, as the select on the 3D view offers them: standing still, walking on the spot (or running, by the cadence), or a held posture. */
 type Pose = Posture | "walking";
-const POSES: { id: Pose; label: string }[] = [
-  { id: "standing", label: "Debout" },
-  { id: "walking", label: "Marche" },
-  { id: "sitting", label: "Assise" },
-  { id: "squatting", label: "Accroupie" },
+const POSES: Pose[] = ["standing", "walking", "sitting", "squatting"];
+
+const DISPLAY_MODES: { id: FitMode | null; key: "fabric" | "tension" | "stretch" }[] = [
+  { id: null, key: "fabric" },
+  { id: "tension", key: "tension" },
+  { id: "stretch", key: "stretch" },
 ];
 
-const DISPLAY_MODES: { id: FitMode | null; label: string; title: string }[] = [
-  { id: null, label: "Tissu", title: "Rendu du tissu" },
-  { id: "tension", label: "Tension", title: "Carte de tension (N/m) : où le vêtement serre" },
-  { id: "stretch", label: "Étirement", title: "Carte d'étirement (%) du tissu" },
-];
+const T = messages({
+  fr: {
+    tabs: { patron: "Patron", tissu: "Tissu", morpho: "Morphologie", garniture: "Rembourrage", broderie: "Broderie" } as Record<Tab, string>,
+    poses: { standing: "Debout", walking: "Marche", sitting: "Assise", squatting: "Accroupie" } as Record<Pose, string>,
+    run: "Course",
+    gait: { course: "course", trot: "trot", marche: "marche" },
+    displays: {
+      fabric: { label: "Tissu", title: "Rendu du tissu" },
+      tension: { label: "Tension", title: "Carte de tension (N/m) : où le vêtement serre" },
+      stretch: { label: "Étirement", title: "Carte d'étirement (%) du tissu" },
+    },
+    pick: "Choisir un vêtement ou un objet",
+    workshop: "Atelier",
+    settings: "Réglages",
+    preview: "Aperçu 3D",
+    cut: (cut: string) => `Coupe ${cut}`,
+    cadence: "Cadence",
+    perMinute: "pas/min",
+    slowWalk: "Marche lente",
+    display: "Affichage du vêtement",
+    pose: "Pose",
+    poseLabel: "Pose du mannequin",
+    resewTitle: "Recommencer la couture : le vêtement est posé à nouveau sur le mannequin, cousu et drapé",
+    resew: "Recoudre",
+    assistant: "Assistant",
+    loading: "Chargement du mannequin…",
+    noWebgl: "Impossible d'initialiser le rendu 3D sur ce navigateur.",
+    credits: "Corps : modèle Anny (NAVER LABS Europe, Apache 2.0) issu de MakeHuman (CC0).",
+  },
+  en: {
+    tabs: { patron: "Pattern", tissu: "Fabric", morpho: "Body", garniture: "Filling", broderie: "Embroidery" },
+    poses: { standing: "Standing", walking: "Walking", sitting: "Sitting", squatting: "Squatting" },
+    run: "Running",
+    gait: { course: "running", trot: "jogging", marche: "walking" },
+    displays: {
+      fabric: { label: "Fabric", title: "Fabric rendering" },
+      tension: { label: "Tension", title: "Tension map (N/m): where the garment is tight" },
+      stretch: { label: "Stretch", title: "Stretch map (%) of the fabric" },
+    },
+    pick: "Choose a garment or an object",
+    workshop: "Workshop",
+    settings: "Settings",
+    preview: "3D preview",
+    cut: (cut: string) => `${cut}'s cut`,
+    cadence: "Cadence",
+    perMinute: "steps/min",
+    slowWalk: "Slow walk",
+    display: "Garment display",
+    pose: "Pose",
+    poseLabel: "Mannequin's pose",
+    resewTitle: "Sew again: the garment is put back on the mannequin, sewn and draped",
+    resew: "Re-sew",
+    assistant: "Assistant",
+    loading: "Loading the mannequin…",
+    noWebgl: "3D rendering could not be started in this browser.",
+    credits: "Body: Anny model (NAVER LABS Europe, Apache 2.0) based on MakeHuman (CC0).",
+  },
+  es: {
+    tabs: { patron: "Patrón", tissu: "Tela", morpho: "Morfología", garniture: "Relleno", broderie: "Bordado" },
+    poses: { standing: "De pie", walking: "Caminando", sitting: "Sentada", squatting: "En cuclillas" },
+    run: "Corriendo",
+    gait: { course: "carrera", trot: "trote", marche: "paso" },
+    displays: {
+      fabric: { label: "Tela", title: "Aspecto de la tela" },
+      tension: { label: "Tensión", title: "Mapa de tensión (N/m): dónde aprieta la prenda" },
+      stretch: { label: "Estiramiento", title: "Mapa de estiramiento (%) de la tela" },
+    },
+    pick: "Elegir una prenda o un objeto",
+    workshop: "Taller",
+    settings: "Ajustes",
+    preview: "Vista 3D",
+    cut: (cut: string) => `Corte ${cut}`,
+    cadence: "Cadencia",
+    perMinute: "pasos/min",
+    slowWalk: "Paso lento",
+    display: "Visualización de la prenda",
+    pose: "Pose",
+    poseLabel: "Pose del maniquí",
+    resewTitle: "Volver a coser: la prenda se coloca de nuevo en el maniquí, se cose y se drapea",
+    resew: "Volver a coser",
+    assistant: "Asistente",
+    loading: "Cargando el maniquí…",
+    noWebgl: "No se pudo iniciar la vista 3D en este navegador.",
+    credits: "Cuerpo: modelo Anny (NAVER LABS Europe, Apache 2.0) basado en MakeHuman (CC0).",
+  },
+});
 
 const defaultColors = (t: Textile): TextileColors => ({ primary: t.defaultColor, secondary: t.secondary?.default });
 
@@ -86,13 +171,13 @@ const BODY_SETTLE = 1100;
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * The workshop as it was left — mannequin, textile, fabric width, garment and its settings — kept in this
- * browser's local storage (no account) and found again when the page is opened: what the
- * assistant's conversation, kept the same way (hooks/useAssistant.ts), talks about. A saved
+ * The workshop as it was left — mannequin, textile, fabric width, garment and its settings — kept on
+ * the signed-in person's account (lib/account/client.ts; for someone not signed in, nothing is
+ * kept) and found again when the page is opened: what the assistant's conversation, kept the
+ * same way (hooks/useAssistant.ts), talks about. A saved
  * pattern of the library being worn is taken up again (hooks/useLibrary.ts). Not kept: the
  * pose, and a drawing that is not of the library (the garment last worn from the catalogue is).
  */
-const MEMORY = "couture.workshop.v1";
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 /** A morphology read back from storage, or null when it is not one. */
 function readMorphology(v: unknown): Morphology | null {
@@ -118,6 +203,12 @@ function SideLayer({ shown, base, children }: { shown: boolean; base?: boolean; 
 }
 
 export default function Studio({ account }: { account?: React.ReactNode }) {
+  // First: the language every component below, and the code they call, writes in.
+  const language = useLanguage();
+  const t = T[language];
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
   const viewportRef = useRef<HTMLDivElement>(null);
   const { viewerRef, status, simProgress, simBackend } = useViewer(viewportRef);
   const ready = status === "ready";
@@ -249,29 +340,25 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   // The camera's preset views have no buttons (the view is turned by hand): the assistant still aims it.
   const goTo = (v: ViewPreset) => viewerRef.current?.goTo(v);
 
-  // ---- Memory (MEMORY): written a moment after a change, read back once the page is there
-  // (after its first render: the server knows nothing of this browser's storage).
+  // ---- Memory (the account's "workshop"): written a moment after a change, read back once the
+  // account has been read (after the page's first render).
   const remembered = useRef(false);
   const lastCatalogue = useRef(garment.kind);
   const { morph, targets, setMorph, setTargets } = body;
-  const { kind: garmentKind, allParams, savedId } = garment;
+  const { kind: garmentKind, allParams, savedId, pocketsByGarment } = garment;
   useEffect(() => {
     if (garmentKind !== FREE) lastCatalogue.current = garmentKind;
     if (!remembered.current) return;
     const timer = setTimeout(() => {
-      try {
-        localStorage.setItem(MEMORY, JSON.stringify({ morph, targets, textileId, filling: fillingId, custom, colorsById, garment: lastCatalogue.current, params: allParams, saved: savedId, laize: fabric.width }));
-      } catch {
-        // Storage full or refused: the workshop starts afresh next time.
-      }
+      saveDocument("workshop", { morph, targets, textileId, filling: fillingId, custom, colorsById, garment: lastCatalogue.current, params: allParams, saved: savedId, laize: fabric.width, pockets: pocketsByGarment });
     }, 400);
     return () => clearTimeout(timer);
-  }, [morph, targets, textileId, fillingId, custom, colorsById, garmentKind, allParams, savedId, fabric.width]);
+  }, [morph, targets, textileId, fillingId, custom, colorsById, garmentKind, allParams, savedId, fabric.width, pocketsByGarment]);
   const recall = useEffectEvent(() => {
     remembered.current = true;
     try {
-      const kept = JSON.parse(localStorage.getItem(MEMORY) ?? "null") as Record<string, unknown> | null;
-      if (!kept) return;
+      const kept = accountDocument("workshop") as Record<string, unknown> | null | undefined;
+      if (!kept || typeof kept !== "object") return;
       const m = readMorphology(kept.morph);
       if (m) setMorph(m);
       if (kept.targets && typeof kept.targets === "object") {
@@ -292,15 +379,17 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       if (FILLINGS.some((f) => f.id === kept.filling)) setFillingId(kept.filling as string);
       const laize = kept.laize;
       if (isNumber(laize)) setFabric((f) => ({ ...f, width: clamp(Math.round(laize), FABRIC_WIDTH.min, FABRIC_WIDTH.max) }));
-      garment.restore(kept.garment, kept.params, kept.saved);
+      garment.restore(kept.garment, kept.params, kept.saved, kept.pockets);
     } catch {
       // Unreadable: the workshop as it starts.
     }
   });
+  const { status: accountStatus } = useAccount();
   useEffect(() => {
+    if (accountStatus === "loading" || remembered.current) return;
     const timer = setTimeout(recall);
     return () => clearTimeout(timer);
-  }, []);
+  }, [accountStatus]);
 
   // ---- The assistant (lib/assistant/tools.ts): what its tools do here, and what it is told of the workshop.
   // Closed until asked for (its button, bottom right of the view); then a floating card on the right, or over everything on a phone.
@@ -419,6 +508,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     },
     addClasp: (i) => garment.addClasp(i.a, i.b),
     addBelt: (i) => garment.addBelt(i.piece, i.edge, i.stretch),
+    addPocket: (i) => garment.addPocket(i.piece, i.x, i.y, i.width, i.height),
     removeAccessories: (i) => garment.removeAccessories(i),
     setView: (i) => {
       if (i.view) goTo(i.view);
@@ -430,6 +520,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const assistantState = (): AssistantState => {
     const m = body.morph;
     return {
+      language,
       morphology: {
         gender: m.gender >= 0.5 ? "femme" : "homme",
         statureCm: m.statureCm,
@@ -469,6 +560,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
         })),
         clasps: garment.clasps.map((c) => ({ a: `${c.a.piece}/${c.a.edge} t=${round(c.a.t, 2)}`, b: `${c.b.piece}/${c.b.edge} t=${round(c.b.t, 2)}` })),
         belts: garment.belts.map((b) => ({ edge: `${b.piece}/${b.edge}`, stretch: b.stretch })),
+        pockets: garment.pockets.map((p) => ({ piece: p.piece, at: [round(p.at[0], 1), round(p.at[1], 1)] as [number, number], width: p.width, height: p.height })),
       },
       // The visitor's own patterns, then the shared library's latest.
       library: [...garment.saved.slice(0, 20), ...garment.shared.slice(0, 40)].map((p) => ({ id: p.id, name: p.name, note: p.note.slice(0, 120), ...(p.id === garment.savedId && { worn: true }) })),
@@ -485,7 +577,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     setPicker(null);
     setEditorOpen(false);
   };
-  const tabLabel = tabs.find((t) => t.id === tab)?.label ?? "";
+  const tabLabel = t.tabs[tab] ?? "";
   const { garment: def } = garment;
 
   return (
@@ -503,7 +595,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               onClick={() => setPicking(!picking)}
               aria-expanded={picking}
               aria-haspopup="dialog"
-              title="Choisir un vêtement ou un objet"
+              title={t.pick}
               className="flex shrink-0 items-center gap-2.5 rounded-full bg-ink py-1.5 pl-1.5 pr-4 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
             >
               {def.image ? (
@@ -518,8 +610,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                 <path d="M2 4l3 3 3-3" />
               </svg>
             </button>
-            <div role="tablist" aria-label="Atelier" className="hidden min-w-0 overflow-x-auto px-1 [scrollbar-width:none] lg:flex xl:px-1.5">
-              {tabs.map(({ id, label }) => (
+            <div role="tablist" aria-label={t.workshop} className="hidden min-w-0 overflow-x-auto px-1 [scrollbar-width:none] lg:flex xl:px-1.5">
+              {tabs.map(({ id }) => (
                 <button
                   key={id}
                   role="tab"
@@ -528,7 +620,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                   onClick={() => openTab(id)}
                   className="shrink-0 border-b-[1.5px] border-transparent px-2.5 py-2 text-[11px] font-medium uppercase tracking-[0.1em] text-muted xl:px-3.5 xl:tracking-[0.14em] transition-colors hover:text-ink aria-selected:border-ink aria-selected:font-semibold aria-selected:text-ink"
                 >
-                  {label}
+                  {t.tabs[id]}
                 </button>
               ))}
             </div>
@@ -543,7 +635,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               aria-haspopup="dialog"
               className="h-11 rounded-full px-4 text-[13px] font-medium text-[#4a443d] transition-colors hover:text-ink aria-expanded:text-ink aria-expanded:underline aria-expanded:underline-offset-4"
             >
-              Réglages
+              {t.settings}
             </button>
             {/* The settings' menu, under the button, as the account's opens under it; a click elsewhere closes it. */}
             {picker === "settings" && <div className="fixed inset-0 z-30" onClick={closePicker} aria-hidden />}
@@ -562,7 +654,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       {/* Desktop: the whole window, under the floating panel too (while the pattern is edited, the half the 2D editor leaves free). */}
       <section
         className={`relative h-[58dvh] shrink-0 md:absolute md:inset-y-0 md:right-0 md:h-auto ${editing ? "md:left-1/2" : "md:left-0"}`}
-        aria-label="Aperçu 3D"
+        aria-label={t.preview}
       >
         <div className="@container relative size-full">
           {/* While the pattern is edited, the drawing runs under the editor too (to the window's left edge), its middle kept on the half of the window the editor leaves free. */}
@@ -571,10 +663,10 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
           {/* The garment, as a magazine would title it: beside the mannequin, where the view is wide enough. */}
           {ready && !editing && !assistantOpen && (
             <div className="pointer-events-none absolute right-10 top-1/2 hidden w-72 -translate-y-1/2 @4xl:block">
-              {def.cut && <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Coupe {CUT_LABELS[def.cut].toLowerCase()}</p>}
+              {def.cut && <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{t.cut(language === "en" ? CUT_LABELS[def.cut] : CUT_LABELS[def.cut].toLowerCase())}</p>}
               <h2 className="mt-3 font-serif text-[72px] leading-[0.92] tracking-tight">{def.name}</h2>
               <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-[#4a443d]">
-                {textile.name}
+                {textileName(textile)}
                 {def.description ? ` · ${def.description}` : ""}
               </p>
             </div>
@@ -585,13 +677,13 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             {ready && worn && walking && (
               <div className="w-56 max-w-full rounded-xl border border-line bg-white/85 px-3 py-2 shadow-sm backdrop-blur">
                 <RangeField
-                  label="Cadence"
+                  label={t.cadence}
                   value={cadence}
                   min={CADENCE.min}
                   max={CADENCE.max}
                   step={5}
-                  display={`${cadence} pas/min · ${gait}`}
-                  ends={["Marche lente", "Course"]}
+                  display={`${cadence} ${t.perMinute} · ${t.gait[gait]}`}
+                  ends={[t.slowWalk, t.run]}
                   onChange={setCadence}
                   onDoubleClick={() => setCadence(CADENCE.default)}
                 />
@@ -600,17 +692,17 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             {fitMode && <FitLegend mode={fitMode} />}
             <div className="flex max-w-full flex-wrap items-center justify-center gap-x-6 gap-y-1 rounded-full bg-canvas/70 px-5 py-1 text-xs backdrop-blur">
               {simBackend && (
-                <div className="flex items-center gap-4" role="group" aria-label="Affichage du vêtement">
+                <div className="flex items-center gap-4" role="group" aria-label={t.display}>
                   {DISPLAY_MODES.map((m) => (
                     <button
-                      key={m.label}
+                      key={m.key}
                       type="button"
-                      title={m.title}
+                      title={t.displays[m.key].title}
                       onClick={() => setFitMode(m.id)}
                       aria-pressed={fitMode === m.id}
                       className="border-b-[1.5px] border-transparent py-1.5 font-medium text-muted transition-colors hover:text-ink aria-pressed:border-ink aria-pressed:font-semibold aria-pressed:text-ink"
                     >
-                      {m.label}
+                      {t.displays[m.key].label}
                     </button>
                   ))}
                 </div>
@@ -618,11 +710,11 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               {simBackend && <span className="h-4 w-px bg-line" aria-hidden />}
               {ready && worn && (
                 <label className="flex items-center gap-1.5 py-1.5">
-                  <span className="text-muted">Pose</span>
-                  <select value={pose} onChange={(e) => choosePose(e.target.value as Pose)} className="cursor-pointer bg-transparent pr-1 font-medium outline-none" aria-label="Pose du mannequin">
+                  <span className="text-muted">{t.pose}</span>
+                  <select value={pose} onChange={(e) => choosePose(e.target.value as Pose)} className="cursor-pointer bg-transparent pr-1 font-medium outline-none" aria-label={t.poseLabel}>
                     {POSES.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.id === "walking" && cadence >= RUN_CADENCE.to ? "Course" : p.label}
+                      <option key={p} value={p}>
+                        {p === "walking" && cadence >= RUN_CADENCE.to ? t.run : t.poses[p]}
                       </option>
                     ))}
                   </select>
@@ -632,14 +724,14 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                 type="button"
                 onClick={garment.resew}
                 disabled={!garment.pattern}
-                title="Recommencer la couture : le vêtement est posé à nouveau sur le mannequin, cousu et drapé"
+                title={t.resewTitle}
                 className="inline-flex items-center gap-1.5 py-1.5 font-medium transition-opacity hover:opacity-70 disabled:pointer-events-none disabled:opacity-40"
               >
                 <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <path d="M16 10a6 6 0 1 1-1.76-4.24" />
                   <path d="M16.5 3v3.5H13" />
                 </svg>
-                Recoudre
+                {t.resew}
               </button>
             </div>
           </div>
@@ -654,14 +746,14 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
                 <path d="M10 2l1.8 4.6L16.5 8l-4.7 1.6L10 14l-1.8-4.4L3.5 8l4.7-1.4z" />
               </svg>
-              Assistant
+              {t.assistant}
             </button>
           )}
 
           {!ready && (
             <div className="absolute inset-0 grid place-items-center">
               <p className="text-sm text-muted">
-                {status === "loading" ? "Chargement du mannequin…" : "Impossible d'initialiser le rendu 3D sur ce navigateur."}
+                {status === "loading" ? t.loading : t.noWebgl}
               </p>
             </div>
           )}
@@ -672,7 +764,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       {/* Desktop: a card always open on the left, the window's whole height — under the top bar, half the window wide, while the pattern is edited in 2D (the island would cover it); phone: under the 3D view. */}
       <aside
         className={`flex min-h-0 flex-1 flex-col border-line bg-panel md:absolute md:bottom-6 md:left-6 md:z-10 md:flex-none md:overflow-hidden md:rounded-3xl md:border md:shadow-sm ${editing ? "md:top-[104px] md:w-[calc(50%-36px)]" : "md:top-6 md:w-[360px]"}`}
-        aria-label="Atelier"
+        aria-label={t.workshop}
       >
         {/* The tab and, in its place, the textile picker while a textile is chosen, or the 2D editor while the pattern is edited. */}
         <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -689,7 +781,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                 <GarmentCard garment={def} onPick={() => setPicking(true)} />
               </div>
               <div role="tablist" className="mt-3 flex min-w-0 gap-5 overflow-x-auto [scrollbar-width:none] md:mt-5">
-                {tabs.map(({ id, label }) => (
+                {tabs.map(({ id }) => (
                   <button
                     key={id}
                     role="tab"
@@ -698,7 +790,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                     onClick={() => selectTab(id)}
                     className="-mb-px border-b-2 border-transparent pb-2.5 text-sm font-medium text-muted transition-colors hover:text-ink aria-selected:border-ink aria-selected:text-ink"
                   >
-                    {label}
+                    {t.tabs[id]}
                   </button>
                 ))}
               </div>
@@ -768,7 +860,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
           </div>
 
           <footer className="border-t border-line px-5 py-2.5 text-[11px] leading-relaxed text-muted md:px-7">
-            <p>Corps : modèle Anny (NAVER LABS Europe, Apache 2.0) issu de MakeHuman (CC0).</p>
+            <p>{t.credits}</p>
           </footer>
           </SideLayer>
           <SideLayer shown={picker === "textile"}>
@@ -805,6 +897,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                 onClasps={garment.commitClasps}
                 belts={garment.belts}
                 onBelts={garment.commitBelts}
+                pockets={garment.pockets}
+                onPockets={garment.commitPockets}
                 free={garment.free}
                 onFree={garment.setFree}
                 onUndo={garment.undo}
@@ -825,7 +919,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       <div
         inert={!picking}
         role="dialog"
-        aria-label="Choisir un vêtement ou un objet"
+        aria-label={t.pick}
         className={
           picking
             ? "fixed inset-0 z-40 md:absolute md:inset-auto md:left-1/2 md:top-24 md:h-[min(760px,calc(100dvh-120px))] md:w-[min(960px,calc(100%-48px))] md:-translate-x-1/2 md:overflow-hidden md:rounded-3xl md:border md:border-line md:shadow-2xl"
@@ -873,7 +967,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       {/* ----------------------------------------------------- Assistant */}
       {/* Desktop: a floating card on the right once opened; phone: over everything. */}
       <aside
-        aria-label="Assistant"
+        aria-label={t.assistant}
         className={
           assistantOpen
             ? "fixed inset-0 z-30 flex flex-col md:absolute md:inset-auto md:bottom-6 md:right-6 md:top-[104px] md:z-20 md:w-[340px] md:overflow-hidden md:rounded-3xl md:border md:border-line md:shadow-lg"

@@ -1,23 +1,27 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
+import { accountDocument, onAccount, saveDocument } from "@/lib/account/client";
+import { browserLanguage, isLanguage, type Language } from "@/lib/i18n/languages";
 import { DEFAULT_PAPER, isPaper, type PaperId } from "@/lib/pattern/export";
 import { formatFabricLength, formatLength, fromCm, isUnits, lengthNumber, toCm, UNIT_SYMBOL, type Units } from "@/lib/units";
 
 /**
- * The visitor's settings, kept in this browser's local storage (no account) and shared by every
- * component that reads them: one store for the page, also told of a change made in another tab.
- * Apart from the workshop's memory (Studio.tsx): the settings are how the app is used, not what
- * is being made in it.
+ * The visitor's settings, shared by every component that reads them: one store for the page,
+ * kept on the signed-in person's account (lib/account/client.ts) — for someone not signed in,
+ * for the visit only. Apart from the workshop's memory (Studio.tsx): the settings are how the
+ * app is used, not what is being made in it.
  */
 export interface Settings {
   /** The unit lengths are shown and typed in (lib/units.ts). */
   units: Units;
   /** The paper the pattern is printed on (the tiled PDF). */
   paper: PaperId;
+  /** The language of the app (lib/i18n): the browser's, until one is chosen. */
+  language: Language;
 }
 
-export const DEFAULT_SETTINGS: Settings = { units: "cm", paper: DEFAULT_PAPER };
+export const DEFAULT_SETTINGS: Settings = { units: "cm", paper: DEFAULT_PAPER, language: "fr" };
 
 /** Where office paper is Letter rather than A4: the paper a visitor from there starts with. */
 const LETTER_REGIONS = new Set(["US", "CA", "MX", "PH", "CL", "CO", "VE", "GT", "CR", "PA", "DO", "PR"]);
@@ -31,17 +35,14 @@ function localPaper(): PaperId {
   }
 }
 
-const KEY = "couture.settings.v1";
-
-/** Settings read back from storage: what is missing or unreadable is as the app starts. */
-function parse(raw: string | null): Settings {
-  try {
-    const kept = JSON.parse(raw ?? "null") as Record<string, unknown> | null;
-    if (!kept || typeof kept !== "object") return { ...DEFAULT_SETTINGS, paper: localPaper() };
-    return { units: isUnits(kept.units) ? kept.units : DEFAULT_SETTINGS.units, paper: isPaper(kept.paper) ? kept.paper : localPaper() };
-  } catch {
-    return { ...DEFAULT_SETTINGS, paper: localPaper() };
-  }
+/** Settings read back from the account: what is missing or unreadable is as the app starts in this browser. */
+function parse(kept: unknown): Settings {
+  const k = (kept && typeof kept === "object" ? kept : {}) as Record<string, unknown>;
+  return {
+    units: isUnits(k.units) ? k.units : DEFAULT_SETTINGS.units,
+    paper: isPaper(k.paper) ? k.paper : localPaper(),
+    language: isLanguage(k.language) ? k.language : browserLanguage(),
+  };
 }
 
 // The snapshot is the same object until the settings change (useSyncExternalStore compares them).
@@ -49,37 +50,25 @@ let current: Settings | null = null;
 const listeners = new Set<() => void>();
 
 function read(): Settings {
-  if (current) return current;
-  try {
-    current = parse(localStorage.getItem(KEY));
-  } catch {
-    // Storage refused (private browsing, a sandboxed frame): the settings last for the visit.
-    current = DEFAULT_SETTINGS;
-  }
-  return current;
+  return (current ??= parse(accountDocument("settings")));
 }
 
 function subscribe(listener: () => void) {
-  const other = (e: StorageEvent) => {
-    if (e.key !== KEY && e.key !== null) return;
+  listeners.add(listener);
+  // The account read: its settings replace the browser's.
+  const off = onAccount(() => {
     current = null;
     listener();
-  };
-  listeners.add(listener);
-  window.addEventListener("storage", other);
+  });
   return () => {
     listeners.delete(listener);
-    window.removeEventListener("storage", other);
+    off();
   };
 }
 
 export function setSettings(change: Partial<Settings>) {
   current = { ...read(), ...change };
-  try {
-    localStorage.setItem(KEY, JSON.stringify(current));
-  } catch {
-    // Storage full or refused: kept for the visit only.
-  }
+  saveDocument("settings", current);
   for (const listener of listeners) listener();
 }
 

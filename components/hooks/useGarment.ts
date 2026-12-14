@@ -10,12 +10,81 @@ import { sketchOf } from "@/lib/pattern/describe";
 import { bakeFree, copyFree, draftFree, simpleFree, type FreePattern } from "@/lib/pattern/free";
 import { importDxf, type DxfImport, type DxfUnits } from "@/lib/pattern/import/dxf";
 import { GARMENTS, garmentDef, isWorn, filingOf, WORN, type GarmentDef, type GarmentParams, type Filing } from "@/lib/pattern/garments";
-import { NO_EDITS, type Belt, type BodyMeasures, type Clasp, type PatternEdits } from "@/lib/pattern/types";
+import { POCKET, POCKET_SIZE, validPockets, withPockets } from "@/lib/pattern/pocket";
+import { NO_EDITS, type Belt, type BodyMeasures, type Clasp, type PatternEdits, type Pocket } from "@/lib/pattern/types";
 import { patternIssues } from "@/lib/pattern/validate";
 import type { Textile } from "@/lib/textiles/catalog";
 import { fillingMechanics, type Filling } from "@/lib/textiles/fillings";
 import type { GarmentViewer } from "@/lib/viewer/GarmentViewer";
+import { messages, tr } from "@/lib/i18n";
 import { useLibrary } from "./useLibrary";
+import { useLanguage } from "./useT";
+
+/** What the garment hook tells the user (errors read by the assistant as well), in the three languages. */
+const T = messages({
+  fr: {
+    free: "Patron libre",
+    freeShort: "Libre",
+    freeNote: "Dessiné à la main : pièces, points, coutures.",
+    notReady: "Le mannequin n'est pas encore prêt.",
+    cut: "La connexion a été coupée avant la réponse du service de dessin (page ou serveur rechargé, réseau perdu). Le vêtement n'a pas changé : renvoyez la demande.",
+    unreachable: "Le service de dessin n'a pas répondu. Réessayez dans un instant.",
+    codes: {
+      signin: "Connectez-vous pour dessiner un patron avec l'IA.",
+      busy: "Trop de demandes à la fois. Réessayez dans une minute.",
+      quota: "Vous avez atteint la limite d'IA du jour. Elle revient demain.",
+      closed: "L'IA de l'atelier a atteint sa limite du jour. Elle revient demain.",
+      toolarge: "La demande est trop longue.",
+      budget: "Le budget mensuel du dessin par IA est épuisé : il revient le mois prochain. Les autres façons de dessiner un patron restent là.",
+      unreachable: "Le service de dessin n'a pas répondu. Réessayez dans un instant.",
+      offtopic: "Décrivez un vêtement, un accessoire ou un objet à coudre : l'atelier ne dessine que cela.",
+    } as Record<string, string>,
+    gone: "Ce patron n'est plus dans la bibliothèque.",
+    garmentNotReady: "Le vêtement n'est pas encore prêt.",
+  },
+  en: {
+    free: "Free pattern",
+    freeShort: "Free",
+    freeNote: "Drawn by hand: pieces, points, seams.",
+    notReady: "The mannequin is not ready yet.",
+    cut: "The connection was cut before the drawing service answered (page or server reloaded, network lost). The garment has not changed: send the request again.",
+    unreachable: "The drawing service did not answer. Try again in a moment.",
+    codes: {
+      signin: "Sign in to draw a pattern with the AI.",
+      busy: "Too many requests at once. Try again in a minute.",
+      quota: "You have reached today's AI limit. It comes back tomorrow.",
+      closed: "The workshop's AI has reached its limit for today. It comes back tomorrow.",
+      toolarge: "The request is too long.",
+      budget: "The monthly budget for AI drawing is used up: it comes back next month. The other ways to draw a pattern are still there.",
+      unreachable: "The drawing service did not answer. Try again in a moment.",
+      unsewable: "The pattern drawn could not be sewn. Ask for it again — the drawing changes from one time to the next —, rephrase the description, or start from simple shapes.",
+      offtopic: "Describe a garment, an accessory or an object to sew: that is all the workshop draws.",
+    },
+    gone: "This pattern is no longer in the library.",
+    garmentNotReady: "The garment is not ready yet.",
+  },
+  es: {
+    free: "Patrón libre",
+    freeShort: "Libre",
+    freeNote: "Dibujado a mano: piezas, puntos, costuras.",
+    notReady: "El maniquí todavía no está listo.",
+    cut: "La conexión se cortó antes de la respuesta del servicio de dibujo (página o servidor recargados, red perdida). La prenda no ha cambiado: vuelve a enviar la solicitud.",
+    unreachable: "El servicio de dibujo no ha respondido. Vuelve a intentarlo en un momento.",
+    codes: {
+      signin: "Inicia sesión para dibujar un patrón con la IA.",
+      busy: "Demasiadas solicitudes a la vez. Vuelve a intentarlo dentro de un minuto.",
+      quota: "Has alcanzado el límite de IA de hoy. Vuelve mañana.",
+      closed: "La IA del taller ha alcanzado su límite de hoy. Vuelve mañana.",
+      toolarge: "La solicitud es demasiado larga.",
+      budget: "El presupuesto mensual del dibujo con IA se ha agotado: vuelve el mes que viene. Las otras formas de dibujar un patrón siguen ahí.",
+      unreachable: "El servicio de dibujo no ha respondido. Vuelve a intentarlo en un momento.",
+      unsewable: "El patrón dibujado no se ha podido coser. Vuelve a pedirlo — el dibujo cambia de una vez a otra —, reformula la descripción o parte de formas simples.",
+      offtopic: "Describe una prenda, un accesorio o un objeto que coser: el taller solo dibuja eso.",
+    },
+    gone: "Este patrón ya no está en la biblioteca.",
+    garmentNotReady: "La prenda todavía no está lista.",
+  },
+});
 import { fetchShared, useSharedLibrary } from "./useSharedLibrary";
 
 const DRESS_DELAY = 250;
@@ -30,6 +99,8 @@ interface Changes {
   edits: PatternEdits;
   clasps: readonly Clasp[];
   belts: readonly Belt[];
+  /** Patch pockets sewn on (lib/pattern/pocket.ts); none when left out. */
+  pockets?: readonly Pocket[];
   free?: FreePattern;
 }
 
@@ -48,6 +119,7 @@ interface History {
 const NOT_DRAWN = "Un objet (coussin, lingette, pochette) ne se retouche pas pièce par pièce : seuls ses réglages se changent.";
 const NO_CLASPS: readonly Clasp[] = [];
 const NO_BELTS: readonly Belt[] = [];
+const NO_POCKETS: readonly Pocket[] = [];
 /** Where each garment's history starts: the draft as it is, with the accessories the garment comes with. */
 const INITIAL = Object.fromEntries(
   GARMENTS.map((g) => [g.id, { past: [], present: { edits: NO_EDITS, clasps: g.clasps ?? NO_CLASPS, belts: g.belts ?? NO_BELTS }, future: [] }]),
@@ -68,6 +140,7 @@ function useEditHistory(kind: string) {
         (next.edits ?? s.present.edits) === s.present.edits &&
         (next.clasps ?? s.present.clasps) === s.present.clasps &&
         (next.belts ?? s.present.belts) === s.present.belts &&
+        (next.pockets ?? s.present.pockets) === s.present.pockets &&
         (next.free ?? s.present.free) === s.present.free
           ? s
           : { past: [...s.past, s.present].slice(-HISTORY), present: { ...s.present, ...next }, future: [] },
@@ -77,9 +150,21 @@ function useEditHistory(kind: string) {
   const commit = useCallback((edits: PatternEdits) => change({ edits }), [change]);
   const commitClasps = useCallback((clasps: readonly Clasp[]) => change({ clasps }), [change]);
   const commitBelts = useCallback((belts: readonly Belt[]) => change({ belts }), [change]);
+  const commitPockets = useCallback((pockets: readonly Pocket[]) => change({ pockets }), [change]);
   const commitFree = useCallback((free: FreePattern) => change({ free }), [change]);
   /** A drawing changed along with its accessories, as one step to undo. */
-  const commitDrawing = useCallback((free: FreePattern, clasps: readonly Clasp[], belts: readonly Belt[]) => change({ free, clasps, belts }), [change]);
+  const commitDrawing = useCallback((free: FreePattern, clasps: readonly Clasp[], belts: readonly Belt[], pockets?: readonly Pocket[]) => change({ free, clasps, belts, ...(pockets && { pockets }) }), [change]);
+  /** The pockets put on the garments of the catalogue, by garment (those with any): what the account keeps of them. */
+  const pocketsByGarment = useMemo(
+    () => Object.fromEntries(Object.entries(all).flatMap(([id, h]) => (id !== FREE && h?.present.pockets?.length ? [[id, h.present.pockets]] : []))) as Record<string, readonly Pocket[]>,
+    [all],
+  );
+  /** Pockets kept on the account put back on the garments of the catalogue (a new start of their histories). */
+  const seedPockets = useCallback(
+    (told: Record<string, readonly Pocket[]>) =>
+      setAll((a) => ({ ...a, ...Object.fromEntries(Object.entries(told).filter(([id]) => INITIAL[id] && id !== FREE).map(([id, pockets]) => [id, { past: [], present: { ...(a[id] ?? INITIAL[id]).present, pockets }, future: [] }])) })),
+    [],
+  );
   /** A garment's history started afresh from `present` (a new drawing). */
   const restart = useCallback((key: string, present: Changes) => setAll((a) => ({ ...a, [key]: { past: [], present, future: [] } })), []);
   const undo = useCallback(
@@ -90,7 +175,7 @@ function useEditHistory(kind: string) {
     () => update((s) => (s.future.length ? { past: [...s.past, s.present], present: s.future[0], future: s.future.slice(1) } : s)),
     [update],
   );
-  return { edits: h.present.edits, clasps: h.present.clasps, belts: h.present.belts, free: h.present.free, drawing: all[FREE]?.present.free, drawingClasps: all[FREE]?.present.clasps ?? NO_CLASPS, drawingBelts: all[FREE]?.present.belts ?? NO_BELTS, commit, commitClasps, commitBelts, commitFree, commitDrawing, restart, undo, redo, canUndo: h.past.length > 0, canRedo: h.future.length > 0 };
+  return { edits: h.present.edits, clasps: h.present.clasps, belts: h.present.belts, pockets: h.present.pockets ?? NO_POCKETS, commitPockets, free: h.present.free, drawing: all[FREE]?.present.free, drawingClasps: all[FREE]?.present.clasps ?? NO_CLASPS, drawingBelts: all[FREE]?.present.belts ?? NO_BELTS, drawingPockets: all[FREE]?.present.pockets ?? NO_POCKETS, pocketsByGarment, seedPockets, commit, commitClasps, commitBelts, commitFree, commitDrawing, restart, undo, redo, canUndo: h.past.length > 0, canRedo: h.future.length > 0 };
 }
 
 /** Pattern drafted from the measured body (+ edits), then sewn & draped with the textile's mechanics. */
@@ -102,6 +187,7 @@ export function useGarment(
   /** What a thing that is not worn is filled with (lib/textiles/fillings.ts): its mechanics, as the textile's. */
   filling: Filling,
 ) {
+  const language = useLanguage();
   // The garment's id (lib/pattern/garments.ts): a style in one of its cuts.
   const [kind, setKind] = useState(GARMENTS[0].id);
   const [allParams, setAllParams] = useState<Record<string, GarmentParams>>(() => Object.fromEntries(GARMENTS.map((g) => [g.id, g.defaults])));
@@ -113,23 +199,23 @@ export function useGarment(
   const library = useLibrary();
   // `shared`: the pattern is of the shared library (lib/library/store.ts, the same for every visitor and never
   // changed from here) — worn as a copy, as it was drawn.
-  type Kept = { name: string; note: string; free: FreePattern; clasps: readonly Clasp[]; belts: readonly Belt[]; shelf?: Filing };
+  type Kept = { name: string; note: string; free: FreePattern; clasps: readonly Clasp[]; belts: readonly Belt[]; pockets?: readonly Pocket[]; shelf?: Filing };
   const [entry, setEntry] = useState<{ id: string; own: boolean; shared?: Kept } | null>(null);
   const saved: Kept | undefined = entry?.shared ?? (entry ? library.patterns.find((p) => p.id === entry.id) : undefined);
   const sharedLibrary = useSharedLibrary();
-  const { drawingClasps, drawingBelts } = history;
+  const { drawingClasps, drawingBelts, drawingPockets } = history;
   const { add: saveNew, update: saveOver } = library;
   useEffect(() => {
     if (!entry || !saved || !drawing) return;
-    if (saved.free === drawing && saved.clasps === drawingClasps && saved.belts === drawingBelts) return;
+    if (saved.free === drawing && saved.clasps === drawingClasps && saved.belts === drawingBelts && (saved.pockets ?? NO_POCKETS) === drawingPockets) return;
     const timer = setTimeout(() => {
       // The library holds the history's very arrays: that is how a drawing is told unchanged, above.
-      const now = { free: drawing, clasps: drawingClasps as Clasp[], belts: drawingBelts as Belt[] };
+      const now = { free: drawing, clasps: drawingClasps as Clasp[], belts: drawingBelts as Belt[], pockets: drawingPockets as Pocket[] };
       if (entry.own) saveOver(entry.id, now);
       else setEntry({ id: saveNew({ name: `${saved.name} · variante`, note: saved.note, shelf: saved.shelf, ...now }), own: true });
     }, 500);
     return () => clearTimeout(timer);
-  }, [entry, saved, drawing, drawingClasps, drawingBelts, saveNew, saveOver]);
+  }, [entry, saved, drawing, drawingClasps, drawingBelts, drawingPockets, saveNew, saveOver]);
   const freeDef = useMemo(
     (): GarmentDef => ({
       id: FREE,
@@ -137,15 +223,15 @@ export function useGarment(
       cut: "homme",
       kind: "tshirt",
       features: WORN,
-      name: saved?.name ?? "Patron libre",
-      short: "Libre",
-      description: saved?.note || "Dessiné à la main : pièces, points, coutures.",
+      name: saved?.name ?? T[language].free,
+      short: T[language].freeShort,
+      description: saved?.note || T[language].freeNote,
       image: "",
       params: [],
       defaults: NO_PARAMS,
       draft: (_m, _p, edits) => draftFree(drawing ?? NO_DRAWING, edits),
     }),
-    [drawing, saved?.name, saved?.note],
+    [drawing, saved?.name, saved?.note, language],
   );
   const garment = kind === FREE ? freeDef : garmentDef(kind);
   const params = allParams[kind] ?? NO_PARAMS;
@@ -167,8 +253,8 @@ export function useGarment(
     const drafted = garment.draft(measures, params, history.edits);
     // The accessories the user added, those that still hold on the pattern as it is now.
     const clasps = validClasps(drafted, history.clasps);
-    return withBelts(clasps.length ? { ...drafted, clasps } : drafted, history.belts);
-  }, [garment, measures, params, history.edits, history.clasps, history.belts]);
+    return withBelts(withPockets(clasps.length ? { ...drafted, clasps } : drafted, history.pockets), history.belts);
+  }, [garment, measures, params, history.edits, history.clasps, history.belts, history.pockets]);
   const issues = useMemo(() => (pattern ? patternIssues(pattern) : []), [pattern]);
   // The 3D keeps the last pattern that can be meshed.
   const [sewn, setSewn] = useState(pattern);
@@ -221,7 +307,7 @@ export function useGarment(
    * it; returns what was read, or throws with a message for the user when nothing can be.
    */
   const importFree = (text: string, units: DxfUnits): DxfImport => {
-    if (!measures) throw new Error("Le mannequin n'est pas encore prêt.");
+    if (!measures) throw new Error(tr(T).notReady);
     const read = importDxf(text, units, measures);
     history.restart(FREE, { edits: NO_EDITS, clasps: NO_CLASPS, belts: NO_BELTS, free: read.free });
     setEntry(null);
@@ -237,13 +323,13 @@ export function useGarment(
     const response = await fetch("/api/pattern", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) }).catch(() => null);
     // The answer takes up to a minute and a half to come: a connection cut meanwhile (the page or
     // the server reloaded, the network lost) is not the service failing — told apart, to be asked again.
-    if (!response) throw new Error("La connexion a été coupée avant la réponse du service de dessin (page ou serveur rechargé, réseau perdu). Le vêtement n'a pas changé : renvoyez la demande.");
-    const drawn = (await response.json().catch(() => null)) as (DescribedPattern & { error?: string }) | null;
-    if (!response.ok || !drawn?.free) throw new Error(drawn?.error ?? "Le service de dessin n'a pas répondu. Réessayez dans un instant.");
+    if (!response) throw new Error(tr(T).cut);
+    const drawn = (await response.json().catch(() => null)) as (DescribedPattern & { error?: string; code?: string }) | null;
+    if (!response.ok || !drawn?.free) throw new Error((drawn?.code && tr(T).codes[drawn.code]) || drawn?.error || tr(T).unreachable);
     return drawn;
   };
   const describeFree = async (description: string, shelf: Filing): Promise<DescribedPattern> => {
-    if (!measures) throw new Error("Le mannequin n'est pas encore prêt.");
+    if (!measures) throw new Error(tr(T).notReady);
     const drawn = await askPattern({ description, measures, shelf });
     const clasps = drawn.clasps ?? [], belts = drawn.belts ?? [];
     history.restart(FREE, { edits: NO_EDITS, clasps, belts, free: drawn.free });
@@ -256,7 +342,7 @@ export function useGarment(
    * there (for everyone; a copy of it is worn), else in the visitor's own.
    */
   const keep = (drawn: DescribedPattern, kept: Kept) => {
-    if (!drawn.shared) return setEntry({ id: saveNew({ ...kept, clasps: kept.clasps as Clasp[], belts: kept.belts as Belt[] }), own: true });
+    if (!drawn.shared) return setEntry({ id: saveNew({ ...kept, clasps: kept.clasps as Clasp[], belts: kept.belts as Belt[], pockets: kept.pockets ? [...kept.pockets] : undefined }), own: true });
     setEntry({ id: drawn.shared.id, own: false, shared: { ...kept, name: drawn.shared.name } });
     void sharedLibrary.refresh();
   };
@@ -271,8 +357,8 @@ export function useGarment(
   /** A pattern of the library worn: a copy of it (`own`: the pattern itself, taken up where it was left). */
   const wearSaved = (id: string, own = false) => {
     const kept = library.patterns.find((p) => p.id === id);
-    if (!kept) throw new Error("Ce patron n'est plus dans la bibliothèque.");
-    history.restart(FREE, { edits: NO_EDITS, clasps: kept.clasps, belts: kept.belts, free: kept.free });
+    if (!kept) throw new Error(tr(T).gone);
+    history.restart(FREE, { edits: NO_EDITS, clasps: kept.clasps, belts: kept.belts, pockets: kept.pockets ?? NO_POCKETS, free: kept.free });
     setEntry({ id, own });
     setKind(FREE);
     return { name: kept.name, note: kept.note, pieces: kept.free.pieces.map((p) => p.name) };
@@ -285,28 +371,32 @@ export function useGarment(
   // ---- The garment worn, changed (the assistant's retouches): whatever it is, it is changed as
   // a drawing — its own when it is one (a step to undo), a copy of it when it is of the catalogue.
   /** `shelf`: the shelf of the model picker it is on, which what is made of it stays on. */
-  type Worn = { free: FreePattern; clasps: readonly Clasp[]; belts: readonly Belt[]; own: boolean; name: string; shelf: Filing };
+  type Worn = { free: FreePattern; clasps: readonly Clasp[]; belts: readonly Belt[]; pockets?: readonly Pocket[]; own: boolean; name: string; shelf: Filing };
   /** A model to start from, told by its id: a saved pattern of the library, or a garment of the catalogue as it is set — as a drawing, whatever is being worn. */
   const modelDrawing = async (id: string): Promise<Worn | null> => {
-    if (!measures) throw new Error("Le mannequin n'est pas encore prêt.");
+    if (!measures) throw new Error(tr(T).notReady);
     const kept = library.patterns.find((p) => p.id === id) ?? (sharedLibrary.patterns.some((p) => p.id === id) ? await fetchShared(id) : undefined);
-    if (kept) return { free: kept.free, clasps: kept.clasps, belts: kept.belts, own: false, name: `${kept.name} · variante`, shelf: filingOf(kept.shelf ?? sharedLibrary.patterns.find((p) => p.id === id)?.shelf) };
+    if (kept) return { free: kept.free, clasps: kept.clasps, belts: kept.belts, pockets: (kept as { pockets?: readonly Pocket[] }).pockets, own: false, name: `${kept.name} · variante`, shelf: filingOf(kept.shelf ?? sharedLibrary.patterns.find((p) => p.id === id)?.shelf) };
     const def = GARMENTS.find((g) => g.id === id);
     if (!def) return null;
     if (!isWorn(def)) throw new Error(NOT_DRAWN);
     return { free: copyFree(def.draft(measures, allParams[id] ?? def.defaults, NO_EDITS), measures), clasps: def.clasps ?? NO_CLASPS, belts: def.belts ?? NO_BELTS, own: false, name: `${def.name} retouché`, shelf: filingOf(def.cut) };
   };
   const wornDrawing = (): Worn => {
-    if (!measures) throw new Error("Le mannequin n'est pas encore prêt.");
+    if (!measures) throw new Error(tr(T).notReady);
     if (!isWorn(garment)) throw new Error(NOT_DRAWN);
-    if (kind !== FREE) return { free: copyFree(garment.draft(measures, params, history.edits), measures), clasps: history.clasps, belts: history.belts, own: false, name: `${garment.name} retouché`, shelf: filingOf(garment.cut) };
+    // The pockets go with the copy, where they were: its heights are counted from the shoulder line (free.ts copyFree).
+    const down = garment.kind === "skirt" || garment.kind === "trousers" ? measures.hpsToWaist : 0;
+    if (kind !== FREE) return { free: copyFree(garment.draft(measures, params, history.edits), measures), clasps: history.clasps, belts: history.belts, pockets: history.pockets.map((p) => ({ ...p, at: [p.at[0], p.at[1] - down] as [number, number] })), own: false, name: `${garment.name} retouché`, shelf: filingOf(garment.cut) };
     if (!drawing) throw new Error("Il n'y a pas de patron à retoucher.");
-    return { free: drawing, clasps: history.clasps, belts: history.belts, own: true, name: garment.name, shelf: filingOf(saved?.shelf) };
+    return { free: drawing, clasps: history.clasps, belts: history.belts, pockets: history.pockets, own: true, name: garment.name, shelf: filingOf(saved?.shelf) };
   };
   const putOn = (worn: Worn, free: FreePattern, clasps: readonly Clasp[], belts: readonly Belt[], note: string) => {
-    if (worn.own) return history.commitDrawing(free, clasps, belts);
+    // Its pockets stay on: those whose piece is gone fall off (pocket.ts validPockets).
+    const pockets = [...(worn.pockets ?? NO_POCKETS)];
+    if (worn.own) return history.commitDrawing(free, clasps, belts, pockets);
     // A garment of the catalogue retouched: a drawing from now on, kept in the library under its name.
-    const own = { clasps: [...clasps], belts: [...belts] };
+    const own = { clasps: [...clasps], belts: [...belts], pockets };
     history.restart(FREE, { edits: NO_EDITS, ...own, free });
     setEntry({ id: saveNew({ name: worn.name, note, free, shelf: worn.shelf, ...own }), own: true });
     setKind(FREE);
@@ -328,7 +418,7 @@ export function useGarment(
   const edgesOf = () => (pattern?.pieces ?? []).map((p) => `${p.id} : ${p.edges.map((e) => e.id).join(", ")}`).join(" ; ");
   /** A clasp between two points of the garment, each told by how far along an edge it is (0: its start, 1: its end). */
   const addClasp = (a: { piece: string; edge: string; t: number }, b: { piece: string; edge: string; t: number }) => {
-    if (!pattern) throw new Error("Le vêtement n'est pas encore prêt.");
+    if (!pattern) throw new Error(tr(T).garmentNotReady);
     const at = (p: typeof a) => ({ piece: p.piece, edge: p.edge, t: Math.min(1, Math.max(0, p.t)), offset: [0, 0] as [number, number] });
     const clasp = nearestEnds(pattern, { a: at(a), b: at(b) });
     if (!validClasps(pattern, [clasp]).length) throw new Error(`Ce fermoir ne tient pas : il relie deux points de bords du vêtement, à deux endroits différents. Bords : ${edgesOf()}.`);
@@ -337,7 +427,7 @@ export function useGarment(
   };
   /** A belt along a free edge, all the way round the garment; it takes the place of one already there. */
   const addBelt = (piece: string, edge: string, stretch = BELT_STRETCH.initial) => {
-    if (!pattern) throw new Error("Le vêtement n'est pas encore prêt.");
+    if (!pattern) throw new Error(tr(T).garmentNotReady);
     const belt: Belt = { piece, edge, stretch: Math.min(BELT_STRETCH.max, Math.max(BELT_STRETCH.min, stretch)) };
     const [put] = validBelts(pattern, [belt]);
     if (!put) throw new Error(`Une ceinture suit un bord libre (non cousu) qui fait le tour du vêtement : une taille, un ourlet. Bords : ${edgesOf()}.`);
@@ -345,11 +435,26 @@ export function useGarment(
     history.commitBelts([...history.belts.filter((b) => !round.has(`${b.piece}/${b.edge}`)), belt]);
     return { belt, along: put.ring.map((r) => `${r.piece}/${r.edge}`) };
   };
-  /** Every clasp, every belt, or both, taken off. */
-  const removeAccessories = (what: { clasps?: boolean; belts?: boolean }) => {
-    const removed = { clasps: what.clasps ? history.clasps.length : 0, belts: what.belts ? history.belts.length : 0 };
+  /** A patch pocket on a piece, told by the middle of its opening in the piece's coordinates (cm); it must lie whole on the piece. */
+  const addPocket = (piece: string, x: number, y: number, width: number = POCKET.width, height: number = POCKET.height) => {
+    if (!pattern) throw new Error(tr(T).garmentNotReady);
+    const size = (v: number) => Math.min(POCKET_SIZE.max, Math.max(POCKET_SIZE.min, v));
+    const pocket: Pocket = { piece, at: [x, y], width: size(width), height: size(height) };
+    const host = pattern.pieces.find((p) => p.id === piece);
+    if (!host || host.patch) throw new Error(`Une poche se coud sur une pièce du vêtement (pas sur une autre poche). Pièces : ${pattern.pieces.filter((p) => !p.patch).map((p) => `${p.id} (${p.name})`).join(", ")}.`);
+    if (!validPockets(pattern, [pocket]).length) {
+      const pts = host.edges.flatMap((e) => e.pts), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      throw new Error(`La poche (${pocket.width} × ${pocket.height} cm, ouverture au milieu en x = ${x}, y = ${y}, elle descend de là) ne tient pas entière sur ${host.name} : la pièce va de x = ${Math.round(Math.min(...xs))} à ${Math.round(Math.max(...xs))} et de y = ${Math.round(Math.min(...ys))} à ${Math.round(Math.max(...ys))} (en cm, y vers le haut).`);
+    }
+    history.commitPockets([...history.pockets, pocket]);
+    return { pocket, pockets: history.pockets.length + 1 };
+  };
+  /** Every clasp, every belt, every pocket — any of them — taken off. */
+  const removeAccessories = (what: { clasps?: boolean; belts?: boolean; pockets?: boolean }) => {
+    const removed = { clasps: what.clasps ? history.clasps.length : 0, belts: what.belts ? history.belts.length : 0, pockets: what.pockets ? history.pockets.length : 0 };
     if (removed.clasps) history.commitClasps([]);
     if (removed.belts) history.commitBelts([]);
+    if (removed.pockets) history.commitPockets([]);
     return removed;
   };
   /**
@@ -409,7 +514,16 @@ export function useGarment(
     return { name: def.name, cut: def.cut, params: next };
   };
   /** The garment worn and the settings of every garment as they were left (Studio's memory): what is not of the catalogue any more is left out. */
-  const restore = (id: unknown, settings: unknown, savedId?: unknown) => {
+  const restore = (id: unknown, settings: unknown, savedId?: unknown, pockets?: unknown) => {
+    // The pockets put on garments of the catalogue, as the account kept them (pocketsByGarment): those that read as pockets.
+    if (pockets && typeof pockets === "object") {
+      const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+      const read = (list: unknown): Pocket[] =>
+        Array.isArray(list)
+          ? list.filter((p): p is Pocket => !!p && typeof p.piece === "string" && Array.isArray(p.at) && num(p.at[0]) && num(p.at[1]) && num(p.width) && num(p.height))
+          : [];
+      history.seedPockets(Object.fromEntries(Object.entries(pockets as Record<string, unknown>).map(([g, list]) => [g, read(list)]).filter(([, list]) => list.length)));
+    }
     if (settings && typeof settings === "object") {
       const kept: Record<string, GarmentParams> = {};
       for (const g of GARMENTS) {
@@ -469,6 +583,7 @@ export function useGarment(
     isModel: (id: string) => library.patterns.some((p) => p.id === id) || sharedLibrary.patterns.some((p) => p.id === id) || GARMENTS.some((g) => g.id === id),
     addClasp,
     addBelt,
+    addPocket,
     removeAccessories,
     allParams,
     restore,

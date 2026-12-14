@@ -1,5 +1,7 @@
 import Image from "next/image";
+import { messages } from "@/lib/i18n";
 import { CUT_LABELS, isWorn, type GarmentDef } from "@/lib/pattern/garments";
+import { useLanguage } from "./hooks/useT";
 import { Gloss } from "./Term";
 
 /** What stands for a garment that has no picture: a piece of a pattern, or — for a thing that is not worn — a cushion. */
@@ -49,8 +51,10 @@ export function GarmentCard({ garment, onPick }: { garment: GarmentDef; onPick: 
         onClick={onPick}
         className="shrink-0 rounded-full border border-ink px-3 py-1.5 text-xs font-medium transition-colors hover:bg-ink hover:text-white"
       >
-        Changer
+        {T[useLanguage()]}
       </button>
     </div>
   );
 }
+
+const T = messages({ fr: "Changer", en: "Change", es: "Cambiar" });

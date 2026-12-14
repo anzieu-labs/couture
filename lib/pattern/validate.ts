@@ -1,3 +1,11 @@
+import { messages, tr } from "../i18n";
+import { term } from "../i18n/terms";
+
+const ISSUES = messages({
+  fr: { issue: (piece: string, what: string) => `${piece} : ${what}`, crosses: "le contour se recoupe.", reversed: "le contour est retourné.", short: "un bord est réduit à moins de 5 mm." },
+  en: { issue: (piece: string, what: string) => `${piece}: ${what}`, crosses: "the outline crosses itself.", reversed: "the outline is turned inside out.", short: "an edge is shorter than 5 mm." },
+  es: { issue: (piece: string, what: string) => `${piece}: ${what}`, crosses: "el contorno se cruza consigo mismo.", reversed: "el contorno está invertido.", short: "un borde mide menos de 5 mm." },
+});
 import { polylineLength, type P2 } from "./curves";
 import type { Pattern, Piece } from "./types";
 
@@ -59,10 +67,11 @@ export function patternIssues(pattern: Pattern): PatternIssue[] {
     if (seen.has(piece.name)) continue;
     seen.add(piece.name);
     const pts = outline(piece);
-    const add = (message: string) => issues.push({ piece: piece.name, message: `${piece.name} : ${message}` });
-    if (selfCrosses(pts)) add("le contour se recoupe.");
-    else if (area(pts) <= 0) add("le contour est retourné.");
-    if (piece.edges.some((e) => e.allowance !== "none" && polylineLength(e.pts) < 0.5)) add("un bord est réduit à moins de 5 mm.");
+    const t = tr(ISSUES);
+    const add = (message: string) => issues.push({ piece: piece.name, message: t.issue(term(piece.name), message) });
+    if (selfCrosses(pts)) add(t.crosses);
+    else if (area(pts) <= 0) add(t.reversed);
+    if (piece.edges.some((e) => e.allowance !== "none" && polylineLength(e.pts) < 0.5)) add(t.short);
   }
   return issues;
 }

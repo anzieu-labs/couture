@@ -3,7 +3,9 @@
 import { useState } from "react";
 import type { Girth, GirthTargets } from "@/lib/avatar/fit";
 import type { Measurements } from "@/lib/avatar/measure";
+import { messages } from "@/lib/i18n";
 import { useUnits } from "./hooks/useSettings";
+import { useT } from "./hooks/useT";
 import { Gloss } from "./Term";
 
 interface Props {
@@ -17,16 +19,44 @@ interface Props {
 }
 
 /** The measurements and the range each can be set in (cm). */
-const FIELDS: { key: "stature" | Girth; label: string; min: number; max: number }[] = [
-  { key: "stature", label: "Stature", min: 150, max: 200 },
-  { key: "bust", label: "Poitrine", min: 60, max: 160 },
-  { key: "waist", label: "Taille", min: 50, max: 150 },
-  { key: "hips", label: "Hanches", min: 70, max: 160 },
+const FIELDS: { key: "stature" | Girth; min: number; max: number }[] = [
+  { key: "stature", min: 150, max: 200 },
+  { key: "bust", min: 60, max: 160 },
+  { key: "waist", min: 50, max: 150 },
+  { key: "hips", min: 70, max: 160 },
 ];
+
+const T = messages({
+  fr: {
+    labels: { stature: "Stature", bust: "Poitrine", waist: "Taille", hips: "Hanches" } as Record<"stature" | Girth, string>,
+    fitting: "Ajustement du corps…",
+    saturated: "Valeur hors de portée des ajustements : modifiez aussi la corpulence ou la musculature.",
+    help: (symbol: string) => `En ${symbol}. Saisissez une valeur pour la fixer ; le corps s'y adapte, même quand vous changez la silhouette.`,
+    pinned: "Valeur fixée — cliquer pour libérer",
+    release: (what: string) => `Libérer ${what}`,
+  },
+  en: {
+    labels: { stature: "Height", bust: "Bust", waist: "Waist", hips: "Hips" },
+    fitting: "Fitting the body…",
+    saturated: "Value out of the adjustments' reach: change the build or the muscle too.",
+    help: (symbol: string) => `In ${symbol}. Type a value to pin it; the body adapts to it, even when you change the silhouette.`,
+    pinned: "Pinned value — click to release",
+    release: (what: string) => `Release ${what}`,
+  },
+  es: {
+    labels: { stature: "Estatura", bust: "Pecho", waist: "Cintura", hips: "Cadera" },
+    fitting: "Ajustando el cuerpo…",
+    saturated: "Valor fuera del alcance de los ajustes: cambia también la complexión o la musculatura.",
+    help: (symbol: string) => `En ${symbol}. Escribe un valor para fijarlo; el cuerpo se adapta, aunque cambies la silueta.`,
+    pinned: "Valor fijado — haz clic para liberarlo",
+    release: (what: string) => `Liberar ${what}`,
+  },
+});
 
 /** Measurements, readable and editable: typing a girth pins it and the body is fitted to it. */
 export function MeasurementsCard({ measurements, statureCm, onStature, targets, onTargets, saturated, fitting }: Props) {
   const { symbol } = useUnits();
+  const t = useT(T);
   return (
     <div>
       <div className="grid grid-cols-4 divide-x divide-line rounded-lg border border-line bg-white/60 text-center">
@@ -36,7 +66,7 @@ export function MeasurementsCard({ measurements, statureCm, onStature, targets, 
           return (
             <Field
               key={f.key}
-              label={f.label}
+              label={t.labels[f.key]}
               min={f.min}
               max={f.max}
               value={measured}
@@ -53,11 +83,7 @@ export function MeasurementsCard({ measurements, statureCm, onStature, targets, 
         })}
       </div>
       <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-        {fitting
-          ? "Ajustement du corps…"
-          : saturated.length
-            ? "Valeur hors de portée des ajustements : modifiez aussi la corpulence ou la musculature."
-            : `En ${symbol}. Saisissez une valeur pour la fixer ; le corps s'y adapte, même quand vous changez la silhouette.`}
+        {fitting ? t.fitting : saturated.length ? t.saturated : t.help(symbol)}
       </p>
     </div>
   );
@@ -75,6 +101,7 @@ function Field(props: {
 }) {
   const { label, min, max, value, pinned, warn, onCommit, onUnpin } = props;
   const u = useUnits();
+  const t = useT(T);
   const [draft, setDraft] = useState<string | null>(null);
   // Shown and typed in the unit of the settings (whole cm, tenths of an inch); kept in cm.
   const shown = draft ?? (value ? u.number(value, 0) : "");
@@ -109,8 +136,8 @@ function Field(props: {
         <button
           type="button"
           onClick={onUnpin}
-          title="Valeur fixée — cliquer pour libérer"
-          aria-label={`Libérer ${label.toLowerCase()}`}
+          title={t.pinned}
+          aria-label={t.release(label.toLowerCase())}
           className="absolute right-1 top-1 text-ink hover:text-muted"
         >
           <svg viewBox="0 0 16 16" className="size-3" fill="currentColor" aria-hidden>

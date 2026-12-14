@@ -12,7 +12,9 @@
  * does not read the same in both units is given for each (`glossaryText`).
  */
 
+import { currentLanguage, localized, type Language } from "@/lib/i18n";
 import { noteLength, type Units } from "@/lib/units";
+import { GLOSSARY_TEXT } from "./glossary.i18n";
 
 /** The drawings (components/GlossaryFigure.tsx). */
 export type GlossaryFigureId =
@@ -439,6 +441,14 @@ export const GLOSSARY: GlossaryTerm[] = [
   },
 ];
 
+// In the language of the page (lib/i18n): the title, the forms and the texts of each word.
+for (const term of GLOSSARY) {
+  const other = GLOSSARY_TEXT[term.id];
+  if (!other) continue;
+  const of = (e: (typeof other)["en"]) => ({ title: e.title, match: e.match, text: e.text, note: e.note ?? term.note });
+  localized(term, { en: of(other.en), es: of(other.es) });
+}
+
 const BY_ID = new Map(GLOSSARY.map((t) => [t.id, t]));
 
 export const glossaryTerm = (id: string): GlossaryTerm | undefined => BY_ID.get(id);
@@ -455,7 +465,13 @@ export const glossaryText = (text: GlossaryText, units: Units): string =>
  * it holds ("chaîne et trame" before "chaîne"). Whole words only, and a letter is whatever
  * Unicode says is one: "plié" is not "pli".
  */
-const FORMS = new RegExp(`(?<![\\p{L}\\p{N}])(?:${GLOSSARY.map((t, i) => `(?<t${i}>${t.match})`).join("|")})(?![\\p{L}\\p{N}])`, "giu");
+const forms = new Map<Language, RegExp>();
+/** The forms of the words as they are written in the language of the page. */
+const formsOf = (language: Language) => {
+  if (!forms.has(language))
+    forms.set(language, new RegExp(`(?<![\\p{L}\\p{N}])(?:${GLOSSARY.map((t, i) => `(?<t${i}>${t.match})`).join("|")})(?![\\p{L}\\p{N}])`, "giu"));
+  return forms.get(language)!;
+};
 
 export interface GlossarySpan {
   text: string;
@@ -467,7 +483,7 @@ export interface GlossarySpan {
 export function glossarySpans(text: string): GlossarySpan[] {
   const spans: GlossarySpan[] = [];
   let at = 0;
-  for (const m of text.matchAll(FORMS)) {
+  for (const m of text.matchAll(formsOf(currentLanguage()))) {
     const key = Object.keys(m.groups ?? {}).find((k) => m.groups![k] !== undefined);
     if (!key) continue;
     if (m.index > at) spans.push({ text: text.slice(at, m.index) });

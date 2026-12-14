@@ -1,15 +1,18 @@
 "use client";
 
+import { accountDocument, saveDocument, useAccount } from "@/lib/account/client";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { DEFAULT_OPTIONS, type DigitizeOptions, type Plan } from "@/lib/embroidery/digitize";
 import type { DigitizeRequest, DigitizeResponse } from "@/lib/embroidery/digitize.worker";
 import { FORMATS, writeDesign, type FormatId } from "@/lib/embroidery/formats";
-import { DEFAULT_MACHINE, machineById, MACHINES, maxSize, type Hoop } from "@/lib/embroidery/machines";
+import { DEFAULT_MACHINE, hoopName, machineById, MACHINES, maxSize, transferOf, type Hoop } from "@/lib/embroidery/machines";
 import { pecName, type Design } from "@/lib/embroidery/pes";
 import { designOf } from "@/lib/embroidery/plan";
 import { hexRgb, PALETTES, rgbHex, type ThreadColor } from "@/lib/embroidery/threads";
 import type { EmbroideryPlacement } from "@/lib/viewer/EmbroideryDecal";
 import type { GarmentViewer } from "@/lib/viewer/GarmentViewer";
+import { LOCALE, messages, plural, tr, currentLanguage } from "@/lib/i18n";
+import { useLanguage } from "./hooks/useT";
 import { RangeField } from "./RangeField";
 import { Section } from "./Section";
 
@@ -18,8 +21,175 @@ const PX_MM = 0.2;
 
 const ANGLES = [0, 45, 90, 135];
 
+const T = messages({
+  fr: {
+    unreadable: "Cette image ne peut pas être lue. Essayez un PNG ou un JPEG.",
+    machine: "Machine",
+    machineLabel: "Machine à broder",
+    hoop: "Cadre",
+    hoopNote: (several: boolean, size: string, ext: string, transfer: string) => `Cadre ${several ? "choisi" : "de la machine"} : ${size} mm · fichier ${ext} · ${transfer}`,
+    image: "Image",
+    chooseImage: "Choisir une image",
+    imageNote: "PNG, JPEG, WebP… Un logo ou un dessin aux couleurs franches donne le meilleur résultat.",
+    preview: "Aperçu",
+    computing: "Calcul…",
+    enlarge: "Agrandir",
+    overlay: "Superposer l'image d'origine",
+    onGarment: "Sur le vêtement",
+    embroider: "Broder sur le vêtement",
+    embroiderNote: "Faites glisser le motif sur le vêtement en 3D pour le placer ; la taille se règle plus bas.",
+    rotation: "Rotation",
+    centre: "Ramener au milieu de la vue",
+    rotationNote: "La rotation ne sert qu'à l'aperçu : le fichier reste droit, c'est le tissu qu'on tourne dans le cadre.",
+    sizeAndStitches: "Taille et points",
+    size: "Taille (plus grand côté)",
+    hoopEnd: (cm: string, hoop: string) => `${cm} cm (cadre ${hoop} mm)`,
+    colours: "Couleurs",
+    threadsAtMost: (n: number) => `${n} ${plural(n, "fil", "fils")} au plus`,
+    density: "Densité",
+    spacing: (mm: string) => `${mm} mm entre les rangs`,
+    dense: "Dense",
+    light: "Léger",
+    stitchLength: "Longueur de point",
+    direction: "Direction des rangs",
+    noBackground: "Ne pas broder le fond",
+    noBackgroundNote: "La couleur qui borde l'image reste le tissu. Les zones transparentes ne sont jamais brodées.",
+    underlay: "Sous-couche",
+    underlayNote: "Des rangs légers en travers, sous le remplissage : il tient mieux le tissu et couvre mieux.",
+    threads: "Fils",
+    inOrder: "dans l'ordre de broderie",
+    threadColour: "Couleur de l'image / couleur du fil",
+    thread: (n: number) => `Fil ${n}`,
+    paletteNote: (palette: string) => `Numéros de la palette ${palette} : la machine affiche les mêmes à chaque changement de fil.`,
+    noColours: "Ce format ne garde pas les couleurs : la machine s'arrête à chaque changement de fil, dans cet ordre.",
+    keepsColours: "Le fichier garde ces couleurs telles quelles : choisissez le fil le plus proche dans votre boîte.",
+    file: "Fichier",
+    stitches: "Points",
+    changes: "Changements de fil",
+    jumps: "Sauts (fils à couper)",
+    duration: "Durée estimée",
+    format: "Format",
+    download: (ext: string) => `Télécharger le fichier .${ext}`,
+    forMachine: (machine: string, hoop: string) =>
+      `Pour la ${machine} : motif dans le cadre de ${hoop} mm, points de 0,3 à 7 mm, fil arrêté au début et à la fin de chaque passage. Le fichier est vérifié contre pyembroidery, la référence libre de ces formats.`,
+    send: (transfer: string) => `Pour l'envoyer à la machine : ${transfer}`,
+    trial: "C'est une numérisation automatique, pas le travail d'un numériseur : faites un essai sur une chute du même tissu, avec un entoilage de broderie.",
+    previewLabel: "Aperçu de la broderie",
+    defaultName: "broderie",
+  },
+  en: {
+    unreadable: "This image cannot be read. Try a PNG or a JPEG.",
+    machine: "Machine",
+    machineLabel: "Embroidery machine",
+    hoop: "Hoop",
+    hoopNote: (several: boolean, size: string, ext: string, transfer: string) => `${several ? "Chosen hoop" : "Machine's hoop"}: ${size} mm · ${ext} file · ${transfer}`,
+    image: "Image",
+    chooseImage: "Choose an image",
+    imageNote: "PNG, JPEG, WebP… A logo or a drawing in bold colours gives the best result.",
+    preview: "Preview",
+    computing: "Computing…",
+    enlarge: "Enlarge",
+    overlay: "Overlay the original image",
+    onGarment: "On the garment",
+    embroider: "Embroider on the garment",
+    embroiderNote: "Drag the design on the 3D garment to place it; the size is set below.",
+    rotation: "Rotation",
+    centre: "Bring back to the middle of the view",
+    rotationNote: "The rotation is only for the preview: the file stays straight, it is the fabric that is turned in the hoop.",
+    sizeAndStitches: "Size and stitches",
+    size: "Size (longest side)",
+    hoopEnd: (cm: string, hoop: string) => `${cm} cm (hoop ${hoop} mm)`,
+    colours: "Colours",
+    threadsAtMost: (n: number) => `${n} ${plural(n, "thread", "threads")} at most`,
+    density: "Density",
+    spacing: (mm: string) => `${mm} mm between rows`,
+    dense: "Dense",
+    light: "Light",
+    stitchLength: "Stitch length",
+    direction: "Row direction",
+    noBackground: "Do not embroider the background",
+    noBackgroundNote: "The colour around the image stays fabric. Transparent areas are never embroidered.",
+    underlay: "Underlay",
+    underlayNote: "Light rows crosswise, under the fill: it holds the fabric better and covers better.",
+    threads: "Threads",
+    inOrder: "in embroidery order",
+    threadColour: "Image colour / thread colour",
+    thread: (n: number) => `Thread ${n}`,
+    paletteNote: (palette: string) => `Numbers of the ${palette} palette: the machine shows the same ones at each thread change.`,
+    noColours: "This format does not keep the colours: the machine stops at each thread change, in this order.",
+    keepsColours: "The file keeps these colours as they are: choose the closest thread in your box.",
+    file: "File",
+    stitches: "Stitches",
+    changes: "Thread changes",
+    jumps: "Jumps (threads to trim)",
+    duration: "Estimated time",
+    format: "Format",
+    download: (ext: string) => `Download the .${ext} file`,
+    forMachine: (machine: string, hoop: string) =>
+      `For the ${machine}: design within the ${hoop} mm hoop, stitches from 0.3 to 7 mm, thread tied off at the start and end of each pass. The file is checked against pyembroidery, the free reference for these formats.`,
+    send: (transfer: string) => `To send it to the machine: ${transfer}`,
+    trial: "This is automatic digitizing, not a digitizer's work: do a test on a scrap of the same fabric, with an embroidery stabiliser.",
+    previewLabel: "Embroidery preview",
+    defaultName: "embroidery",
+  },
+  es: {
+    unreadable: "No se puede leer esta imagen. Prueba con un PNG o un JPEG.",
+    machine: "Máquina",
+    machineLabel: "Máquina de bordar",
+    hoop: "Bastidor",
+    hoopNote: (several: boolean, size: string, ext: string, transfer: string) => `Bastidor ${several ? "elegido" : "de la máquina"}: ${size} mm · archivo ${ext} · ${transfer}`,
+    image: "Imagen",
+    chooseImage: "Elegir una imagen",
+    imageNote: "PNG, JPEG, WebP… Un logotipo o un dibujo de colores francos da el mejor resultado.",
+    preview: "Vista previa",
+    computing: "Calculando…",
+    enlarge: "Ampliar",
+    overlay: "Superponer la imagen original",
+    onGarment: "En la prenda",
+    embroider: "Bordar en la prenda",
+    embroiderNote: "Arrastra el motivo sobre la prenda en 3D para colocarlo; el tamaño se ajusta más abajo.",
+    rotation: "Rotación",
+    centre: "Volver al centro de la vista",
+    rotationNote: "La rotación solo sirve para la vista previa: el archivo queda recto, es la tela la que se gira en el bastidor.",
+    sizeAndStitches: "Tamaño y puntadas",
+    size: "Tamaño (lado más largo)",
+    hoopEnd: (cm: string, hoop: string) => `${cm} cm (bastidor ${hoop} mm)`,
+    colours: "Colores",
+    threadsAtMost: (n: number) => `${n} ${plural(n, "hilo", "hilos")} como máximo`,
+    density: "Densidad",
+    spacing: (mm: string) => `${mm} mm entre pasadas`,
+    dense: "Denso",
+    light: "Ligero",
+    stitchLength: "Largo de puntada",
+    direction: "Dirección de las pasadas",
+    noBackground: "No bordar el fondo",
+    noBackgroundNote: "El color que rodea la imagen queda como tela. Las zonas transparentes nunca se bordan.",
+    underlay: "Capa base",
+    underlayNote: "Pasadas ligeras al través, bajo el relleno: sujeta mejor la tela y cubre mejor.",
+    threads: "Hilos",
+    inOrder: "en el orden de bordado",
+    threadColour: "Color de la imagen / color del hilo",
+    thread: (n: number) => `Hilo ${n}`,
+    paletteNote: (palette: string) => `Números de la paleta ${palette}: la máquina muestra los mismos en cada cambio de hilo.`,
+    noColours: "Este formato no guarda los colores: la máquina se detiene en cada cambio de hilo, en este orden.",
+    keepsColours: "El archivo guarda estos colores tal cual: elige el hilo más parecido de tu caja.",
+    file: "Archivo",
+    stitches: "Puntadas",
+    changes: "Cambios de hilo",
+    jumps: "Saltos (hilos que cortar)",
+    duration: "Duración estimada",
+    format: "Formato",
+    download: (ext: string) => `Descargar el archivo .${ext}`,
+    forMachine: (machine: string, hoop: string) =>
+      `Para la ${machine}: motivo dentro del bastidor de ${hoop} mm, puntadas de 0,3 a 7 mm, hilo rematado al principio y al final de cada pasada. El archivo se comprueba con pyembroidery, la referencia libre de estos formatos.`,
+    send: (transfer: string) => `Para enviarlo a la máquina: ${transfer}`,
+    trial: "Es una digitalización automática, no el trabajo de un digitalizador: haz una prueba en un retal de la misma tela, con entretela de bordado.",
+    previewLabel: "Vista previa del bordado",
+    defaultName: "bordado",
+  },
+});
+
 /** The machine chosen, kept in this browser. */
-const MACHINE_KEY = "couture.embroidery.machine";
 
 type Settings = typeof DEFAULT_OPTIONS & { size: number };
 
@@ -44,20 +214,25 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
   const [machineId, setMachineId] = useState(DEFAULT_MACHINE.id);
   const [hoopIndex, setHoopIndex] = useState(0);
   const [formatChoice, setFormatChoice] = useState<FormatId | null>(null);
+  const language = useLanguage();
+  const t = T[language];
   const machine = machineById(machineId);
   const hoop: Hoop = machine.hoops[Math.min(hoopIndex, machine.hoops.length - 1)];
   const format: FormatId = formatChoice && machine.formats.includes(formatChoice) ? formatChoice : machine.formats[0];
   const paletteId = FORMATS[format].palette;
+  // The machine kept on the account (lib/account/client.ts), read once it has come.
+  const { status: accountStatus } = useAccount();
   useEffect(() => {
-    const saved = localStorage.getItem(MACHINE_KEY);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from this browser after mounting
-    if (saved && MACHINES.some((m) => m.id === saved)) setMachineId(saved);
-  }, []);
+    if (accountStatus === "loading") return;
+    const saved = (accountDocument("embroidery") as { machine?: unknown } | undefined)?.machine;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once the account is there
+    if (typeof saved === "string" && MACHINES.some((m) => m.id === saved)) setMachineId(saved);
+  }, [accountStatus]);
   const chooseMachine = (id: string) => {
     setMachineId(id);
     setHoopIndex(0);
     setFormatChoice(null);
-    localStorage.setItem(MACHINE_KEY, id);
+    saveDocument("embroidery", { machine: id });
   };
   const [plan, setPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
@@ -134,7 +309,7 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
         return { name: file.name, bitmap, url: URL.createObjectURL(file) };
       });
     } catch {
-      setError("Cette image ne peut pas être lue. Essayez un PNG ou un JPEG.");
+      setError(tr(T).unreadable);
     }
   };
 
@@ -175,12 +350,12 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
   const brands = [...new Set(MACHINES.map((m) => m.brand))];
   return (
     <>
-      <Section title="Machine">
+      <Section title={t.machine}>
         <select
           value={machine.id}
           onChange={(e) => chooseMachine(e.target.value)}
           className="w-full rounded-md border border-line bg-white/70 px-2 py-2 text-sm outline-none focus:border-ink"
-          aria-label="Machine à broder"
+          aria-label={t.machineLabel}
         >
           {brands.map((brand) => (
             <optgroup key={brand} label={brand}>
@@ -193,7 +368,7 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
           ))}
         </select>
         {machine.hoops.length > 1 && (
-          <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Cadre">
+          <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={t.hoop}>
             {machine.hoops.map((h, i) => (
               <button
                 key={h.name}
@@ -202,17 +377,17 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
                 aria-pressed={h === hoop}
                 className="rounded-full border border-line px-3 py-1 text-xs font-medium text-muted transition-colors hover:text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-white"
               >
-                {h.name}
+                {hoopName(h)}
               </button>
             ))}
           </div>
         )}
         <p className="mt-2 text-[11px] leading-relaxed text-muted">
-          Cadre {machine.hoops.length > 1 ? "choisi" : "de la machine"} : {hoop.w} × {hoop.h} mm · fichier {FORMATS[format].ext.toUpperCase()} · {machine.transfer}
+          {t.hoopNote(machine.hoops.length > 1, `${hoop.w} × ${hoop.h}`, FORMATS[format].ext.toUpperCase(), transferOf(machine))}
         </p>
       </Section>
 
-      <Section title="Image">
+      <Section title={t.image}>
         <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-line bg-white/60 p-3 transition-colors hover:border-ink">
           {picture ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -225,8 +400,8 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
             </span>
           )}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold">{picture ? picture.name : "Choisir une image"}</span>
-            <span className="block text-[11px] text-muted">PNG, JPEG, WebP… Un logo ou un dessin aux couleurs franches donne le meilleur résultat.</span>
+            <span className="block truncate text-sm font-semibold">{picture ? picture.name : t.chooseImage}</span>
+            <span className="block text-[11px] text-muted">{t.imageNote}</span>
           </span>
           <input type="file" accept="image/*" className="sr-only" onChange={(e) => void open(e.target.files?.[0])} />
         </label>
@@ -234,28 +409,28 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
 
       {picture && dims && (
         <>
-          <Section title="Aperçu" aside={busy ? "Calcul…" : summary ? `${fmt(summary.widthMm)} × ${fmt(summary.heightMm)} mm` : undefined}>
-            <button type="button" onClick={() => setLarge(true)} className="block w-full" title="Agrandir">
+          <Section title={t.preview} aside={busy ? t.computing : summary ? `${fmt(summary.widthMm)} × ${fmt(summary.heightMm)} mm` : undefined}>
+            <button type="button" onClick={() => setLarge(true)} className="block w-full" title={t.enlarge}>
               <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} className="aspect-square w-full rounded-xl ring-1 ring-line" />
             </button>
             <label className="mt-2 flex items-center gap-2 text-xs">
               <input type="checkbox" checked={showImage} onChange={(e) => setShowImage(e.target.checked)} className="accent-ink" />
-              Superposer l&apos;image d&apos;origine
+              {t.overlay}
             </label>
           </Section>
 
-          <Section title="Sur le vêtement">
+          <Section title={t.onGarment}>
             <label className="flex items-start gap-2 text-xs">
               <input type="checkbox" checked={onGarment} onChange={(e) => setOnGarment(e.target.checked)} className="mt-0.5 accent-ink" />
               <span>
-                <span className="font-medium">Broder sur le vêtement</span>
-                <span className="block text-[11px] text-muted">Faites glisser le motif sur le vêtement en 3D pour le placer ; la taille se règle plus bas.</span>
+                <span className="font-medium">{t.embroider}</span>
+                <span className="block text-[11px] text-muted">{t.embroiderNote}</span>
               </span>
             </label>
             {onGarment && (
               <div className="mt-4 space-y-3">
                 <RangeField
-                  label="Rotation"
+                  label={t.rotation}
                   value={placement?.angle ?? 0}
                   min={-180}
                   max={180}
@@ -270,46 +445,46 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
                   onClick={() => setPlacement(null)}
                   className="rounded-full border border-line px-3 py-1.5 text-xs font-medium transition-colors hover:border-ink"
                 >
-                  Ramener au milieu de la vue
+                  {t.centre}
                 </button>
                 <p className="text-[11px] leading-relaxed text-muted">
-                  La rotation ne sert qu&apos;à l&apos;aperçu : le fichier reste droit, c&apos;est le tissu qu&apos;on tourne dans le cadre.
+                  {t.rotationNote}
                 </p>
               </div>
             )}
           </Section>
 
-          <Section title="Taille et points">
+          <Section title={t.sizeAndStitches}>
             <div className="space-y-4">
               <RangeField
-                label="Taille (plus grand côté)"
+                label={t.size}
                 value={size}
                 min={20}
                 max={largest}
                 onChange={(size) => set({ size })}
                 display={`${fmt(dims.w)} × ${fmt(dims.h)} mm`}
-                ends={["2 cm", `${fmt(largest / 10)} cm (cadre ${hoop.w} × ${hoop.h} mm)`]}
+                ends={["2 cm", t.hoopEnd(fmt(largest / 10), `${hoop.w} × ${hoop.h}`)]}
               />
               <RangeField
-                label="Couleurs"
+                label={t.colours}
                 value={settings.colors}
                 min={1}
                 max={8}
                 onChange={(colors) => set({ colors })}
-                display={`${settings.colors} fil${settings.colors > 1 ? "s" : ""} au plus`}
+                display={t.threadsAtMost(settings.colors)}
               />
               <RangeField
-                label="Densité"
+                label={t.density}
                 value={settings.spacing}
                 min={0.3}
                 max={0.7}
                 step={0.05}
                 onChange={(spacing) => set({ spacing })}
-                display={`${fmt(settings.spacing, 2)} mm entre les rangs`}
-                ends={["Dense", "Léger"]}
+                display={t.spacing(fmt(settings.spacing, 2))}
+                ends={[t.dense, t.light]}
               />
               <RangeField
-                label="Longueur de point"
+                label={t.stitchLength}
                 value={settings.stitchLength}
                 min={2}
                 max={5}
@@ -318,8 +493,8 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
                 display={`${fmt(settings.stitchLength)} mm`}
               />
               <div>
-                <span className="mb-1 block text-xs font-medium">Direction des rangs</span>
-                <div className="inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label="Direction des rangs">
+                <span className="mb-1 block text-xs font-medium">{t.direction}</span>
+                <div className="inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label={t.direction}>
                   {ANGLES.map((a) => (
                     <button
                       key={a}
@@ -336,47 +511,47 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
               <label className="flex items-start gap-2 text-xs">
                 <input type="checkbox" checked={settings.removeBackground} onChange={(e) => set({ removeBackground: e.target.checked })} className="mt-0.5 accent-ink" />
                 <span>
-                  <span className="font-medium">Ne pas broder le fond</span>
-                  <span className="block text-[11px] text-muted">La couleur qui borde l&apos;image reste le tissu. Les zones transparentes ne sont jamais brodées.</span>
+                  <span className="font-medium">{t.noBackground}</span>
+                  <span className="block text-[11px] text-muted">{t.noBackgroundNote}</span>
                 </span>
               </label>
               <label className="flex items-start gap-2 text-xs">
                 <input type="checkbox" checked={settings.underlay} onChange={(e) => set({ underlay: e.target.checked })} className="mt-0.5 accent-ink" />
                 <span>
-                  <span className="font-medium">Sous-couche</span>
-                  <span className="block text-[11px] text-muted">Des rangs légers en travers, sous le remplissage : il tient mieux le tissu et couvre mieux.</span>
+                  <span className="font-medium">{t.underlay}</span>
+                  <span className="block text-[11px] text-muted">{t.underlayNote}</span>
                 </span>
               </label>
             </div>
           </Section>
 
           {plan && plan.layers.length > 0 && (
-            <Section title="Fils" aside="dans l'ordre de broderie">
+            <Section title={t.threads} aside={t.inOrder}>
               <ol className="space-y-2">
                 {plan.layers.map((layer, i) => {
-                  const t = threads[i];
+                  const th = threads[i];
                   const palette = paletteId ? PALETTES[paletteId].threads : null;
                   return (
                     <li key={i} className="flex items-center gap-2.5 text-xs">
                       <span className="w-4 shrink-0 tabular-nums text-muted">{i + 1}</span>
                       <span
                         className="size-6 shrink-0 rounded-full ring-1 ring-line"
-                        style={{ background: `linear-gradient(135deg, rgb(${layer.rgb.join(",")}) 50%, ${rgbHex(t.rgb)} 50%)` }}
-                        title="Couleur de l'image / couleur du fil"
+                        style={{ background: `linear-gradient(135deg, rgb(${layer.rgb.join(",")}) 50%, ${rgbHex(th.rgb)} 50%)` }}
+                        title={t.threadColour}
                       />
                       {palette ? (
                         <select
-                          value={t.code}
+                          value={th.code}
                           onChange={(e) => {
                             const p = palette.find((b) => b.code === Number(e.target.value))!;
                             setChosen((c) => ({ ...c, [i]: { rgb: p.rgb, code: p.code } }));
                           }}
                           className="min-w-0 flex-1 rounded-md border border-line bg-white/70 px-2 py-1.5 text-xs outline-none focus:border-ink"
-                          aria-label={`Fil ${i + 1}`}
+                          aria-label={t.thread(i + 1)}
                         >
                           {palette.map((b) => (
                             <option key={b.code} value={b.code}>
-                              {b.catalog ?? b.code} · {b.fr}
+                              {b.catalog ?? b.code} · {language === "fr" ? b.fr : b.name}
                             </option>
                           ))}
                         </select>
@@ -384,12 +559,12 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
                         <label className="flex min-w-0 flex-1 items-center gap-2">
                           <input
                             type="color"
-                            value={rgbHex(t.rgb)}
+                            value={rgbHex(th.rgb)}
                             onChange={(e) => setChosen((c) => ({ ...c, [i]: { rgb: hexRgb(e.target.value) } }))}
                             className="h-7 w-10 cursor-pointer rounded border border-line bg-white/70"
-                            aria-label={`Fil ${i + 1}`}
+                            aria-label={t.thread(i + 1)}
                           />
-                          <span className="font-mono text-muted">{rgbHex(t.rgb)}</span>
+                          <span className="font-mono text-muted">{rgbHex(th.rgb)}</span>
                         </label>
                       )}
                       <span className="w-14 shrink-0 text-right tabular-nums text-muted">{fmt(layer.area / 100)} cm²</span>
@@ -398,25 +573,21 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
                 })}
               </ol>
               <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                {paletteId
-                  ? `Numéros de la palette ${PALETTES[paletteId].label} : la machine affiche les mêmes à chaque changement de fil.`
-                  : format === "exp" || format === "dst"
-                    ? "Ce format ne garde pas les couleurs : la machine s'arrête à chaque changement de fil, dans cet ordre."
-                    : "Le fichier garde ces couleurs telles quelles : choisissez le fil le plus proche dans votre boîte."}
+                {paletteId ? t.paletteNote(PALETTES[paletteId].label) : format === "exp" || format === "dst" ? t.noColours : t.keepsColours}
               </p>
             </Section>
           )}
 
           {summary && (
-            <Section title="Fichier">
+            <Section title={t.file}>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                <dt className="text-muted">Points</dt>
-                <dd className="text-right tabular-nums">{summary.stitches.toLocaleString("fr-FR")}</dd>
-                <dt className="text-muted">Changements de fil</dt>
+                <dt className="text-muted">{t.stitches}</dt>
+                <dd className="text-right tabular-nums">{summary.stitches.toLocaleString(LOCALE[language])}</dd>
+                <dt className="text-muted">{t.changes}</dt>
                 <dd className="text-right tabular-nums">{Math.max(0, summary.colors - 1)}</dd>
-                <dt className="text-muted">Sauts (fils à couper)</dt>
+                <dt className="text-muted">{t.jumps}</dt>
                 <dd className="text-right tabular-nums">{summary.jumps}</dd>
-                <dt className="text-muted">Durée estimée</dt>
+                <dt className="text-muted">{t.duration}</dt>
                 <dd className="text-right tabular-nums">≈ {summary.minutes} min</dd>
               </dl>
               {summary.problems.map((p) => (
@@ -426,7 +597,7 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
               ))}
               {machine.formats.length > 1 && (
                 <label className="mt-4 block text-xs">
-                  <span className="font-medium">Format</span>
+                  <span className="font-medium">{t.format}</span>
                   <select
                     value={format}
                     onChange={(e) => setFormatChoice(e.target.value as FormatId)}
@@ -446,18 +617,12 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
                 disabled={blocked || busy}
                 className="mt-4 w-full rounded-full bg-ink px-4 py-2.5 text-sm font-medium text-white transition-opacity disabled:opacity-40"
               >
-                Télécharger le fichier .{FORMATS[format].ext.toUpperCase()}
+                {t.download(FORMATS[format].ext.toUpperCase())}
               </button>
               <div className="mt-3 space-y-2 text-[11px] leading-relaxed text-muted">
-                <p>
-                  Pour la {machine.brand} {machine.model} : motif dans le cadre de {hoop.w} × {hoop.h} mm, points de 0,3 à 7 mm, fil arrêté au début et
-                  à la fin de chaque passage. Le fichier est vérifié contre pyembroidery, la référence libre de ces formats.
-                </p>
-                <p>Pour l&apos;envoyer à la machine : {machine.transfer}</p>
-                <p>
-                  C&apos;est une numérisation automatique, pas le travail d&apos;un numériseur : faites un essai sur une chute du même tissu, avec un
-                  entoilage de broderie.
-                </p>
+                <p>{t.forMachine(`${machine.brand} ${machine.model}`, `${hoop.w} × ${hoop.h}`)}</p>
+                <p>{t.send(transferOf(machine))}</p>
+                <p>{t.trial}</p>
               </div>
             </Section>
           )}
@@ -467,7 +632,7 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">{error}</p>}
 
       {large && picture && dims && (
-        <div className="fixed inset-0 z-40 grid place-items-center bg-ink/60 p-4" onClick={() => setLarge(false)} role="dialog" aria-label="Aperçu de la broderie">
+        <div className="fixed inset-0 z-40 grid place-items-center bg-ink/60 p-4" onClick={() => setLarge(false)} role="dialog" aria-label={t.previewLabel}>
           <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} className="aspect-square w-[min(90vw,90vh)] rounded-2xl" />
         </div>
       )}
@@ -475,9 +640,9 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
   );
 }
 
-const fmt = (v: number, digits = 1) => v.toLocaleString("fr-FR", { maximumFractionDigits: digits });
-const baseName = (name: string) => name.replace(/\.[^.]+$/, "") || "broderie";
-const fileSafe = (name: string) => name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w-]+/g, "_").slice(0, 40) || "broderie";
+const fmt = (v: number, digits = 1) => v.toLocaleString(LOCALE[currentLanguage()], { maximumFractionDigits: digits });
+const baseName = (name: string) => name.replace(/\.[^.]+$/, "") || tr(T).defaultName;
+const fileSafe = (name: string) => name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w-]+/g, "_").slice(0, 40) || tr(T).defaultName;
 
 /**
  * The stitches as they will be sewn, on the machine's hoop: each thread in its colour, a

@@ -2,8 +2,12 @@
 
 import { getToolName, isTextUIPart, isToolUIPart } from "ai";
 import { useEffect, useRef, useState } from "react";
+import { useAccount } from "@/lib/account/client";
 import { callLabel } from "@/lib/assistant/tools";
+import { LOCALE, messages, plural } from "@/lib/i18n";
+import { SignInButton } from "./AccountButton";
 import type { Assistant } from "./hooks/useAssistant";
+import { useLanguage } from "./hooks/useT";
 import { Gloss } from "./Term";
 
 interface Props {
@@ -11,24 +15,112 @@ interface Props {
   onClose: () => void;
 }
 
-/** What to ask, shown while the conversation is empty. */
-const IDEAS = ["Rends-le plus grand et plus mince", "Passe-le en lin, couleur sauge", "Mets-lui une robe et fais-le marcher", "Dessine un sweat à capuche ample"];
+const T = messages({
+  fr: {
+    /** What to ask, shown while the conversation is empty. */
+    ideas: ["Rends-le plus grand et plus mince", "Passe-le en lin, couleur sauge", "Mets-lui une robe et fais-le marcher", "Dessine un sweat à capuche ample"],
+    title: "Assistant",
+    subtitle: "Règle le mannequin, le tissu et le vêtement pour vous.",
+    historyTitle: "Vos conversations précédentes",
+    history: "Historique",
+    newTitle: "Commencer une autre conversation : celle-ci reste dans l'historique",
+    new: "Nouvelle",
+    fold: "Replier l'assistant",
+    foldShort: "Replier",
+    kept: "Vos conversations, la plus récente d'abord.",
+    messages: (n: number) => `${n} ${plural(n, "message", "messages")}`,
+    current: " · en cours",
+    forget: (title: string) => `Oublier la conversation « ${title} »`,
+    forgetShort: "Oublier cette conversation",
+    none: "Aucune conversation gardée.",
+    log: "Conversation avec l'assistant",
+    intro: "Dites ce que vous voulez voir : la stature ou la corpulence du mannequin, sa pose, le tissu, le vêtement et ses réglages. L'assistant ne parle que de couture.",
+    introSaved: "Vos conversations sont enregistrées sur votre compte.",
+    signIn: "Connectez-vous pour parler à l'assistant : il règle le mannequin, le tissu et le vêtement pour vous, et dessine des patrons. Il est réservé aux personnes connectées, dans une limite quotidienne.",
+    working: "L'assistant travaille sur le vêtement…",
+    thinking: "L'assistant réfléchit…",
+    placeholder: "Demander un réglage…",
+    message: "Message à l'assistant",
+    stop: "Arrêter",
+    send: "Envoyer",
+  },
+  en: {
+    ideas: ["Make them taller and slimmer", "Switch to linen, sage colour", "Put a dress on them and make them walk", "Draw a loose hoodie"],
+    title: "Assistant",
+    subtitle: "Sets the mannequin, the fabric and the garment for you.",
+    historyTitle: "Your previous conversations",
+    history: "History",
+    newTitle: "Start another conversation: this one stays in the history",
+    new: "New",
+    fold: "Fold the assistant away",
+    foldShort: "Fold",
+    kept: "Your conversations, most recent first.",
+    messages: (n: number) => `${n} ${plural(n, "message", "messages")}`,
+    current: " · current",
+    forget: (title: string) => `Forget the conversation “${title}”`,
+    forgetShort: "Forget this conversation",
+    none: "No conversation kept.",
+    log: "Conversation with the assistant",
+    intro: "Say what you want to see: the mannequin's height or build, its pose, the fabric, the garment and its settings. The assistant only talks about sewing.",
+    introSaved: "Your conversations are saved to your account.",
+    signIn: "Sign in to talk to the assistant: it sets the mannequin, the fabric and the garment for you, and draws patterns. It is for signed-in people only, within a daily limit.",
+    working: "The assistant is working on the garment…",
+    thinking: "The assistant is thinking…",
+    placeholder: "Ask for a change…",
+    message: "Message to the assistant",
+    stop: "Stop",
+    send: "Send",
+  },
+  es: {
+    ideas: ["Hazlo más alto y más delgado", "Pásalo a lino, color salvia", "Ponle un vestido y hazlo caminar", "Dibuja una sudadera con capucha holgada"],
+    title: "Asistente",
+    subtitle: "Ajusta el maniquí, la tela y la prenda por ti.",
+    historyTitle: "Tus conversaciones anteriores",
+    history: "Historial",
+    newTitle: "Empezar otra conversación: esta se queda en el historial",
+    new: "Nueva",
+    fold: "Plegar el asistente",
+    foldShort: "Plegar",
+    kept: "Tus conversaciones, la más reciente primero.",
+    messages: (n: number) => `${n} ${plural(n, "mensaje", "mensajes")}`,
+    current: " · en curso",
+    forget: (title: string) => `Olvidar la conversación «${title}»`,
+    forgetShort: "Olvidar esta conversación",
+    none: "Ninguna conversación guardada.",
+    log: "Conversación con el asistente",
+    intro: "Di lo que quieres ver: la estatura o la complexión del maniquí, su pose, la tela, la prenda y sus ajustes. El asistente solo habla de costura.",
+    introSaved: "Tus conversaciones se guardan en tu cuenta.",
+    signIn: "Inicia sesión para hablar con el asistente: ajusta el maniquí, la tela y la prenda por ti, y dibuja patrones. Está reservado a las personas conectadas, con un límite diario.",
+    working: "El asistente está trabajando en la prenda…",
+    thinking: "El asistente está pensando…",
+    placeholder: "Pedir un ajuste…",
+    message: "Mensaje para el asistente",
+    stop: "Detener",
+    send: "Enviar",
+  },
+});
 
 /** When a conversation was last added to: the time today, else the day. */
-function when(at: number): string {
+function when(at: number, locale: string): string {
   const date = new Date(at), now = new Date();
   const today = date.toDateString() === now.toDateString();
-  return today ? date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString("fr-FR", { day: "numeric", month: "short", ...(date.getFullYear() !== now.getFullYear() && { year: "numeric" }) });
+  return today ? date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString(locale, { day: "numeric", month: "short", ...(date.getFullYear() !== now.getFullYear() && { year: "numeric" }) });
 }
 
 /**
  * The assistant's conversation (lib/assistant/tools.ts), a column kept open beside the 3D
  * view: the user's messages, the assistant's answers, and — between them — what it set in the
  * workshop, each as a line that is ticked once done. Its header opens the history: the
- * conversations kept in this browser (hooks/useAssistant.ts), to take up again or to forget.
+ * conversations kept on the account (hooks/useAssistant.ts), to take up again or to forget.
+ * Only for the signed-in: someone not signed in is asked to sign in (the AI is theirs to use
+ * within a daily allowance, app/api/assistant).
  */
 export function AssistantPanel({ assistant, onClose }: Props) {
   const { messages, busy, error } = assistant;
+  const language = useLanguage();
+  const t = T[language];
+  const account = useAccount();
+  const guest = account.status === "guest";
   const [draft, setDraft] = useState("");
   const [browsing, setBrowsing] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -49,34 +141,34 @@ export function AssistantPanel({ assistant, onClose }: Props) {
     <div className="flex h-full min-h-0 flex-col bg-panel">
       <header className="flex items-center gap-2 border-b border-line px-4 py-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold tracking-tight">Assistant</h2>
-          <p className="truncate text-[11px] text-muted">Règle le mannequin, le tissu et le vêtement pour vous.</p>
+          <h2 className="text-sm font-semibold tracking-tight">{t.title}</h2>
+          <p className="truncate text-[11px] text-muted">{t.subtitle}</p>
         </div>
-        {assistant.conversations.length > 0 && (
+        {!guest && assistant.conversations.length > 0 && (
           <button
             type="button"
             onClick={() => setBrowsing((b) => !b)}
             aria-pressed={browsing}
-            title="Les conversations précédentes, gardées dans ce navigateur"
+            title={t.historyTitle}
             className="rounded-full border border-line px-2.5 py-1 text-[11px] font-medium text-muted transition-colors hover:border-ink hover:text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-white"
           >
-            Historique
+            {t.history}
           </button>
         )}
-        {(messages.length > 0 || browsing) && (
+        {!guest && (messages.length > 0 || browsing) && (
           <button
             type="button"
             onClick={() => {
               assistant.clear();
               setBrowsing(false);
             }}
-            title="Commencer une autre conversation : celle-ci reste dans l'historique"
+            title={t.newTitle}
             className="rounded-full border border-line px-2.5 py-1 text-[11px] font-medium text-muted transition-colors hover:border-ink hover:text-ink"
           >
-            Nouvelle
+            {t.new}
           </button>
         )}
-        <button type="button" onClick={onClose} aria-label="Replier l'assistant" title="Replier" className="grid size-7 shrink-0 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink">
+        <button type="button" onClick={onClose} aria-label={t.fold} title={t.foldShort} className="grid size-7 shrink-0 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink">
           <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
             <path d="M8 5l5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -85,7 +177,7 @@ export function AssistantPanel({ assistant, onClose }: Props) {
 
       {browsing && (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-          <p className="px-1 pb-2 text-[11px] leading-snug text-muted">Conversations gardées dans ce navigateur, la plus récente d&apos;abord.</p>
+          <p className="px-1 pb-2 text-[11px] leading-snug text-muted">{t.kept}</p>
           <ul className="space-y-1">
             {assistant.conversations.map((c) => (
               <li key={c.id} className="group flex items-stretch gap-1">
@@ -100,15 +192,15 @@ export function AssistantPanel({ assistant, onClose }: Props) {
                 >
                   <span className="block truncate text-xs font-medium">{c.title}</span>
                   <span className="block text-[10.5px] text-muted">
-                    {when(c.updatedAt)} · {c.messages.filter((m) => m.role === "user").length} message{c.messages.filter((m) => m.role === "user").length > 1 ? "s" : ""}
-                    {c.id === assistant.current ? " · en cours" : ""}
+                    {when(c.updatedAt, LOCALE[language])} · {t.messages(c.messages.filter((m) => m.role === "user").length)}
+                    {c.id === assistant.current ? t.current : ""}
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => assistant.forget(c.id)}
-                  aria-label={`Oublier la conversation « ${c.title} »`}
-                  title="Oublier cette conversation"
+                  aria-label={t.forget(c.title)}
+                  title={t.forgetShort}
                   className="grid w-7 shrink-0 place-items-center rounded-lg text-muted opacity-60 transition hover:bg-white/70 hover:text-[#b2442f] hover:opacity-100"
                 >
                   ×
@@ -116,18 +208,24 @@ export function AssistantPanel({ assistant, onClose }: Props) {
               </li>
             ))}
           </ul>
-          {assistant.conversations.length === 0 && <p className="px-1 text-xs text-muted">Aucune conversation gardée.</p>}
+          {assistant.conversations.length === 0 && <p className="px-1 text-xs text-muted">{t.none}</p>}
         </div>
       )}
 
-      <div className={`min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 ${browsing ? "hidden" : ""}`} role="log" aria-live="polite" aria-label="Conversation avec l'assistant">
-        {messages.length === 0 && (
+      <div className={`min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 ${browsing ? "hidden" : ""}`} role="log" aria-live="polite" aria-label={t.log}>
+        {messages.length === 0 && guest && (
+          <div className="space-y-3">
+            <p className="text-xs leading-relaxed text-muted">{t.signIn}</p>
+            <SignInButton className="inline-flex h-9 items-center gap-2 rounded-full bg-ink px-4 text-xs font-semibold text-white transition-opacity hover:opacity-90" />
+          </div>
+        )}
+        {messages.length === 0 && !guest && (
           <div className="space-y-3">
             <p className="text-xs leading-relaxed text-muted">
-              Dites ce que vous voulez voir : la stature ou la corpulence du mannequin, sa pose, le tissu, le vêtement et ses réglages. Vos conversations et vos réglages sont gardés dans ce navigateur, sans compte.
+              {t.intro} {account.saving ? t.introSaved : ""}
             </p>
             <div className="flex flex-col items-start gap-1.5">
-              {IDEAS.map((idea) => (
+              {t.ideas.map((idea) => (
                 <button key={idea} type="button" onClick={() => send(idea)} className="rounded-full border border-line bg-white/70 px-3 py-1.5 text-left text-xs transition-colors hover:border-ink">
                   {idea}
                 </button>
@@ -169,7 +267,7 @@ export function AssistantPanel({ assistant, onClose }: Props) {
         )}
         {waiting && (
           <p className="pl-1 text-[11px] text-muted" role="status">
-            {assistant.working ? "L'assistant travaille sur le vêtement…" : "L'assistant réfléchit…"}
+            {assistant.working ? t.working : t.thinking}
           </p>
         )}
         {error && (
@@ -181,7 +279,7 @@ export function AssistantPanel({ assistant, onClose }: Props) {
       </div>
 
       <form
-        className={`border-t border-line p-3 ${browsing ? "hidden" : ""}`}
+        className={`border-t border-line p-3 ${browsing || guest ? "hidden" : ""}`}
         onSubmit={(e) => {
           e.preventDefault();
           send(draft);
@@ -199,16 +297,16 @@ export function AssistantPanel({ assistant, onClose }: Props) {
             }}
             rows={Math.min(5, Math.max(1, draft.split("\n").length))}
             maxLength={1000}
-            placeholder="Demander un réglage…"
-            aria-label="Message à l'assistant"
+            placeholder={t.placeholder}
+            aria-label={t.message}
             className="min-h-7 flex-1 resize-none bg-transparent py-1 text-xs leading-relaxed outline-none placeholder:text-muted"
           />
           {busy ? (
             <button type="button" onClick={() => void assistant.stop()} className="shrink-0 rounded-full border border-ink px-3 py-1.5 text-[11px] font-medium transition-colors hover:bg-ink hover:text-white">
-              Arrêter
+              {t.stop}
             </button>
           ) : (
-            <button type="submit" disabled={!draft.trim()} aria-label="Envoyer" className="grid size-7 shrink-0 place-items-center rounded-full bg-ink text-white transition-opacity hover:opacity-90 disabled:opacity-30">
+            <button type="submit" disabled={!draft.trim()} aria-label={t.send} className="grid size-7 shrink-0 place-items-center rounded-full bg-ink text-white transition-opacity hover:opacity-90 disabled:opacity-30">
               <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
                 <path d="M10 15V5M5.5 9.5 10 5l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>

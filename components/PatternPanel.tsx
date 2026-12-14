@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { download, exportDxf, exportPdf, exportSvg, isPaper, MAX_REDUCE, MINI_ALLOWANCE, miniAllowances, miniature, PAPER_IDS, PAPERS, type ExportOptions } from "@/lib/pattern/export";
 import { cutPieces } from "@/lib/pattern/markings";
 import { layoutRow, pieceBlock, type Prim } from "@/lib/pattern/sheet";
+import { messages, plural } from "@/lib/i18n";
+import { term } from "@/lib/i18n/terms";
 import { CUT_LABELS, isWorn, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
 import type { DxfImport } from "@/lib/pattern/import/dxf";
 import type { BodyMeasures, Pattern } from "@/lib/pattern/types";
@@ -13,16 +15,196 @@ import { MarkerSection, useMarker, type FabricChoice } from "./MarkerSection";
 import { RangeField } from "./RangeField";
 import { seamColor, seamLegend } from "./seamColors";
 import { Section } from "./Section";
+import { useT } from "./hooks/useT";
 import { Gloss } from "./Term";
+
+const T = messages({
+  fr: {
+    steps: { coupe: "Coupe", decoupe: "Découpe", export: "Export" } as Record<PatternStep, string>,
+    patternOf: (name: string) => `Patron : ${name}`,
+    fold: " (pli)",
+    exports: {
+      pdf: "À l'échelle 1, tuilé sur des pages à assembler",
+      svg: "Planche unique à l'échelle 1 (traceur, découpe)",
+      dxf: "Pièces entières, pour CLO, Gerber, Optitex…",
+    } as Record<"pdf" | "svg" | "dxf", string>,
+    pdfNote: (paper: string) => `À l'échelle 1, tuilé sur pages ${paper} à assembler`,
+    margins: "Marges",
+    seam: "Marges de couture",
+    hem: "Ourlets (bas et manches)",
+    onFold: "Pièces symétriques au pli",
+    halves: "(demi-pièces)",
+    garment: "Vêtement",
+    pieces: "Pièces",
+    miniMargins: "Marges du mini patron",
+    marginsValue: (seam: string, hem: string, fold: boolean) => `${seam} · ourlets ${hem}${fold ? " · au pli" : ""}`,
+    miniFabric: "Tissu du mini patron",
+    fabric: "Tissu à acheter",
+    fabricValue: (length: string, width: string) => `${length} en ${width}`,
+    summary: "Récapitulatif",
+    printing: "Impression",
+    paper: "Papier du PDF",
+    reduce: "Réduction",
+    divided: (k: number) => `dimensions ÷ ${k}`,
+    fullSize: "taille réelle",
+    mini: (k: number) => `mini ÷ ${k}`,
+    miniNote: (dim: string, least: string) =>
+      `Mini patron, pour essayer le montage sur une chute${dim ? ` : ${dim}` : ""}. Les marges (étape Découpe) rétrécissent avec lui, sans descendre sous ${least} : en dessous, il ne se coud plus.`,
+    files: "Fichiers",
+    suspended: "Exports suspendus tant que le tracé n'est pas corrigé (étape Coupe).",
+    notches: "Les crans se font face d'une pièce à l'autre (doubles côté dos). Le DXF contient toujours les pièces entières.",
+    stepsLabel: "Étapes du patron",
+    imported: (n: number) => `DXF importé : ${n} ${plural(n, "pièce", "pièces")}`,
+    close: "Fermer",
+    readIn: (units: string) => `Lu en ${units}`,
+    units: { mm: "millimètres", cm: "centimètres", in: "pouces" } as Record<"mm" | "cm" | "in", string>,
+    guessed: " (unité devinée d'après les tailles)",
+    on: ", sur ",
+    lines: { sew: "la ligne de couture", cut: "la ligne de coupe (marges comprises, s'il y en a)", other: "le plus grand contour fermé" } as Record<"sew" | "cut" | "other", string>,
+    dxfHelp: "Un DXF ne dit ni les coutures ni où se porte chaque pièce : dans l'éditeur 2D, vérifiez la zone et la hauteur de chaque pièce (liste « Pièces »), puis cousez les bords avec l'outil « Couture ».",
+    pattern: "Patron",
+    piecesCount: (n: number) => `${n} ${plural(n, "pièce", "pièces")}`,
+    computing: "Calcul…",
+    cutLine: "Coupe (marges incluses)",
+    closeEditor: "Fermer l'éditeur 2D",
+    openEditor: "Éditer le patron en 2D",
+    hideDims: "Masquer les cotes",
+    showDims: "Voir les cotes",
+    edited: (n: number) => `${n} ${plural(n, "point modifié", "points modifiés")} · `,
+    restore: "rétablir le tracé",
+    invalid: "La 3D garde la dernière version valide ; exports suspendus.",
+    cutSettings: "Réglages de la coupe",
+    settings: "Réglages",
+    sewing: (p: number) => `Couture et drapé… ${p} %`,
+    follows: "Le patron suit la morphologie du mannequin.",
+    refilled: "L'objet est recousu et garni à chaque changement.",
+  },
+  en: {
+    steps: { coupe: "Cut", decoupe: "Cutting", export: "Export" },
+    patternOf: (name: string) => `Pattern: ${name}`,
+    fold: " (fold)",
+    exports: {
+      pdf: "Full scale, tiled on pages to assemble",
+      svg: "Single sheet at full scale (plotter, cutter)",
+      dxf: "Whole pieces, for CLO, Gerber, Optitex…",
+    },
+    pdfNote: (paper: string) => `Full scale, tiled on ${paper} pages to assemble`,
+    margins: "Allowances",
+    seam: "Seam allowances",
+    hem: "Hems (bottom and sleeves)",
+    onFold: "Symmetric pieces on the fold",
+    halves: "(half pieces)",
+    garment: "Garment",
+    pieces: "Pieces",
+    miniMargins: "Mini pattern's allowances",
+    marginsValue: (seam: string, hem: string, fold: boolean) => `${seam} · hems ${hem}${fold ? " · on the fold" : ""}`,
+    miniFabric: "Mini pattern's fabric",
+    fabric: "Fabric to buy",
+    fabricValue: (length: string, width: string) => `${length} at ${width} wide`,
+    summary: "Summary",
+    printing: "Printing",
+    paper: "PDF paper",
+    reduce: "Reduction",
+    divided: (k: number) => `dimensions ÷ ${k}`,
+    fullSize: "full size",
+    mini: (k: number) => `mini ÷ ${k}`,
+    miniNote: (dim: string, least: string) =>
+      `Mini pattern, to try the assembly on a scrap${dim ? `: ${dim}` : ""}. The allowances (Cutting step) shrink with it, never below ${least}: under that, it can no longer be sewn.`,
+    files: "Files",
+    suspended: "Exports are suspended until the drawing is fixed (Cut step).",
+    notches: "Notches face each other from one piece to the other (double on the back). The DXF always holds the whole pieces.",
+    stepsLabel: "Pattern steps",
+    imported: (n: number) => `DXF imported: ${n} ${plural(n, "piece", "pieces")}`,
+    close: "Close",
+    readIn: (units: string) => `Read in ${units}`,
+    units: { mm: "millimetres", cm: "centimetres", in: "inches" },
+    guessed: " (unit guessed from the sizes)",
+    on: ", on ",
+    lines: { sew: "the stitching line", cut: "the cutting line (allowances included, if any)", other: "the largest closed outline" },
+    dxfHelp: "A DXF tells neither the seams nor where each piece is worn: in the 2D editor, check the zone and height of each piece (the “Pieces” list), then sew the edges with the “Seam” tool.",
+    pattern: "Pattern",
+    piecesCount: (n: number) => `${n} ${plural(n, "piece", "pieces")}`,
+    computing: "Computing…",
+    cutLine: "Cut (allowances included)",
+    closeEditor: "Close the 2D editor",
+    openEditor: "Edit the pattern in 2D",
+    hideDims: "Hide the dimensions",
+    showDims: "Show the dimensions",
+    edited: (n: number) => `${n} ${plural(n, "point edited", "points edited")} · `,
+    restore: "restore the drawing",
+    invalid: "The 3D keeps the last valid version; exports suspended.",
+    cutSettings: "Fit settings",
+    settings: "Settings",
+    sewing: (p: number) => `Sewing and draping… ${p} %`,
+    follows: "The pattern follows the mannequin's body.",
+    refilled: "The object is sewn and filled again at each change.",
+  },
+  es: {
+    steps: { coupe: "Corte", decoupe: "Recorte", export: "Exportar" },
+    patternOf: (name: string) => `Patrón: ${name}`,
+    fold: " (doblez)",
+    exports: {
+      pdf: "A escala 1, en mosaico sobre páginas que se ensamblan",
+      svg: "Lámina única a escala 1 (plóter, corte)",
+      dxf: "Piezas enteras, para CLO, Gerber, Optitex…",
+    },
+    pdfNote: (paper: string) => `A escala 1, en mosaico sobre páginas ${paper} que se ensamblan`,
+    margins: "Márgenes",
+    seam: "Márgenes de costura",
+    hem: "Dobladillos (bajo y mangas)",
+    onFold: "Piezas simétricas al doblez",
+    halves: "(medias piezas)",
+    garment: "Prenda",
+    pieces: "Piezas",
+    miniMargins: "Márgenes del minipatrón",
+    marginsValue: (seam: string, hem: string, fold: boolean) => `${seam} · dobladillos ${hem}${fold ? " · al doblez" : ""}`,
+    miniFabric: "Tela del minipatrón",
+    fabric: "Tela que comprar",
+    fabricValue: (length: string, width: string) => `${length} en ${width} de ancho`,
+    summary: "Resumen",
+    printing: "Impresión",
+    paper: "Papel del PDF",
+    reduce: "Reducción",
+    divided: (k: number) => `dimensiones ÷ ${k}`,
+    fullSize: "tamaño real",
+    mini: (k: number) => `mini ÷ ${k}`,
+    miniNote: (dim: string, least: string) =>
+      `Minipatrón, para probar el montaje con un retal${dim ? `: ${dim}` : ""}. Los márgenes (paso Recorte) se reducen con él, sin bajar de ${least}: por debajo, ya no se puede coser.`,
+    files: "Archivos",
+    suspended: "Exportaciones suspendidas hasta que se corrija el trazado (paso Corte).",
+    notches: "Los piquetes se enfrentan de una pieza a otra (dobles en la espalda). El DXF siempre contiene las piezas enteras.",
+    stepsLabel: "Pasos del patrón",
+    imported: (n: number) => `DXF importado: ${n} ${plural(n, "pieza", "piezas")}`,
+    close: "Cerrar",
+    readIn: (units: string) => `Leído en ${units}`,
+    units: { mm: "milímetros", cm: "centímetros", in: "pulgadas" },
+    guessed: " (unidad deducida de los tamaños)",
+    on: ", sobre ",
+    lines: { sew: "la línea de costura", cut: "la línea de corte (márgenes incluidos, si los hay)", other: "el contorno cerrado más grande" },
+    dxfHelp: "Un DXF no indica ni las costuras ni dónde se lleva cada pieza: en el editor 2D, comprueba la zona y la altura de cada pieza (lista «Piezas») y luego cose los bordes con la herramienta «Costura».",
+    pattern: "Patrón",
+    piecesCount: (n: number) => `${n} ${plural(n, "pieza", "piezas")}`,
+    computing: "Calculando…",
+    cutLine: "Corte (márgenes incluidos)",
+    closeEditor: "Cerrar el editor 2D",
+    openEditor: "Editar el patrón en 2D",
+    hideDims: "Ocultar las cotas",
+    showDims: "Ver las cotas",
+    edited: (n: number) => `${n} ${plural(n, "punto modificado", "puntos modificados")} · `,
+    restore: "restablecer el trazado",
+    invalid: "La 3D conserva la última versión válida; exportaciones suspendidas.",
+    cutSettings: "Ajustes del corte",
+    settings: "Ajustes",
+    sewing: (p: number) => `Costura y drapeado… ${p} %`,
+    follows: "El patrón sigue la morfología del maniquí.",
+    refilled: "El objeto se vuelve a coser y rellenar con cada cambio.",
+  },
+});
 
 /** The three jobs of the tab, one at a time: the cut, what cutting it takes, the files. */
 export type PatternStep = "coupe" | "decoupe" | "export";
 
-const STEPS: [PatternStep, string][] = [
-  ["coupe", "Coupe"],
-  ["decoupe", "Découpe"],
-  ["export", "Export"],
-];
+const STEPS: PatternStep[] = ["coupe", "decoupe", "export"];
 
 interface Props {
   /** The step shown (kept by Studio.tsx, so that it outlives a change of tab). */
@@ -89,6 +271,7 @@ const PREVIEW_NAME = 26;
 
 /** Cut pieces side by side: cutting line, stitching line coloured by seam, notches, grain / fold. */
 function PatternSvg({ pattern, cutting }: { pattern: Pattern; cutting: ExportOptions }) {
+  const t = useT(T);
   const sheet = useMemo(() => {
     const pieces = cutPieces(pattern, cutting.allowances, { fold: cutting.fold });
     const blocks = pieces.map((p) => pieceBlock(p, "preview"));
@@ -98,15 +281,15 @@ function PatternSvg({ pattern, cutting }: { pattern: Pattern; cutting: ExportOpt
   const { width, height, prims, slots, pieces } = sheet;
   return (
     // A small thing (a 10 cm wipe) is drawn small, in a frame no narrower than PREVIEW_MIN: the marks and the names keep their size.
-    <svg viewBox={`${-3 - Math.max(0, PREVIEW_MIN - width) / 2} -3 ${Math.max(width, PREVIEW_MIN) + 6} ${height + 12}`} className="w-full" role="img" aria-label={`Patron : ${pattern.name}`}>
+    <svg viewBox={`${-3 - Math.max(0, PREVIEW_MIN - width) / 2} -3 ${Math.max(width, PREVIEW_MIN) + 6} ${height + 12}`} className="w-full" role="img" aria-label={t.patternOf(term(pattern.name))}>
       {prims.map((p, i) => (
         <PreviewPrim key={i} p={p} />
       ))}
       {pieces.map((piece, i) => (
         <text key={piece.id} x={slots[i].x + slots[i].w / 2} y={height + 7} textAnchor="middle" fontSize={3.4} fill="var(--color-ink)">
-          {piece.name}
+          {term(piece.name)}
           {piece.quantity > 1 ? ` ×${piece.quantity}` : ""}
-          {piece.onFold ? " (pli)" : ""}
+          {piece.onFold ? t.fold : ""}
         </text>
       ))}
     </svg>
@@ -117,20 +300,21 @@ function PatternSvg({ pattern, cutting }: { pattern: Pattern; cutting: ExportOpt
 const slug = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 const EXPORTS = [
-  { id: "pdf", label: "PDF", note: "À l'échelle 1, tuilé sur des pages à assembler", run: exportPdf, ext: "pdf" },
-  { id: "svg", label: "SVG 1:1", note: "Planche unique à l'échelle 1 (traceur, découpe)", run: exportSvg, ext: "svg" },
-  { id: "dxf", label: "DXF AAMA", note: "Pièces entières, pour CLO, Gerber, Optitex…", run: exportDxf, ext: "dxf" },
+  { id: "pdf", label: "PDF", run: exportPdf, ext: "pdf" },
+  { id: "svg", label: "SVG 1:1", run: exportSvg, ext: "svg" },
+  { id: "dxf", label: "DXF AAMA", run: exportDxf, ext: "dxf" },
 ] as const;
 
 /** Seam and hem allowances, and whether symmetric pieces are cut on the fold: what the cutting line and the fabric length both come from. */
 function MarginsSection({ cutting, onCutting }: { cutting: ExportOptions; onCutting: (o: ExportOptions) => void }) {
   const u = useUnits();
+  const t = useT(T);
   const al = cutting.allowances;
   return (
-    <Section title="Marges">
+    <Section title={t.margins}>
       <div className="space-y-4">
         <RangeField
-          label="Marges de couture"
+          label={t.seam}
           min={0}
           max={2}
           step={0.1}
@@ -139,7 +323,7 @@ function MarginsSection({ cutting, onCutting }: { cutting: ExportOptions; onCutt
           onChange={(v) => onCutting({ ...cutting, allowances: { ...al, seam: v } })}
         />
         <RangeField
-          label="Ourlets (bas et manches)"
+          label={t.hem}
           min={0}
           max={5}
           step={0.5}
@@ -150,9 +334,9 @@ function MarginsSection({ cutting, onCutting }: { cutting: ExportOptions; onCutt
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={cutting.fold} onChange={(e) => onCutting({ ...cutting, fold: e.target.checked })} className="accent-ink" />
           <span className="font-medium">
-            <Gloss>Pièces symétriques au pli</Gloss>
+            <Gloss>{t.onFold}</Gloss>
           </span>
-          <span className="text-muted">(demi-pièces)</span>
+          <span className="text-muted">{t.halves}</span>
         </label>
       </div>
     </Section>
@@ -174,6 +358,7 @@ function ExportStep({
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const u = useUnits();
+  const t = useT(T);
   // The paper of the tiled PDF: a setting, kept from one visit to the next.
   const { paper } = useSettings();
   // An edited pattern with problems cannot be cut: neither laid out nor exported.
@@ -189,7 +374,7 @@ function ExportStep({
     // Let the button repaint before the (synchronous) layout search.
     setTimeout(() => {
       try {
-        download(e.run(cut, { ...cutting, reduce, paper, units: u.units }), `${slug(cut.name)}${reduce > 1 ? `-mini-${reduce}` : ""}.${e.ext}`);
+        download(e.run(cut, { ...cutting, reduce, paper, units: u.units }), `${slug(term(cut.name))}${reduce > 1 ? `-mini-${reduce}` : ""}.${e.ext}`);
       } finally {
         setBusy(null);
       }
@@ -197,16 +382,16 @@ function ExportStep({
   };
   // Pieces as cut: a piece listed twice for the simulation is one piece cut ×2.
   const counts = new Map<string, number>();
-  for (const p of pattern?.pieces ?? []) counts.set(p.name, (counts.get(p.name) ?? 0) + 1);
+  for (const p of pattern?.pieces ?? []) counts.set(term(p.name), (counts.get(term(p.name)) ?? 0) + 1);
   const rows: [string, string][] = [
-    ["Vêtement", garment.image && garment.cut ? `${garment.name} · ${CUT_LABELS[garment.cut].toLowerCase()}` : garment.name],
-    ["Pièces", counts.size ? [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(", ") : "—"],
-    [reduce > 1 ? "Marges du mini patron" : "Marges", `${u.length(cutAs.allowances.seam)} · ourlets ${u.length(cutAs.allowances.hem)}${cutting.fold ? " · au pli" : ""}`],
-    [reduce > 1 ? "Tissu du mini patron" : "Tissu à acheter", complete ? `${u.fabric(bought)} en ${u.length(fabric.width, 0)}` : "—"],
+    [t.garment, garment.image && garment.cut ? `${garment.name} · ${CUT_LABELS[garment.cut].toLowerCase()}` : garment.name],
+    [t.pieces, counts.size ? [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(", ") : "—"],
+    [reduce > 1 ? t.miniMargins : t.margins, t.marginsValue(u.length(cutAs.allowances.seam), u.length(cutAs.allowances.hem), cutting.fold)],
+    [reduce > 1 ? t.miniFabric : t.fabric, complete ? t.fabricValue(u.fabric(bought), u.length(fabric.width, 0)) : "—"],
   ];
   return (
     <>
-      <Section title="Récapitulatif">
+      <Section title={t.summary}>
         <dl className="grid gap-px overflow-hidden rounded-lg border border-line bg-line text-xs">
           {rows.map(([label, value]) => (
             <div key={label} className="flex justify-between gap-3 bg-white px-3 py-2">
@@ -220,9 +405,9 @@ function ExportStep({
           ))}
         </dl>
       </Section>
-      <Section title="Impression">
+      <Section title={t.printing}>
         <label className="mb-4 flex items-center justify-between gap-3 text-xs">
-          <span className="font-medium">Papier du PDF</span>
+          <span className="font-medium">{t.paper}</span>
           <select
             value={paper}
             onChange={(e) => isPaper(e.target.value) && setSettings({ paper: e.target.value })}
@@ -236,24 +421,24 @@ function ExportStep({
           </select>
         </label>
         <RangeField
-          label="Réduction"
+          label={t.reduce}
           min={1}
           max={MAX_REDUCE}
           step={1}
           value={reduce}
-          display={reduce > 1 ? `dimensions ÷ ${reduce}` : "taille réelle"}
-          ends={["taille réelle", `mini ÷ ${MAX_REDUCE}`]}
+          display={reduce > 1 ? t.divided(reduce) : t.fullSize}
+          ends={[t.fullSize, t.mini(MAX_REDUCE)]}
           onChange={onReduce}
         />
         {reduce > 1 && (
           <p className="mt-2 text-[11px] leading-relaxed text-muted">
             <Gloss>
-              {`Mini patron, pour essayer le montage sur une chute${mini?.dims[0] ? ` : ${mini.dims[0].label.toLowerCase()} ${u.length(mini.dims[0].value)}` : ""}. Les marges (étape Découpe) rétrécissent avec lui, sans descendre sous ${u.length(MINI_ALLOWANCE)} : en dessous, il ne se coud plus.`}
+              {t.miniNote(mini?.dims[0] ? `${term(mini.dims[0].label).toLowerCase()} ${u.length(mini.dims[0].value)}` : "", u.length(MINI_ALLOWANCE))}
             </Gloss>
           </p>
         )}
       </Section>
-      <Section title="Fichiers">
+      <Section title={t.files}>
         <div className="space-y-2">
           {EXPORTS.map((e) => (
             <button
@@ -266,7 +451,7 @@ function ExportStep({
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] font-semibold">{e.id === "pdf" ? `PDF ${PAPERS[paper].label}` : e.label}</span>
                 <span className="block text-[11px] text-muted">
-                  <Gloss passive>{e.id === "pdf" ? `À l'échelle 1, tuilé sur pages ${PAPERS[paper].label} à assembler` : e.note}</Gloss>
+                  <Gloss passive>{e.id === "pdf" ? t.pdfNote(PAPERS[paper].label) : t.exports[e.id]}</Gloss>
                 </span>
               </span>
               {busy === e.id ? (
@@ -280,11 +465,11 @@ function ExportStep({
           ))}
           {issue && (
             <p className="text-[11px] text-[#b2442f]" role="alert">
-              {issue} Exports suspendus tant que le tracé n&apos;est pas corrigé (étape Coupe).
+              {issue} {t.suspended}
             </p>
           )}
           <p className="pt-1 text-[11px] leading-relaxed text-muted">
-            <Gloss>Les crans se font face d&apos;une pièce à l&apos;autre (doubles côté dos). Le DXF contient toujours les pièces entières.</Gloss>
+            <Gloss>{t.notches}</Gloss>
           </p>
         </div>
       </Section>
@@ -296,6 +481,7 @@ export function PatternPanel({
   step, onStep, pattern, garment, imported, onDismissImported, params, onParams, measures, progress, cutting, onCutting, reduce, onReduce, textile, fabric, onFabric, editorOpen, onEditor, editCount, onResetEdits, issues,
 }: Props) {
   const u = useUnits();
+  const t = useT(T);
   const [dims, setDims] = useState(false);
   const simulating = progress > 0 && progress < 1;
   const read = garment.id === "free" ? imported : null;
@@ -310,8 +496,8 @@ export function PatternPanel({
     <>
       {/* The steps, kept in sight above what scrolls (the margins undo the panel's padding: Studio.tsx). */}
       <div className="sticky -top-5 z-10 -mx-5 -mt-5 border-b border-line bg-panel px-5 py-3">
-        <div role="tablist" aria-label="Étapes du patron" className="grid grid-cols-3 gap-0.5 rounded-full border border-line bg-white p-[3px]">
-          {STEPS.map(([id, label], i) => (
+        <div role="tablist" aria-label={t.stepsLabel} className="grid grid-cols-3 gap-0.5 rounded-full border border-line bg-white p-[3px]">
+          {STEPS.map((id, i) => (
             <button
               key={id}
               role="tab"
@@ -320,7 +506,7 @@ export function PatternPanel({
               onClick={go(id)}
               className="rounded-full py-1.5 text-xs font-medium text-muted transition-colors hover:text-ink aria-selected:bg-ink aria-selected:text-white"
             >
-              {i + 1} · {label}
+              {i + 1} · {t.steps[id]}
             </button>
           ))}
         </div>
@@ -331,31 +517,28 @@ export function PatternPanel({
           {read && (
             <div className="rounded-lg border border-line bg-white/70 p-3 text-[11px] leading-relaxed" role="status">
               <p className="flex items-start justify-between gap-2 font-semibold">
-                <span>
-                  DXF importé : {read.pieces.length} pièce{read.pieces.length > 1 ? "s" : ""}
-                </span>
-                <button type="button" onClick={onDismissImported} aria-label="Fermer" className="-mt-0.5 text-muted hover:text-ink">
+                <span>{t.imported(read.pieces.length)}</span>
+                <button type="button" onClick={onDismissImported} aria-label={t.close} className="-mt-0.5 text-muted hover:text-ink">
                   ×
                 </button>
               </p>
               <p className="mt-1 text-muted">
-                Lu en {{ mm: "millimètres", cm: "centimètres", in: "pouces" }[read.units]}
-                {read.guessed ? " (unité devinée d'après les tailles)" : ""}, sur <Gloss>{{ sew: "la ligne de couture", cut: "la ligne de coupe (marges comprises, s'il y en a)", other: "le plus grand contour fermé" }[read.line]}</Gloss> :{" "}
+                {t.readIn(t.units[read.units])}
+                {read.guessed ? t.guessed : ""}
+                {t.on}
+                <Gloss>{t.lines[read.line]}</Gloss> :{" "}
                 {read.pieces.map((p) => `${p.name} ${u.number(p.width, 0)} × ${u.length(p.height, 0)}`).join(", ")}.
               </p>
-              <p className="mt-1">
-                Un DXF ne dit ni les coutures ni où se porte chaque pièce : dans l&apos;éditeur 2D, vérifiez la zone et la hauteur de chaque pièce (liste « Pièces »), puis cousez les bords avec
-                l&apos;outil « Couture ».
-              </p>
+              <p className="mt-1">{t.dxfHelp}</p>
             </div>
           )}
 
-          <Section title="Patron" aside={pattern ? `${pieceCount} pièces` : undefined}>
+          <Section title={t.pattern} aside={pattern ? t.piecesCount(pieceCount) : undefined}>
             <div className="rounded-lg border border-line bg-white/60 p-3">
-              {pattern ? <PatternSvg pattern={pattern} cutting={cutting} /> : <p className="text-xs text-muted">Calcul…</p>}
+              {pattern ? <PatternSvg pattern={pattern} cutting={cutting} /> : <p className="text-xs text-muted">{t.computing}</p>}
               <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted">
                 {pattern && seamLegend(pattern).map((l) => <Legend key={l.label} color={l.color} label={l.label} />)}
-                <Legend color="var(--color-ink)" label="Coupe (marges incluses)" thin />
+                <Legend color="var(--color-ink)" label={t.cutLine} thin />
               </div>
             </div>
             <div className="mt-3 flex items-center justify-between gap-3">
@@ -365,7 +548,7 @@ export function PatternPanel({
                 aria-pressed={editorOpen}
                 className="rounded-full border border-ink px-3 py-1.5 text-xs font-medium transition-colors hover:bg-ink hover:text-white aria-pressed:bg-ink aria-pressed:text-white"
               >
-                {editorOpen ? "Fermer l'éditeur 2D" : "Éditer le patron en 2D"}
+                {editorOpen ? t.closeEditor : t.openEditor}
               </button>
               {pattern && (
                 <button
@@ -374,21 +557,21 @@ export function PatternPanel({
                   aria-expanded={dims}
                   className="text-xs font-medium underline underline-offset-2 transition-colors hover:text-muted"
                 >
-                  {dims ? "Masquer les cotes" : "Voir les cotes"}
+                  {dims ? t.hideDims : t.showDims}
                 </button>
               )}
             </div>
             {editCount > 0 && (
               <p className="mt-2 text-[11px] text-muted">
-                {editCount} point{editCount > 1 ? "s" : ""} modifié{editCount > 1 ? "s" : ""} ·{" "}
+                {t.edited(editCount)}
                 <button type="button" onClick={onResetEdits} className="underline underline-offset-2 hover:text-ink">
-                  rétablir le tracé
+                  {t.restore}
                 </button>
               </p>
             )}
             {issues.length > 0 && (
               <p className="mt-2 text-[11px] text-[#b2442f]" role="alert">
-                {issues[0]} La 3D garde la dernière version valide ; exports suspendus.
+                {issues[0]} {t.invalid}
               </p>
             )}
             {pattern && dims && (
@@ -396,7 +579,7 @@ export function PatternPanel({
                 {pattern.dims.map(({ label, value }) => (
                   <div key={label} className="bg-panel px-1 py-2">
                     <dt className="text-[10px] text-muted">
-                      <Gloss>{label}</Gloss>
+                      <Gloss>{term(label)}</Gloss>
                     </dt>
                     <dd className="font-semibold tabular-nums">{u.length(value)}</dd>
                   </div>
@@ -407,7 +590,7 @@ export function PatternPanel({
 
           {/* A pattern drawn or imported has no settings: its shape is its tracing. */}
           {garment.params.some((s) => !s.tab) && (
-            <Section title={isWorn(garment) ? "Réglages de la coupe" : "Réglages"}>
+            <Section title={isWorn(garment) ? t.cutSettings : t.settings}>
               <div className="space-y-4">
                 {garment.params.filter((s) => !s.tab).map((s) => {
                   const v = params[s.key] ?? garment.defaults[s.key];
@@ -448,7 +631,7 @@ export function PatternPanel({
 
       {/* The garment is sewn again by itself whenever the pattern, the body or the fabric changes. */}
       <p className="text-[11px] text-muted">
-        <Gloss>{simulating ? `Couture et drapé… ${Math.round(progress * 100)} %` : isWorn(garment) ? "Le patron suit la morphologie du mannequin." : "L'objet est recousu et garni à chaque changement."}</Gloss>
+        <Gloss>{simulating ? t.sewing(Math.round(progress * 100)) : isWorn(garment) ? t.follows : t.refilled}</Gloss>
       </p>
     </>
   );

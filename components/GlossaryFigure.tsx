@@ -1,4 +1,84 @@
 import type { GlossaryFigureId } from "@/lib/glossary";
+import { lookup } from "@/lib/i18n";
+
+/** The words written on the drawings, in English and Spanish (lib/i18n lookup). */
+const WORDS: Record<string, { en: string; es: string }> = {
+  "ligne de coupe": { en: "cutting line", es: "línea de corte" },
+  marge: { en: "allowance", es: "margen" },
+  "ligne de couture": { en: "stitching line", es: "línea de costura" },
+  lisière: { en: "selvedge", es: "orillo" },
+  "chaîne (en long)": { en: "warp (lengthwise)", es: "urdimbre (a lo largo)" },
+  "trame (en large)": { en: "weft (crosswise)", es: "trama (a lo ancho)" },
+  chaîne: { en: "warp", es: "urdimbre" },
+  trame: { en: "weft", es: "trama" },
+  colonne: { en: "wale", es: "columna" },
+  rangée: { en: "course", es: "pasada" },
+  corps: { en: "body", es: "cuerpo" },
+  vêtement: { en: "garment", es: "prenda" },
+  aisance: { en: "ease", es: "holgura" },
+  cintrage: { en: "shaping", es: "entallado" },
+  taille: { en: "waist", es: "cintura" },
+  encolure: { en: "neckline", es: "escote" },
+  abaissée: { en: "lowered", es: "bajado" },
+  emmanchure: { en: "armhole", es: "sisa" },
+  épaule: { en: "shoulder", es: "hombro" },
+  "dessous de bras": { en: "underarm", es: "bajo del brazo" },
+  "tête de manche": { en: "sleeve cap", es: "copa de la manga" },
+  hauteur: { en: "height", es: "altura" },
+  manche: { en: "sleeve", es: "manga" },
+  embu: { en: "ease", es: "embebido" },
+  "à coudre ensemble": { en: "to sew together", es: "para coser juntos" },
+  évasement: { en: "flare", es: "vuelo" },
+  hanche: { en: "hip", es: "cadera" },
+  pinces: { en: "darts", es: "pinzas" },
+  hanches: { en: "hips", es: "caderas" },
+  fronces: { en: "gathers", es: "frunces" },
+  ampleur: { en: "fullness", es: "volumen" },
+  "à plat": { en: "flat", es: "en plano" },
+  "marge d'ourlet": { en: "hem allowance", es: "margen de dobladillo" },
+  pliure: { en: "fold", es: "doblez" },
+  "replié, vu de côté": { en: "folded, side view", es: "doblado, visto de lado" },
+  point: { en: "stitch", es: "puntada" },
+  pli: { en: "fold", es: "doblez" },
+  déplié: { en: "unfolded", es: "desdoblado" },
+  devant: { en: "front", es: "delantero" },
+  dos: { en: "back", es: "espalda" },
+  cran: { en: "notch", es: "piquete" },
+  double: { en: "double", es: "doble" },
+  "droit-fil": { en: "straight grain", es: "hilo recto" },
+  laize: { en: "width", es: "ancho" },
+  métrage: { en: "yardage", es: "metraje" },
+  "longueur à acheter": { en: "length to buy", es: "largo que comprar" },
+  "en travers": { en: "crosswise", es: "al través" },
+  "après lavage": { en: "after washing", es: "tras el lavado" },
+  avant: { en: "before", es: "antes" },
+  "pages à assembler bord à bord": { en: "pages to join edge to edge", es: "páginas que unir borde con borde" },
+  toile: { en: "plain", es: "tafetán" },
+  sergé: { en: "twill", es: "sarga" },
+  satin: { en: "satin", es: "raso" },
+  endroit: { en: "right side", es: "derecho" },
+  envers: { en: "wrong side", es: "revés" },
+  élastique: { en: "stretchy", es: "elástico" },
+  "alvéoles en relief": { en: "raised cells", es: "celdas en relieve" },
+  "sens du poil": { en: "pile direction", es: "sentido del pelo" },
+  "fond du tissu": { en: "fabric base", es: "fondo de la tela" },
+  "grammage : 180 g/m²": { en: "weight: 180 g/m²", es: "gramaje: 180 g/m²" },
+  rigide: { en: "stiff", es: "rígida" },
+  fluide: { en: "fluid", es: "fluida" },
+  "bord de table": { en: "table edge", es: "borde de la mesa" },
+  carrure: { en: "shoulder width", es: "ancho de hombros" },
+  "pointe d'épaule": { en: "shoulder point", es: "punto del hombro" },
+  nuque: { en: "nape", es: "nuca" },
+  "nuque-taille": { en: "nape to waist", es: "nuca-cintura" },
+  "vu de dos": { en: "back view", es: "vista de espalda" },
+  poitrine: { en: "bust", es: "pecho" },
+  "1 dessus, 1 dessous": { en: "1 over, 1 under", es: "1 encima, 1 debajo" },
+  "en damier": { en: "checkerboard", es: "en damero" },
+  "3 dessus, 1 dessous": { en: "3 over, 1 under", es: "3 encima, 1 debajo" },
+  "décalé à chaque rang": { en: "shifted every row", es: "desplazado en cada pasada" },
+  "4 dessus, 1 dessous": { en: "4 over, 1 under", es: "4 encima, 1 debajo" },
+  "croisements dispersés": { en: "scattered crossings", es: "cruces dispersos" },
+};
 
 /**
  * The drawings of the glossary (lib/glossary.ts): one small diagram per sewing word that is
@@ -14,7 +94,7 @@ type P = [number, number];
 function Label({ x, y, anchor = "start", color = MUTED, bold, size = 9.5, children }: { x: number; y: number; anchor?: "start" | "middle" | "end"; color?: string; bold?: boolean; size?: number; children: React.ReactNode }) {
   return (
     <text x={x} y={y} textAnchor={anchor} fontSize={size} fontWeight={bold || color === ACCENT ? 600 : 400} fill={color} stroke="none">
-      {children}
+      {typeof children === "string" ? lookup(children, WORDS) : children}
     </text>
   );
 }

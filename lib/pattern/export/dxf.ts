@@ -1,3 +1,6 @@
+import { messages, tr } from "../../i18n";
+
+const W = messages({ fr: "Ordre de montage :", en: "Sewing order:", es: "Orden de montaje:" });
 import type { P2 } from "../curves";
 import { pieceBounds, type CutPiece } from "../markings";
 
@@ -88,7 +91,7 @@ export function piecesToDxf(pieces: CutPiece[], info: { style: string; sizeNote:
   );
   // The order the pieces are sewn in, above the header (by number: "Piece Number" on each piece).
   const steps = info.assembly ?? [];
-  [...(steps.length ? ["Ordre de montage :"] : []), ...steps].forEach((s, i, all) =>
+  [...(steps.length ? [tr(W)] : []), ...steps].forEach((s, i, all) =>
     out.push(...text("1", [0, top + 4 + 6 * 1.2 + 1 + (all.length - 1 - i) * 1], 0.6, s)),
   );
   out.push(g(0, "ENDSEC"), g(0, "EOF"));

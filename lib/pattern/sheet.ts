@@ -1,3 +1,4 @@
+import { messages, tr } from "../i18n";
 import type { P2 } from "./curves";
 import { pieceBounds, type CutPiece } from "./markings";
 import { noteLength, TEST_SQUARE, type Units } from "../units";
@@ -67,7 +68,13 @@ const arrowHead = (tip: P2, from: P2, len: number): PathPrim => {
   };
 };
 
-const foldTitle = (name: string) => `PLI · MILIEU ${name.toUpperCase()}`;
+/** The words printed on the pieces, in the language of the page. */
+const W = messages({
+  fr: { fold: "PLI", foldTitle: (name: string) => `PLI · MILIEU ${name}`, grain: "DROIT-FIL", square: "carré test" },
+  en: { fold: "FOLD", foldTitle: (name: string) => `FOLD · CENTRE ${name}`, grain: "STRAIGHT GRAIN", square: "test square" },
+  es: { fold: "DOBLEZ", foldTitle: (name: string) => `DOBLEZ · CENTRO ${name}`, grain: "HILO RECTO", square: "cuadrado de prueba" },
+});
+const foldTitle = (name: string) => tr(W).foldTitle(name.toUpperCase());
 
 /** Width of a line of Helvetica, near enough to lay the markings out (cm). */
 const textWidth = (s: string, size: number, bold = false) => s.length * size * (bold ? 0.68 : 0.55);
@@ -138,9 +145,9 @@ export function pieceBlock(piece: CutPiece, detail: "print" | "preview", text = 
       prims.push({ kind: "path", pts: [g0, g1], role: "grain" }, arrowHead(g0, g1, head), arrowHead(g1, g0, head));
       if (print) {
         // Its name along it, where the line is long enough to carry it between the arrows.
-        const named = grainLength >= textWidth("DROIT-FIL", 0.4) + 2 * head + 0.4;
+        const named = grainLength >= textWidth(tr(W).grain, 0.4) + 2 * head + 0.4;
         const gx = (g0[0] + g1[0]) / 2, gy = (g0[1] + g1[1]) / 2;
-        if (named) prims.push({ kind: "text", at: [gx - 0.25, gy], text: "DROIT-FIL", size: 0.4, anchor: "middle", rotate: -90, role: "text" });
+        if (named) prims.push({ kind: "text", at: [gx - 0.25, gy], text: tr(W).grain, size: 0.4, anchor: "middle", rotate: -90, role: "text" });
         taken.push({
           x0: Math.min(g0[0], g1[0]) - (named ? 0.65 : head * 0.4),
           x1: Math.max(g0[0], g1[0]) + head * 0.4,
@@ -163,7 +170,7 @@ export function pieceBlock(piece: CutPiece, detail: "print" | "preview", text = 
         );
         if (print) {
           // The fold named in full, or in a word, as its length allows.
-          const title = [foldTitle(piece.name), "PLI"].find((t) => textWidth(t, 0.4) <= span - 0.4);
+          const title = [foldTitle(piece.name), tr(W).fold].find((t) => textWidth(t, 0.4) <= span - 0.4);
           if (title) prims.push({ kind: "text", at: [xb + 0.55, (ya + yb) / 2], text: title, size: 0.4, anchor: "middle", rotate: -90, role: "text" });
           const half = title ? Math.max(textWidth(title, 0.4), yb - ya) / 2 : (yb - ya) / 2;
           taken.push({ x0: xf, x1: xb + (title ? 0.7 : 0.1), y0: (ya + yb) / 2 - half, y1: (ya + yb) / 2 + half });
@@ -206,7 +213,7 @@ export function testSquareBlock(title: string, lines: string[], units: Units = "
     draw: (x, y) => [
       { kind: "path", pts: [[x, y], [x + s, y], [x + s, y + s], [x, y + s]], closed: true, role: "mark" },
       { kind: "text", at: [x + s / 2, y + s / 2 - 0.3], text: testSquareLabel(units), size: 0.8, anchor: "middle", bold: true, role: "text" },
-      { kind: "text", at: [x + s / 2, y + s / 2 + 0.6], text: "carré test", size: 0.45, anchor: "middle", role: "text" },
+      { kind: "text", at: [x + s / 2, y + s / 2 + 0.6], text: tr(W).square, size: 0.45, anchor: "middle", role: "text" },
       { kind: "text", at: [x, y + s + 0.9], text: title, size: 0.5, anchor: "start", bold: true, role: "text" },
       ...lines.map((t, i): Prim => ({ kind: "text", at: [x, y + s + 1.6 + i * 0.6], text: t, size: 0.38, anchor: "start", role: "text" })),
     ],

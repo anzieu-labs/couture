@@ -1,3 +1,4 @@
+import { localized } from "../i18n";
 import { MeshSlicer } from "../geometry/slice";
 import type { AnnyModel, BodyShape } from "./anny";
 import { thighGirth, upperArmGirth } from "./bodyMeasures";
@@ -114,3 +115,26 @@ export function* localSpans(model: AnnyModel, m: Morphology): Generator<[key: st
     yield [key, [at(-1), at(-0.5), at(0.5), at(1)]];
   }
 }
+
+// In the language of the page (lib/i18n).
+const WHAT: Record<string, { en: string; es: string }> = {
+  "measure-shoulder-dist-incr": { en: "From one shoulder to the other", es: "De un hombro al otro" },
+  "measure-frontchest-dist-incr": { en: "From one armhole to the other, at the front", es: "De una sisa a la otra, por delante" },
+  "torso-vshape-incr": { en: "Difference between the bust and the waist", es: "Diferencia entre el contorno de pecho y el de cintura" },
+  "measure-bust-circ-incr": { en: "Bust", es: "Contorno de pecho" },
+  "measure-underbust-circ-incr": { en: "Under the bust", es: "Contorno bajo el pecho" },
+  "measure-waist-circ-incr": { en: "Waist", es: "Contorno de cintura" },
+  "measure-hips-circ-incr": { en: "Hips", es: "Contorno de cadera" },
+  "buttocks-volume-incr": { en: "Hips, buttocks included", es: "Contorno de cadera, glúteos incluidos" },
+  "stomach-pregnant-incr": { en: "Around the belly", es: "Contorno a la altura del vientre" },
+  "measure-napetowaist-dist-incr": { en: "From the base of the neck to the waist", es: "De la base del cuello a la cintura" },
+  "measure-waisttohip-dist-incr": { en: "From the waist to the hips", es: "De la cintura a la cadera" },
+  "measure-neck-circ-incr": { en: "Around the base of the neck", es: "Contorno de la base del cuello" },
+  "measure-upperarm-circ-incr": { en: "Around the arm, at the biceps", es: "Contorno del brazo, en el bíceps" },
+  "measure-upperarm-length-incr": { en: "From the shoulder to the elbow", es: "Del hombro al codo" },
+  "measure-lowerarm-length-incr": { en: "From the elbow to the wrist", es: "Del codo a la muñeca" },
+  "measure-thigh-circ-incr": { en: "Thigh, below the crotch", es: "Contorno de muslo, bajo la entrepierna" },
+  "measure-upperleg-height-incr": { en: "From the hip to the knee", es: "De la cadera a la rodilla" },
+  "measure-lowerleg-height-incr": { en: "From the knee to the ankle", es: "De la rodilla al tobillo" },
+};
+for (const [key, tape] of Object.entries(LOCAL_TAPES)) if (WHAT[key]) localized(tape, { en: { what: WHAT[key].en }, es: { what: WHAT[key].es } });

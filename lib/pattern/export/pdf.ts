@@ -1,3 +1,56 @@
+import { currentLanguage, localized, LOCALE, messages, tr } from "../../i18n";
+
+/** What the PDF says, in the language of the page. */
+const W = messages({
+  fr: {
+    print: (n: number) => `1. Imprimer les ${n} pages à 100 % (« taille réelle », sans ajustement à la page), en portrait.`,
+    grey: " Les cases grisées du plan sont vides : elles ne sont pas imprimées.",
+    check: (side: string) => `2. Vérifier le carré test ci-dessous : il doit mesurer exactement ${side} de côté.`,
+    trim: "3. Couper chaque page le long du cadre, sur ses bords droit et bas.",
+    join: (a: string, b: string) => `4. Poser chaque page coupée sur la suivante, bord coupé sur le cadre (les triangles forment des losanges) : ${a} sur ${b}… rangée par rangée, puis les rangées entre elles.`,
+    lines: "Trait plein : coupe. Tirets : couture. Crans : à faire coïncider d'une pièce à l'autre (doubles côté dos).",
+    numbered: (pages: number[]) => `Chaque pièce porte un numéro, repris sur le plan ci-dessous et dans l'ordre de montage (page${pages.length > 1 ? "s" : ""} ${pages.join(", ")}).`,
+    square: "carré test",
+    scale: "Échelle 1:1",
+    pages: (n: number, paper: string, plan: string) => `${n} pages ${paper} (plan de ${plan})`,
+    board: (size: string) => `Planche ${size}`,
+    tile: (row: string, col: string) => `rangée ${row} · colonne ${col}`,
+    next: (tile: string) => `suite : ${tile}`,
+    order: (more: boolean) => `Ordre de montage${more ? " (suite)" : ""}`,
+  },
+  en: {
+    print: (n: number) => `1. Print the ${n} pages at 100 % (“actual size”, no fit to page), in portrait.`,
+    grey: " The greyed squares of the map are empty: they are not printed.",
+    check: (side: string) => `2. Check the test square below: it must measure exactly ${side} a side.`,
+    trim: "3. Cut each page along the frame, on its right and bottom edges.",
+    join: (a: string, b: string) => `4. Lay each cut page on the next one, cut edge on the frame (the triangles make diamonds): ${a} on ${b}… row by row, then the rows together.`,
+    lines: "Solid line: cut. Dashes: stitching. Notches: to match from one piece to the other (double on the back).",
+    numbered: (pages: number[]) => `Each piece carries a number, shown on the map below and in the sewing order (page${pages.length > 1 ? "s" : ""} ${pages.join(", ")}).`,
+    square: "test square",
+    scale: "Scale 1:1",
+    pages: (n: number, paper: string, plan: string) => `${n} ${paper} pages (${plan} map)`,
+    board: (size: string) => `Sheet ${size}`,
+    tile: (row: string, col: string) => `row ${row} · column ${col}`,
+    next: (tile: string) => `next: ${tile}`,
+    order: (more: boolean) => `Sewing order${more ? " (continued)" : ""}`,
+  },
+  es: {
+    print: (n: number) => `1. Imprimir las ${n} páginas al 100 % («tamaño real», sin ajustar a la página), en vertical.`,
+    grey: " Las casillas grises del plano están vacías: no se imprimen.",
+    check: (side: string) => `2. Comprobar el cuadrado de prueba de abajo: debe medir exactamente ${side} de lado.`,
+    trim: "3. Cortar cada página a lo largo del marco, por sus bordes derecho e inferior.",
+    join: (a: string, b: string) => `4. Colocar cada página cortada sobre la siguiente, borde cortado sobre el marco (los triángulos forman rombos): ${a} sobre ${b}… fila por fila, y luego las filas entre sí.`,
+    lines: "Línea continua: corte. Trazos: costura. Piquetes: hacerlos coincidir de una pieza a otra (dobles en la espalda).",
+    numbered: (pages: number[]) => `Cada pieza lleva un número, que aparece en el plano de abajo y en el orden de montaje (página${pages.length > 1 ? "s" : ""} ${pages.join(", ")}).`,
+    square: "cuadrado de prueba",
+    scale: "Escala 1:1",
+    pages: (n: number, paper: string, plan: string) => `${n} páginas ${paper} (plano de ${plan})`,
+    board: (size: string) => `Lámina ${size}`,
+    tile: (row: string, col: string) => `fila ${row} · columna ${col}`,
+    next: (tile: string) => `sigue: ${tile}`,
+    order: (more: boolean) => `Orden de montaje${more ? " (continuación)" : ""}`,
+  },
+});
 import type { P2 } from "../curves";
 import { testSquareLabel, type Prim, type Role, type Sheet } from "../sheet";
 import { lengthNumber, TEST_SQUARE, UNIT_SYMBOL, type Units } from "../../units";
@@ -227,17 +280,14 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   cover.text([m, m + 0.9], info.title, 0.75, { bold: true });
   info.details.forEach((d, i) => cover.text([m, m + 1.7 + i * 0.55], d, 0.38, { gray: 0.25 }));
   let y = m + 1.7 + info.details.length * 0.55 + 0.6;
+  const t = tr(W);
   const steps = [
-    `1. Imprimer les ${tiles + 1 + assembly.length} pages à 100 % (« taille réelle », sans ajustement à la page), en portrait.` +
-      (tiles < cols * rows ? " Les cases grisées du plan sont vides : elles ne sont pas imprimées." : ""),
-    `2. Vérifier le carré test ci-dessous : il doit mesurer exactement ${testSquareLabel(units)} de côté.`,
-    "3. Couper chaque page le long du cadre, sur ses bords droit et bas.",
-    `4. Poser chaque page coupée sur la suivante, bord coupé sur le cadre (les triangles forment des losanges) : ` +
-      `${tileName(0, 0)} sur ${tileName(1, 0)}… rangée par rangée, puis les rangées entre elles.`,
-    "Trait plein : coupe. Tirets : couture. Crans : à faire coïncider d'une pièce à l'autre (doubles côté dos).",
-    ...(assembly.length
-      ? [`Chaque pièce porte un numéro, repris sur le plan ci-dessous et dans l'ordre de montage (page${assembly.length > 1 ? "s" : ""} ${assembly.map((_, i) => i + 2).join(", ")}).`]
-      : []),
+    t.print(tiles + 1 + assembly.length) + (tiles < cols * rows ? t.grey : ""),
+    t.check(testSquareLabel(units)),
+    t.trim,
+    t.join(tileName(0, 0), tileName(1, 0)),
+    t.lines,
+    ...(assembly.length ? [t.numbered(assembly.map((_, i) => i + 2))] : []),
   ];
   for (const s of steps)
     for (const line of wrap(s, 0.36, paper.w - 2 * m)) {
@@ -268,12 +318,12 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   const sx = m, sy = paper.h - m - sq;
   cover.path([[sx, sy], [sx + sq, sy], [sx + sq, sy + sq], [sx, sy + sq]], true, { width: 0.02, gray: 0 });
   cover.text([sx + sq / 2, sy + sq / 2], testSquareLabel(units), 0.8, { anchor: "middle", bold: true });
-  cover.text([sx + sq / 2, sy + sq / 2 + 0.8], "carré test", 0.45, { anchor: "middle" });
-  cover.text([sx + sq + 0.6, sy + 0.5], "Échelle 1:1", 0.45, { bold: true });
-  cover.text([sx + sq + 0.6, sy + 1.2], `${tiles} pages ${paper.label} (plan de ${cols} × ${rows})`, 0.38);
+  cover.text([sx + sq / 2, sy + sq / 2 + 0.8], t.square, 0.45, { anchor: "middle" });
+  cover.text([sx + sq + 0.6, sy + 0.5], t.scale, 0.45, { bold: true });
+  cover.text([sx + sq + 0.6, sy + 1.2], t.pages(tiles, paper.label, `${cols} × ${rows}`), 0.38);
   // The sheet's size: in metres as fabric and paper rolls are told, or in inches.
-  const side = (cm: number) => (units === "in" ? lengthNumber(cm, units, 0) : (cm / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 }));
-  cover.text([sx + sq + 0.6, sy + 1.8], `Planche ${side(sheet.width)} × ${side(sheet.height)} ${units === "in" ? UNIT_SYMBOL.in : "m"}`, 0.38);
+  const side = (cm: number) => (units === "in" ? lengthNumber(cm, units, 0) : (cm / 100).toLocaleString(LOCALE[currentLanguage()], { maximumFractionDigits: 2 }));
+  cover.text([sx + sq + 0.6, sy + 1.8], t.board(`${side(sheet.width)} × ${side(sheet.height)} ${units === "in" ? UNIT_SYMBOL.in : "m"}`), 0.38);
   pages.push(cover, ...assembly);
 
   // ---- Tiles. Only the primitives whose box meets the tile are written (texts: a generous box).
@@ -312,9 +362,9 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
       if (r < rows - 1) page.path([[mx - tri, fy + TILE.h], [mx, fy + TILE.h - tri], [mx + tri, fy + TILE.h]], true, black, true);
       // Page name and neighbours, in the margin.
       page.text([fx, fy - 0.3], `${tileName(c, r)}  ·  ${info.title}`, 0.35, { bold: true, gray: 0.3 });
-      page.text([fx + TILE.w, fy - 0.3], `rangée ${r + 1}/${rows} · colonne ${c + 1}/${cols}`, 0.3, { anchor: "end", gray: 0.4 });
-      if (c < cols - 1) page.text([fx + TILE.w + 0.3, my], `suite : ${tileName(c + 1, r)}`, 0.3, { anchor: "middle", rotate: 90, gray: 0.4 });
-      if (r < rows - 1) page.text([mx, fy + TILE.h + 0.55], `suite : ${tileName(c, r + 1)}`, 0.3, { anchor: "middle", gray: 0.4 });
+      page.text([fx + TILE.w, fy - 0.3], tr(W).tile(`${r + 1}/${rows}`, `${c + 1}/${cols}`), 0.3, { anchor: "end", gray: 0.4 });
+      if (c < cols - 1) page.text([fx + TILE.w + 0.3, my], tr(W).next(tileName(c + 1, r)), 0.3, { anchor: "middle", rotate: 90, gray: 0.4 });
+      if (r < rows - 1) page.text([mx, fy + TILE.h + 0.55], tr(W).next(tileName(c, r + 1)), 0.3, { anchor: "middle", gray: 0.4 });
       pages.push(page);
     }
 
@@ -340,7 +390,7 @@ function montage(info: PdfInfo, paper: { w: number; h: number }, m: number, shee
   const start = (more: boolean) => {
     page = new Page(paper.h);
     pages.push(page);
-    page.text([m, m + 0.9], `Ordre de montage${more ? " (suite)" : ""}`, 0.75, { bold: true });
+    page.text([m, m + 0.9], tr(W).order(!!more), 0.75, { bold: true });
     page.text([m, m + 1.7], info.title, 0.38, { gray: 0.25 });
     y = m + 2.8;
   };
@@ -407,3 +457,10 @@ function assemble(pages: Page[], title: string, paper: { w: number; h: number })
   for (let i = 0; i < out.length; i++) u8[i] = out.charCodeAt(i) & 0xff;
   return u8;
 }
+
+// In the language of the page (lib/i18n).
+localized(PAPERS.letter as { label: string; size: string }, { en: { label: "US Letter", size: "8.5 × 11 in" }, es: { label: "Carta EE. UU.", size: "8,5 × 11 pulg" } });
+localized(PAPERS.legal as { label: string; size: string }, { en: { label: "US Legal", size: "8.5 × 14 in" }, es: { label: "Oficio EE. UU.", size: "8,5 × 14 pulg" } });
+localized(PAPERS.tabloid as { label: string; size: string }, { en: { label: "Tabloid", size: "11 × 17 in" }, es: { label: "Tabloide", size: "11 × 17 pulg" } });
+localized(PAPERS.a4 as { label: string; size: string }, { en: { label: "A4", size: "21 × 29.7 cm" }, es: { label: "A4", size: "21 × 29,7 cm" } });
+localized(PAPERS.a3 as { label: string; size: string }, { en: { label: "A3", size: "29.7 × 42 cm" }, es: { label: "A3", size: "29,7 × 42 cm" } });

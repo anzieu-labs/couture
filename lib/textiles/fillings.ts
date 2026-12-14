@@ -1,3 +1,4 @@
+import { localized } from "../i18n";
 import type { ClothParams } from "../sim/model";
 
 /**
@@ -34,3 +35,15 @@ export const fillingMechanics = (f: Filling): Pick<ClothParams, "stuffingStiffne
   stuffingStiffness: f.stiffness,
   stuffingWeight: f.density * 9.81 * f.flow,
 });
+
+// In the language of the page (lib/i18n).
+const FILLING_TEXT: Record<string, { en: [string, string]; es: [string, string] }> = {
+  fibre: { en: ["Polyester wadding", "Loose fibre: springy and light, it gets its shape back."], es: ["Guata de poliéster", "Fibra suelta: esponjosa y ligera, recupera su forma."] },
+  down: { en: ["Feathers and down", "Soft and heavier: the cushion sags and hollows."], es: ["Plumas y plumón", "Suave y más pesado: el cojín se hunde y se ahueca."] },
+  foam: { en: ["Foam flakes", "Firm: the cushion stays domed and settles little."], es: ["Copos de espuma", "Firme: el cojín sigue abombado y se asienta poco."] },
+  hulls: { en: ["Spelt hulls", "Heavy grains that flow: the cushion spreads and lies flat."], es: ["Cascarilla de espelta", "Granos pesados que fluyen: el cojín se extiende y queda plano."] },
+};
+for (const f of FILLINGS) {
+  const t = FILLING_TEXT[f.id];
+  if (t) localized(f, { en: { name: t.en[0], description: t.en[1] }, es: { name: t.es[0], description: t.es[1] } });
+}

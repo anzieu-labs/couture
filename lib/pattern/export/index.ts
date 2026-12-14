@@ -1,5 +1,7 @@
 import { allowanceNote, cutPieces, type Allowances, type CutPiece } from "../markings";
-import { ASSEMBLY_NOTE, assemblySteps } from "../assembly";
+import { assemblyNote, assemblySteps } from "../assembly";
+import { currentLanguage, LOCALE, messages, tr } from "../../i18n";
+import { term } from "../../i18n/terms";
 import { layoutShelves, pieceBlock, rotateBlock, testSquareBlock, textBlock, type Block, type Sheet } from "../sheet";
 import type { P2 } from "../curves";
 import type { Pattern } from "../types";
@@ -10,7 +12,49 @@ import { DEFAULT_PAPER, sheetToPdf, tileGrid, tileOf, type PaperId, type Tile } 
 export { DEFAULT_PAPER, isPaper, PAPER_IDS, PAPERS, type PaperId } from "./pdf";
 import { sheetToSvg } from "./svg";
 
-/** Pattern exports: 1:1 SVG, PDF tiled on the paper chosen, AAMA DXF. */
+/** Pattern exports: 1:1 SVG, PDF tiled on the paper chosen, AAMA DXF. Written in the language of the page. */
+
+const W = messages({
+  fr: {
+    mini: (k: string) => `(mini ÷${k})`,
+    miniNote: (k: string, least: string) => `Mini patron : dimensions ÷${k}, marges réduites d'autant (${least} au moins)`,
+    onFold: " (au pli)",
+    pieces: (list: string) => `Pièces : ${list}`,
+    scale: "Échelle 1:1 — imprimer à 100 %",
+    order: "Ordre de montage",
+    divided: (k: string) => `dimensions ÷${k}`,
+  },
+  en: {
+    mini: (k: string) => `(mini ÷${k})`,
+    miniNote: (k: string, least: string) => `Mini pattern: dimensions ÷${k}, allowances narrowed as much (${least} at least)`,
+    onFold: " (on the fold)",
+    pieces: (list: string) => `Pieces: ${list}`,
+    scale: "Scale 1:1 — print at 100 %",
+    order: "Sewing order",
+    divided: (k: string) => `dimensions ÷${k}`,
+  },
+  es: {
+    mini: (k: string) => `(mini ÷${k})`,
+    miniNote: (k: string, least: string) => `Minipatrón: dimensiones ÷${k}, márgenes reducidos otro tanto (${least} como mínimo)`,
+    onFold: " (al doblez)",
+    pieces: (list: string) => `Piezas: ${list}`,
+    scale: "Escala 1:1 — imprimir al 100 %",
+    order: "Orden de montaje",
+    divided: (k: string) => `dimensiones ÷${k}`,
+  },
+});
+const num = (k: number) => k.toLocaleString(LOCALE[currentLanguage()]);
+
+/** The pattern with its names in the language of the page (term): what the files say. */
+function told(pattern: Pattern): Pattern {
+  return {
+    ...pattern,
+    name: term(pattern.name),
+    pieces: pattern.pieces.map((p) => ({ ...p, name: term(p.name) })),
+    sizeNote: pattern.sizeNote.map((part) => (typeof part === "string" ? term(part) : { ...part, label: term(part.label) })),
+    dims: pattern.dims.map((d) => ({ ...d, label: term(d.label) })),
+  };
+}
 
 export interface ExportOptions {
   allowances: Allowances;
@@ -42,7 +86,7 @@ export function miniature(pattern: Pattern, k: number): Pattern {
   const pair = (g: [P2, P2]): [P2, P2] => [s(g[0]), s(g[1])];
   return {
     ...pattern,
-    name: `${pattern.name} (mini ÷${k.toLocaleString("fr-FR")})`,
+    name: `${pattern.name} ${tr(W).mini(num(k))}`,
     pieces: pattern.pieces.map((piece) => ({
       ...piece,
       edges: piece.edges.map((e) => ({ ...e, pts: e.pts.map(s) })),
@@ -79,10 +123,10 @@ export function miniAllowances(al: Allowances, k: number): Allowances {
 function drawn(pattern: Pattern, o: ExportOptions) {
   const k = o.reduce && o.reduce > 1 ? o.reduce : 1;
   return {
-    pattern: miniature(pattern, k),
+    pattern: miniature(told(pattern), k),
     allowances: miniAllowances(o.allowances, k),
     text: Math.min(1, 2.5 / k),
-    mini: k > 1 ? [`Mini patron : dimensions ÷${k.toLocaleString("fr-FR")}, marges réduites d'autant (${noteLength(MINI_ALLOWANCE, o.units ?? "cm")} au moins)`] : [],
+    mini: k > 1 ? [tr(W).miniNote(num(k), noteLength(MINI_ALLOWANCE, o.units ?? "cm"))] : [],
     labelled: (p: CutPiece): CutPiece => (k > 1 ? { ...p, notes: p.notes.slice(1, 2) } : p),
   };
 }
@@ -117,7 +161,7 @@ function packForTiles(blocks: Block[], tile: Tile, paged = false): Sheet {
 }
 
 function summary(pieces: CutPiece[]): string {
-  return pieces.map((p) => `${p.number} ${p.name} ×${p.quantity}${p.onFold ? " (au pli)" : ""}`).join(", ");
+  return pieces.map((p) => `${p.number} ${p.name} ×${p.quantity}${p.onFold ? tr(W).onFold : ""}`).join(", ");
 }
 
 /** The size the pattern was drafted to, its lengths in the unit: "poitrine finie 96 cm · longueur 68 cm". */
@@ -126,7 +170,7 @@ function sizeNote(pattern: Pattern, units: Units = "cm"): string {
 }
 
 function stamp(pattern: Pattern, units?: Units): string {
-  return `${pattern.name} · ${sizeNote(pattern, units)} · ${new Date().toLocaleDateString("fr-FR")}`;
+  return `${pattern.name} · ${sizeNote(pattern, units)} · ${new Date().toLocaleDateString(LOCALE[currentLanguage()])}`;
 }
 
 export function exportPdf(full: Pattern, o: ExportOptions): Blob {
@@ -138,8 +182,8 @@ export function exportPdf(full: Pattern, o: ExportOptions): Blob {
     title: pattern.name,
     paper,
     units: o.units,
-    details: [stamp(pattern, o.units), `Pièces : ${summary(pieces)}`, allowanceNote(allowances, o.units), ...mini],
-    assembly: { note: ASSEMBLY_NOTE, steps: assemblySteps(pattern, o.units) },
+    details: [stamp(pattern, o.units), tr(W).pieces(summary(pieces)), allowanceNote(allowances, o.units), ...mini],
+    assembly: { note: assemblyNote(), steps: assemblySteps(pattern, o.units) },
   });
   return new Blob([bytes as BlobPart], { type: "application/pdf" });
 }
@@ -148,8 +192,8 @@ export function exportSvg(full: Pattern, o: ExportOptions): Blob {
   const { pattern, allowances, text, mini, labelled } = drawn(full, o);
   const pieces = cutPieces(pattern, allowances, { fold: o.fold, units: o.units }).map(labelled);
   const blocks = [
-    testSquareBlock(pattern.name, [stamp(pattern, o.units), `Pièces : ${summary(pieces)}`, allowanceNote(allowances, o.units), ...mini, "Échelle 1:1 — imprimer à 100 %"], o.units),
-    textBlock("Ordre de montage", [ASSEMBLY_NOTE, ...assemblySteps(pattern, o.units)]),
+    testSquareBlock(pattern.name, [stamp(pattern, o.units), tr(W).pieces(summary(pieces)), allowanceNote(allowances, o.units), ...mini, tr(W).scale], o.units),
+    textBlock(tr(W).order, [assemblyNote(), ...assemblySteps(pattern, o.units)]),
     ...pieces.map((p) => pieceBlock(p, "print", text)),
   ];
   const sheet = packForTiles(blocks, tileOf(DEFAULT_PAPER));
@@ -160,8 +204,8 @@ export function exportDxf(full: Pattern, o: ExportOptions): Blob {
   const { pattern, allowances, mini } = drawn(full, o);
   const pieces = cutPieces(pattern, allowances, { fold: false, units: o.units });
   const hasAllowance = allowances.seam > 0 || allowances.hem > 0;
-  const size = mini.length ? `${sizeNote(pattern, o.units)} · dimensions ÷${o.reduce!.toLocaleString("fr-FR")}` : sizeNote(pattern, o.units);
-  const assembly = [ASSEMBLY_NOTE, ...assemblySteps(pattern, o.units)];
+  const size = mini.length ? `${sizeNote(pattern, o.units)} · ${tr(W).divided(num(o.reduce!))}` : sizeNote(pattern, o.units);
+  const assembly = [assemblyNote(), ...assemblySteps(pattern, o.units)];
   return new Blob([piecesToDxf(pieces, { style: pattern.name, sizeNote: size, hasAllowance, assembly })], { type: "application/dxf" });
 }
 

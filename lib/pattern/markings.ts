@@ -1,3 +1,23 @@
+import { messages, tr } from "../i18n";
+
+/** The notes written on the pieces, in the language of the page. */
+const W = messages({
+  fr: {
+    none: "Sans marges de couture",
+    allowances: (seam: string, hem: string) => `Marges ${seam} · ourlets ${hem} incluses`,
+    cut: (n: number, how: "fold" | "mirror" | null) => `Couper ×${n}${how === "fold" ? " au pli" : how === "mirror" ? " en vis-à-vis" : ""}`,
+  },
+  en: {
+    none: "No seam allowances",
+    allowances: (seam: string, hem: string) => `Allowances ${seam} · hems ${hem} included`,
+    cut: (n: number, how: "fold" | "mirror" | null) => `Cut ×${n}${how === "fold" ? " on the fold" : how === "mirror" ? " as a mirrored pair" : ""}`,
+  },
+  es: {
+    none: "Sin márgenes de costura",
+    allowances: (seam: string, hem: string) => `Márgenes ${seam} · dobladillos ${hem} incluidos`,
+    cut: (n: number, how: "fold" | "mirror" | null) => `Cortar ×${n}${how === "fold" ? " al doblez" : how === "mirror" ? " en espejo" : ""}`,
+  },
+});
 import { distanceToPolyline, polylineLength, type P2 } from "./curves";
 import { seamKinds, type Edge, type EdgeAllowance, type Pattern, type Piece } from "./types";
 import { noteLength, type Units } from "../units";
@@ -354,8 +374,9 @@ function halfPiece(piece: Piece): Piece {
 const allowanceOf = (a: EdgeAllowance, al: Allowances) => (a === "seam" ? al.seam : a === "hem" ? al.hem : 0);
 
 export function allowanceNote(al: Allowances, units: Units = "cm"): string {
-  if (al.seam === 0 && al.hem === 0) return "Sans marges de couture";
-  return `Marges ${noteLength(al.seam, units)} · ourlets ${noteLength(al.hem, units)} incluses`;
+  const t = tr(W);
+  if (al.seam === 0 && al.hem === 0) return t.none;
+  return t.allowances(noteLength(al.seam, units), noteLength(al.hem, units));
 }
 
 /**
@@ -404,7 +425,7 @@ export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolea
       if (foldSegment >= 0) fold = [cut[foldSegment], cut[(foldSegment + 1) % cut.length]];
     }
     // Asymmetric pieces cut twice: a mirrored pair (fabric folded, or the piece turned over).
-    const cutNote = `Couper ×${piece.quantity}${onFold ? " au pli" : !piece.symmetric && piece.quantity > 1 ? " en vis-à-vis" : ""}`;
+    const cutNote = tr(W).cut(piece.quantity, onFold ? "fold" : !piece.symmetric && piece.quantity > 1 ? "mirror" : null);
     out.push({
       id: piece.id,
       name: piece.name,

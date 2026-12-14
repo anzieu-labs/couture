@@ -1,3 +1,25 @@
+import { messages, tr } from "../../i18n";
+
+const ERRORS = messages({
+  fr: {
+    binary: "Ce fichier n'est pas un DXF texte (ASCII). Les DXF binaires ne sont pas lus.",
+    none: "Aucune pièce trouvée : le fichier ne contient pas de contour fermé (calque 1 ou 14 d'un DXF AAMA / ASTM).",
+    degenerate: "Les contours du fichier sont trop petits ou dégénérés pour en faire des pièces.",
+    piece: "Pièce",
+  },
+  en: {
+    binary: "This file is not a text (ASCII) DXF. Binary DXF files are not read.",
+    none: "No piece found: the file has no closed outline (layer 1 or 14 of an AAMA / ASTM DXF).",
+    degenerate: "The outlines of the file are too small or degenerate to make pieces of.",
+    piece: "Piece",
+  },
+  es: {
+    binary: "Este archivo no es un DXF de texto (ASCII). Los DXF binarios no se leen.",
+    none: "No se ha encontrado ninguna pieza: el archivo no contiene ningún contorno cerrado (capa 1 o 14 de un DXF AAMA / ASTM).",
+    degenerate: "Los contornos del archivo son demasiado pequeños o degenerados para hacer piezas con ellos.",
+    piece: "Pieza",
+  },
+});
 import type { P2 } from "../curves";
 import { shapeOf, type FreePattern, type FreePiece } from "../free";
 import type { BodyMeasures, Zone } from "../types";
@@ -222,7 +244,7 @@ const LOWER = /jupe|skirt|pantalon|pant|trouser|short|jambe|leg|taille|waist|cei
 
 /** The drawing of a DXF file (see the header); throws, with a message for the user, when no piece can be read. */
 export function importDxf(text: string, units: DxfUnits, m: BodyMeasures): DxfImport {
-  if (!/^\s*0\s*[\r\n]+\s*SECTION/m.test(text)) throw new Error("Ce fichier n'est pas un DXF texte (ASCII). Les DXF binaires ne sont pas lus.");
+  if (!/^\s*0\s*[\r\n]+\s*SECTION/m.test(text)) throw new Error(tr(ERRORS).binary);
   const { groups, header } = parse(text);
   const all = [...groups.values()].flat();
   // Units: what the file says (its texts, then its header), else what the sizes suggest.
@@ -260,7 +282,7 @@ export function importDxf(text: string, units: DxfUnits, m: BodyMeasures): DxfIm
     for (const path of block ? [largest(list)] : list)
       for (let copy = 0; copy < (block ? quantity : 1); copy++) drawn.push({ name: label && block ? label : block || "", loop: path.pts, turns, line, quantity });
   }
-  if (!drawn.length) throw new Error("Aucune pièce trouvée : le fichier ne contient pas de contour fermé (calque 1 ou 14 d'un DXF AAMA / ASTM).");
+  if (!drawn.length) throw new Error(tr(ERRORS).none);
 
   // A piece of clothing is 10 cm to 2 m across: the unit that makes the largest piece so.
   const largest = Math.max(...drawn.flatMap((d) => [Math.max(...d.loop.map((p) => p[0])) - Math.min(...d.loop.map((p) => p[0])), Math.max(...d.loop.map((p) => p[1])) - Math.min(...d.loop.map((p) => p[1]))]));
@@ -272,7 +294,7 @@ export function importDxf(text: string, units: DxfUnits, m: BodyMeasures): DxfIm
   let next = 1, sleeves = 0;
   const names = new Map<string, number>();
   for (const d of drawn) {
-    const base = d.name ? d.name.charAt(0).toUpperCase() + d.name.slice(1).toLowerCase().replace(/_/g, " ") : `Pièce ${pieces.length + 1}`;
+    const base = d.name ? d.name.charAt(0).toUpperCase() + d.name.slice(1).toLowerCase().replace(/_/g, " ") : `${tr(ERRORS).piece} ${pieces.length + 1}`;
     const seen = (names.get(base) ?? 0) + 1;
     names.set(base, seen);
     const zone = zoneOf(base, sleeves);
@@ -288,7 +310,7 @@ export function importDxf(text: string, units: DxfUnits, m: BodyMeasures): DxfIm
     sizes.push({ name: piece.name, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys), points: piece.points.length });
     next += 1 + piece.edges.length;
   }
-  if (!pieces.length) throw new Error("Les contours du fichier sont trop petits ou dégénérés pour en faire des pièces.");
+  if (!pieces.length) throw new Error(tr(ERRORS).degenerate);
   const line = drawn.some((d) => d.line === "sew") ? "sew" : drawn.some((d) => d.line === "cut") ? "cut" : "other";
   return {
     free: { pieces, seams: [], next },
