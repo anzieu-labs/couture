@@ -51,6 +51,9 @@ export const sleeveAutoLength = (b: BodyMeasures) => Math.round(b.armLength + 3)
 
 export const TSHIRT: TShirtStyle = { name: "T-shirt col rond", sleeves: true, autoLength: tshirtAutoLength };
 
+/** A sleeve longer than this (cm, from the top of the cap) is a long one: its hem is drawn square to the underarm seams. */
+const LONG_SLEEVE = 30;
+
 const lerp = (a: P2, b: P2, t: number): P2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 function bodice(
@@ -72,19 +75,37 @@ function bodice(
   const N0: P2 = [nw, 0], CN0: P2 = [0, -nd], S0: P2 = [sw, -sd], U0: P2 = [wc, -ad];
   const N = P.anchor("N", "Encolure · épaule", N0);
   const CN = P.anchor("CN", "Milieu d'encolure", CN0, "vertical");
-  // Neckline: a quarter ellipse (as a cubic), vertical at the shoulder, horizontal at the centre.
-  const n1 = P.control("n1", "Courbe d'encolure", [nw, -KAPPA * nd], N0, N);
+  // Square to the shoulder line, going down: the way the neckline and the armhole leave the
+  // shoulder seam (patternmaking's rule: the front's and the back's then run on into each other
+  // across the seam, with no peak and no dip once sewn).
+  const sl = Math.hypot(sw - nw, sd) || 1;
+  const square: P2 = [-sd / sl, -(sw - nw) / sl];
+  // Neckline: a quarter ellipse (as a cubic), square to the shoulder at the neck, horizontal at the centre.
+  const n1 = P.control("n1", "Courbe d'encolure", [nw + KAPPA * nd * square[0], KAPPA * nd * square[1]], N0, N);
   const n2 = P.control("n2", "Courbe d'encolure", [KAPPA * nw, -nd], CN0, CN, "horizontal");
   const S = P.anchor("S", "Point d'épaule", S0);
   const U = P.anchor("U", "Dessous de bras", U0);
   // Armhole: drops almost vertically from the shoulder (cross-chest / cross-back
   // point slightly inside), then turns out to the underarm.
   const scoop = kind === "front" ? 1.8 : 1.0;
+  // (Not squared to the shoulder as the neckline is: hollowed that way near the shoulder point,
+  // the armhole was tighter round the swinging arm, and a running t-shirt crossed itself twice
+  // as much — tools/sim-bench. It leaves the shoulder within 6 to 11° of square.)
   const a1 = P.control("a1", "Courbe d'emmanchure", [sw - scoop, -sd - 0.5 * (ad - sd)], S0, S);
   const a2 = P.control("a2", "Courbe d'emmanchure", [sw - scoop + 0.15 * (wc - sw + scoop), -ad], U0, U);
-  const H = P.anchor("H", "Côté · bas", [wh + m.flare, -len]);
+  // The hem rises towards the side as far as makes it square to a side seam that leans out
+  // (a flared dress, hips wider than the chest): an arc centred where the side seam meets the
+  // centre line — the hem of a cone —, as the skirt's is. Straight across, front and back
+  // would meet at the side in a point hanging down.
+  // (A side seam shaped at the waist and not below reaches the hem upright: nothing to square.)
+  const above: P2 | null = m.hip ? [m.hip[0], -m.hip[1]] : m.waist ? null : U0;
+  const hx = wh + m.flare;
+  const lean = above ? Math.atan2(Math.max(0, hx - above[0]), Math.max(1, above[1] + len)) : 0;
+  const H = P.anchor("H", "Côté · bas", [hx, -len + hx * Math.tan(lean / 2)]);
   const CH = P.anchor("CH", "Milieu bas", [0, -len], "vertical");
   const neck = cubic(N, n1, n2, CN);
+  // Horizontal at the centre, square to the side at the side.
+  const hemLine = lean > 0.01 ? cubic(CH, [0.4 * H[0], CH[1]], [H[0] - 0.4 * H[0] * Math.cos(lean), H[1] - 0.4 * H[0] * Math.sin(lean)], H) : [CH, H];
   const arm = cubic(S, a1, a2, U);
   const armUp = arm.slice().reverse(); // U → S
   // Side seam, from the underarm down: in to the waist, out to the fullest hip (vertical at
@@ -102,7 +123,7 @@ function bodice(
   if (at === U || HP) sideDown.push(H);
   else sideDown.push(...upright(at, H, true).slice(1));
   const edges: Edge[] = [
-    { id: "hem+", pts: [CH, H], allowance: "hem" },
+    { id: "hem+", pts: hemLine, allowance: "hem" },
     { id: "side+", pts: sideDown.slice().reverse(), allowance: "seam" },
     { id: "arm+", pts: armUp, allowance: m.sleeveless ? "hem" : "seam" },
     { id: "shoulder+", pts: [S, N], allowance: "seam" },
@@ -111,7 +132,7 @@ function bodice(
     { id: "shoulder-", pts: mirror([S, N]), allowance: "seam" },
     { id: "arm-", pts: mirror(armUp), allowance: m.sleeveless ? "hem" : "seam" },
     { id: "side-", pts: mirror(sideDown.slice().reverse()), allowance: "seam" },
-    { id: "hem-", pts: mirror([CH, H]), allowance: "hem" },
+    { id: "hem-", pts: mirror(hemLine), allowance: "hem" },
   ];
   return { edges, armhole: polylineLength(arm), handles: P.handles, U, H, CH, W: W || null };
 }
@@ -167,14 +188,22 @@ export function draftTShirt(b: BodyMeasures, p: TShirtParams = DEFAULT_TSHIRT, e
   const Cf = SP.anchor("C", "Dessous de bras", C0);
   const c1 = SP.control("c1", "Courbe de tête", [0.34 * h, 0], T0, T, "horizontal");
   const c2 = SP.control("c2", "Courbe de tête", [0.55 * h, -ch], C0, Cf);
-  const Hf = SP.anchor("H", "Bas de manche", [hw / 2, -sl]);
+  // A long sleeve's hem square to the underarm seam, which leans in towards the wrist: its
+  // corners lower than its middle (sleeve length, on the centre line), as far as an arc square
+  // to both seams. Not a short sleeve's: some 4 mm lower at the corners, its hem folded over
+  // itself at rest (tools/sim-bench: a denim t-shirt went from no crossing to 14).
+  const taper = sl > LONG_SLEEVE ? Math.atan2(Math.max(0, h - hw / 2), Math.max(1, sl - ch)) : 0;
+  const hemDrop = (hw / 2) * Math.tan(taper / 2);
+  const Hf = SP.anchor("H", "Bas de manche", [hw / 2, -sl - hemDrop]);
   const capFront = cubic(T, c1, c2, Cf); // top → front corner
   const capBack = mirror(capFront).reverse(); // top → back corner
   const Cb: P2 = [-Cf[0], Cf[1]], Hb: P2 = [-Hf[0], Hf[1]];
+  const k = (2 * Hf[0]) / 3;
+  const sleeveHem = taper > 0.01 ? cubic(Hb, [Hb[0] + k * Math.cos(taper), Hb[1] + k * Math.sin(taper)], [Hf[0] - k * Math.cos(taper), Hf[1] + k * Math.sin(taper)], Hf) : [Hb, Hf];
   const sleeveEdges = (): Edge[] => [
     { id: "capBack", pts: capBack, allowance: "seam" },
     { id: "underBack", pts: [Cb, Hb], allowance: "seam" },
-    { id: "hem", pts: [Hb, Hf], allowance: "hem" },
+    { id: "hem", pts: sleeveHem, allowance: "hem" },
     { id: "underFront", pts: [Hf, Cf], allowance: "seam" },
     { id: "capFront", pts: capFront.slice().reverse(), allowance: "seam" },
   ];
@@ -244,7 +273,7 @@ export function draftTShirt(b: BodyMeasures, p: TShirtParams = DEFAULT_TSHIRT, e
         ? [
             { label: "Tête de manche", value: T[1] - Cf[1] },
             { label: "Tour de bras", value: 2 * Cf[0] },
-            { label: "Longueur de manche", value: T[1] - Hf[1] },
+            { label: "Longueur de manche", value: T[1] - Hf[1] - hemDrop },
           ]
         : []),
     ],

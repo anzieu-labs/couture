@@ -793,8 +793,11 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   const [belting, setBelting] = useState(false);
   const [hotBelt, setHotBelt] = useState<number | null>(null);
   const [selectedBelt, setSelectedBelt] = useState<number | null>(null);
-  // The "Poche" tool.
+  // The "Poche" tool; the pocket pointed at, and the one being dragged (where it is now: committed once let go).
   const [pocketing, setPocketing] = useState(false);
+  const [hotPocket, setHotPocket] = useState<number | null>(null);
+  const [movingPocket, setMovingPocket] = useState<{ index: number; pocket: Pocket } | null>(null);
+  const pocketDrag = useRef<{ index: number; start: P2; at: P2 } | null>(null);
   // What the panel under the drawing lists (null: folded away), and the list of gestures, asked for.
   const [dock, setDock] = useState<Dock | null>("seams");
   const [help, setHelp] = useState(false);
@@ -1302,16 +1305,50 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
               );
             })}
 
-            {/* Pockets: drawn where they are sewn on their piece, the stitched sides solid, the opening dashed. */}
-            {validPockets(pattern, pockets).map((pocket, i) => {
+            {/* Pockets: over the piece they are sewn on, the stitched sides solid, the opening dashed; tinted when pointed at, as a piece is, and dragged to move them on it. */}
+            {pockets.map((kept, i) => {
+              const pocket = movingPocket?.index === i ? movingPocket.pocket : kept;
+              if (!validPockets(pattern, [pocket]).length) return null;
               const slot = layout.slots.find((sl) => sl.id === pocket.piece);
               if (!slot) return null;
               const [x, y] = pocket.at, w = pocket.width / 2;
               const to = (px0: number, py0: number) => `${px0 + slot.ox},${slot.oy - py0}`;
+              const hot = hotPocket === i || movingPocket?.index === i;
+              const color = hot ? "#c0643e" : "var(--color-ink)";
               return (
-                <g key={`pocket${i}`} pointerEvents="none" fill="none" stroke="#1f2937" strokeWidth={px(1.5)} strokeLinejoin="round">
-                  <polyline points={[to(x - w, y), to(x - w, y - pocket.height), to(x + w, y - pocket.height), to(x + w, y)].join(" ")} />
-                  <polyline points={[to(x + w, y), to(x - w, y)].join(" ")} strokeDasharray={`${px(4)} ${px(3)}`} />
+                <g
+                  key={`pocket${i}`}
+                  style={{ cursor: tool ? undefined : movingPocket?.index === i ? "grabbing" : "grab" }}
+                  pointerEvents={tool ? "none" : "auto"}
+                  onPointerEnter={() => setHotPocket(i)}
+                  onPointerLeave={() => setHotPocket((k) => (k === i ? null : k))}
+                  onPointerDown={(e) => {
+                    if (tool || !view) return;
+                    e.stopPropagation();
+                    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+                    pocketDrag.current = { index: i, start: toSheet(e.clientX, e.clientY), at: kept.at };
+                    setMovingPocket({ index: i, pocket: kept });
+                  }}
+                  onPointerMove={(e) => {
+                    const d = pocketDrag.current;
+                    if (!d || d.index !== i) return;
+                    const [sx, sy] = toSheet(e.clientX, e.clientY);
+                    // Moved by half centimetres, and only where it still lies whole on its piece.
+                    const moved: Pocket = { ...kept, at: [Math.round((d.at[0] + sx - d.start[0]) * 2) / 2, Math.round((d.at[1] - (sy - d.start[1])) * 2) / 2] };
+                    if (validPockets(pattern, [moved]).length) setMovingPocket({ index: i, pocket: moved });
+                  }}
+                  onPointerUp={() => {
+                    const d = pocketDrag.current;
+                    pocketDrag.current = null;
+                    if (!d || !movingPocket || movingPocket.index !== i) return setMovingPocket(null);
+                    const moved = movingPocket.pocket;
+                    setMovingPocket(null);
+                    if (moved.at[0] !== kept.at[0] || moved.at[1] !== kept.at[1]) onPockets(pockets.map((p, k) => (k === i ? moved : p)));
+                  }}
+                >
+                  <polygon points={[to(x - w, y), to(x - w, y - pocket.height), to(x + w, y - pocket.height), to(x + w, y)].join(" ")} fill={hot ? PIECE_TINT : "white"} stroke="none" />
+                  <polyline points={[to(x - w, y), to(x - w, y - pocket.height), to(x + w, y - pocket.height), to(x + w, y)].join(" ")} fill="none" stroke={color} strokeWidth={px(1.5)} strokeLinejoin="round" />
+                  <polyline points={[to(x + w, y), to(x - w, y)].join(" ")} fill="none" stroke={color} strokeWidth={px(1.5)} strokeDasharray={`${px(4)} ${px(3)}`} />
                 </g>
               );
             })}
@@ -1720,7 +1757,12 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                       onPockets(pockets.map((x) => (x === pocket ? next : x)));
                     };
                     return (
-                      <li key={`pocket${i}`} className="-mx-2 flex items-center gap-3 rounded-md px-2 py-1.5">
+                      <li
+                        key={`pocket${i}`}
+                        className={`-mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 ${hotPocket === i ? "bg-white" : ""}`}
+                        onPointerEnter={() => setHotPocket(i)}
+                        onPointerLeave={() => setHotPocket((k) => (k === i ? null : k))}
+                      >
                         <span className="grid w-4 shrink-0 place-items-center" aria-hidden>
                           <span className="size-2.5 rounded-[2px] border border-ink" />
                         </span>

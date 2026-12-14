@@ -28,7 +28,7 @@ interface Props {
   /** The shared library (lib/library/store.ts: what the assistant drew, for everyone) and how to wear one of its patterns. */
   shared: readonly SharedPattern[];
   onWearShared: (id: string) => void;
-  /** The visitor's own patterns (hooks/useLibrary.ts: their variants and retouches, in this browser), the pattern being worn (of either library), and how to wear or forget one of theirs. */
+  /** The visitor's own patterns (hooks/useLibrary.ts: their variants and retouches, on their account), the pattern being worn (of either library), and how to wear or forget one of theirs. */
   saved: readonly SavedPattern[];
   savedId: string | null;
   onWearSaved: (id: string) => void;
@@ -376,21 +376,7 @@ export function GarmentPicker({ open, current, onSelect, onDraw, onImport, share
         </section>
         )}
 
-        {/* The shared library: what the assistant drew, for every visitor. */}
-        {common.length > 0 && (
-          <section className="mb-5" aria-labelledby="garment-picker-shared">
-            <h3 id="garment-picker-shared" className="mb-2 text-sm font-semibold">
-              {t.shared} <span className="font-normal text-muted">{t.sharedNote}</span>
-            </h3>
-            <ul className={GRID}>
-              {common.map((p) => (
-                <PatternCard key={p.id} name={p.name} note={p.note || t.pieces(p.pieces)} thumb={p.thumb} worn={p.id === savedId && current === DRAWING} onWear={() => onWearShared(p.id)} />
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {/* The visitor's own: variants and retouches, kept in this browser. */}
+        {/* The visitor's own: variants and retouches, kept on their account. */}
         {mine.length > 0 && (
           <section className="mb-5" aria-labelledby="garment-picker-saved">
             <h3 id="garment-picker-saved" className="mb-2 text-sm font-semibold">
@@ -460,6 +446,20 @@ export function GarmentPicker({ open, current, onSelect, onDraw, onImport, share
             );
           })}
         </ul>
+
+        {/* The shared library, below the catalogue: what the assistant drew, for every visitor. */}
+        {common.length > 0 && (
+          <section className="mt-5" aria-labelledby="garment-picker-shared">
+            <h3 id="garment-picker-shared" className="mb-2 text-sm font-semibold">
+              {t.shared} <span className="font-normal text-muted">{t.sharedNote}</span>
+            </h3>
+            <ul className={GRID}>
+              {common.map((p) => (
+                <PatternCard key={p.id} name={p.name} note={p.note || t.pieces(p.pieces)} thumb={p.thumb} worn={p.id === savedId && current === DRAWING} onWear={() => onWearShared(p.id)} />
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
     </div>
   );

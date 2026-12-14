@@ -302,7 +302,7 @@ const STYLES: Style[] = [
     belts: SKIRT_BELTS,
     cuts: {
       homme: { description: "Jupe droite au genou, façon kilt : peu évasée, aisée aux hanches. Devant et dos.", defaults: { ...DEFAULT_SKIRT, hipEase: 6, flare: 5 } },
-      femme: { description: "Taille naturelle, évasée sous la hanche, sans pinces. Devant et dos.", defaults: { ...DEFAULT_SKIRT } },
+      femme: { description: "Taille naturelle ajustée par des pinces, évasée sous la hanche. Devant et dos.", defaults: { ...DEFAULT_SKIRT } },
     },
   },
   {
@@ -327,7 +327,7 @@ const STYLES: Style[] = [
     draft: trousersDraft(TROUSERS),
     belts: TROUSERS_BELTS,
     cuts: {
-      homme: { description: "Jambe droite jusqu'à la cheville, ceinture à la taille, sans pinces. Deux devants, deux dos.", defaults: { ...DEFAULT_TROUSERS } },
+      homme: { description: "Jambe droite jusqu'à la cheville, ceinture et pinces à la taille. Deux devants, deux dos.", defaults: { ...DEFAULT_TROUSERS } },
       femme: { description: "Taille naturelle, près des hanches, jambe droite jusqu'à la cheville. Deux devants, deux dos.", defaults: { ...DEFAULT_TROUSERS, hipEase: 4, waistEase: 1 } },
     },
   },
@@ -478,10 +478,10 @@ const DESCRIPTIONS: Record<string, { en: string; es: string }> = {
   "capelet.homme": { en: "Short cape without a hood, down to the elbow, closed at the neck by a clasp.", es: "Capa corta sin capucha, hasta el codo, cerrada en el cuello con un cierre." },
   "capelet.femme": { en: "Short cape without a hood, over the shoulders, closed at the neck by a clasp.", es: "Capa corta sin capucha, sobre los hombros, cerrada en el cuello con un cierre." },
   "skirt.homme": { en: "Straight knee-length skirt, kilt style: little flare, roomy at the hips. Front and back.", es: "Falda recta hasta la rodilla, estilo kilt: poco vuelo, holgada en la cadera. Delantero y espalda." },
-  "skirt.femme": { en: "Natural waist, flared below the hip, no darts. Front and back.", es: "Cintura natural, con vuelo bajo la cadera, sin pinzas. Delantero y espalda." },
+  "skirt.femme": { en: "Natural waist fitted with darts, flared below the hip. Front and back.", es: "Cintura natural ajustada con pinzas, con vuelo bajo la cadera. Delantero y espalda." },
   "longskirt.homme": { en: "Ankle-length skirt, straight and roomy, open enough at the hem to walk.", es: "Falda hasta el tobillo, recta y holgada, lo bastante abierta abajo para caminar." },
   "longskirt.femme": { en: "Ankle-length skirt, natural waist, well flared.", es: "Falda hasta el tobillo, cintura natural, con mucho vuelo." },
-  "trousers.homme": { en: "Straight leg down to the ankle, waistband at the waist, no darts. Two fronts, two backs.", es: "Pierna recta hasta el tobillo, pretina en la cintura, sin pinzas. Dos delanteros, dos espaldas." },
+  "trousers.homme": { en: "Straight leg down to the ankle, waistband and darts at the waist. Two fronts, two backs.", es: "Pierna recta hasta el tobillo, pretina y pinzas en la cintura. Dos delanteros, dos espaldas." },
   "trousers.femme": { en: "Natural waist, close at the hips, straight leg down to the ankle. Two fronts, two backs.", es: "Cintura natural, ajustado en la cadera, pierna recta hasta el tobillo. Dos delanteros, dos espaldas." },
   "shorts.homme": { en: "Mid-thigh legs, wide at the hem, waistband at the waist.", es: "Perneras a medio muslo, anchas abajo, pretina en la cintura." },
   "shorts.femme": { en: "Short legs, close at the hips, waistband at the waist.", es: "Perneras cortas, ajustado en la cadera, pretina en la cintura." },

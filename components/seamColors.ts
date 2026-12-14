@@ -15,6 +15,7 @@ const SEAM_STYLES: Record<string, { color: string; label: string }> = {
   inseam: { color: "#4f9a6a", label: "Entrejambes" },
   crotchFront: { color: "#c0643e", label: "Fourche" },
   crotchBack: { color: "#c0643e", label: "Fourche" },
+  ...Object.fromEntries(["frontDart1", "frontDart2", "backDart1", "backDart2"].map((dart) => [dart, { color: "#6b7f2a", label: "Pinces" }])),
   // A cushion's (lib/pattern/cushion.ts), with its sides.
   top: { color: "#c0643e", label: "Haut" },
   bottom: { color: "#4f9a6a", label: "Bas" },
@@ -64,6 +65,7 @@ const LABELS: Record<string, { en: string; es: string }> = {
   "Milieu de capuche": { en: "Hood centre", es: "Centro de la capucha" },
   Entrejambes: { en: "Inseams", es: "Entrepiernas" },
   Fourche: { en: "Crotch", es: "Tiro" },
+  Pinces: { en: "Darts", es: "Pinzas" },
   Haut: { en: "Top", es: "Arriba" },
   Bas: { en: "Bottom", es: "Abajo" },
   Soufflet: { en: "Gusset", es: "Fuelle" },
