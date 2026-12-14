@@ -5,6 +5,7 @@ import { DefaultChatTransport, type FileUIPart, isTextUIPart, isToolUIPart, last
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { accountDocument, accountStatus, onAccount, saveDocument } from "@/lib/account/client";
 import { setSketches } from "@/lib/assistant/sketches";
+import { renamed, shrinkImage, SKETCH } from "@/lib/images/shrink";
 import { messages, tr } from "@/lib/i18n";
 import { assistantInputs, type AssistantInput, type AssistantState, type AssistantTool } from "@/lib/assistant/tools";
 import { useLanguage } from "./useT";
@@ -141,7 +142,7 @@ const T = messages({
       toolarge: "La conversation est trop longue : commencez-en une nouvelle.",
       unreadable: "Ce message n'a pas pu être lu. Commencez une nouvelle conversation.",
       toomanyimages: "Trois images au plus par message.",
-      imagetoolarge: "Cette image est trop lourde : 4 Mo au plus.",
+      imagetoolarge: "Cette image reste trop lourde, même réduite : essayez-en une plus simple.",
       imagetype: "Envoyez une image PNG, JPEG ou WebP.",
       imageupload: "L'image n'a pas pu être envoyée. Réessayez dans un instant.",
     } as Record<string, string>,
@@ -162,7 +163,7 @@ const T = messages({
       toolarge: "The conversation is too long: start a new one.",
       unreadable: "This message could not be read. Start a new conversation.",
       toomanyimages: "Three images at most per message.",
-      imagetoolarge: "This image is too heavy: 4 MB at most.",
+      imagetoolarge: "This image is still too heavy, even reduced: try a simpler one.",
       imagetype: "Send a PNG, JPEG or WebP image.",
       imageupload: "The image could not be sent. Try again in a moment.",
     },
@@ -183,7 +184,7 @@ const T = messages({
       toolarge: "La conversación es demasiado larga: empieza una nueva.",
       unreadable: "No se pudo leer este mensaje. Empieza una nueva conversación.",
       toomanyimages: "Tres imágenes como máximo por mensaje.",
-      imagetoolarge: "Esta imagen pesa demasiado: 4 MB como máximo.",
+      imagetoolarge: "Esta imagen sigue pesando demasiado, incluso reducida: prueba con una más sencilla.",
       imagetype: "Envía una imagen PNG, JPEG o WebP.",
       imageupload: "No se pudo enviar la imagen. Vuelve a intentarlo en un momento.",
     },
@@ -292,14 +293,16 @@ export function useAssistant(handlers: AssistantHandlers, state: () => Assistant
       clearError();
       setUploadError(null);
       const files: FileUIPart[] = [];
-      for (const image of images.slice(0, IMAGES_MAX)) {
+      for (const original of images.slice(0, IMAGES_MAX)) {
+        // Made light first: at most what the model reads, in WebP (lib/images/shrink.ts).
+        const image = await shrinkImage(original, SKETCH);
         const r = await fetch("/api/assistant/images", { method: "POST", headers: { "content-type": image.type }, body: image }).catch(() => null);
         const sent = (await r?.json().catch(() => null)) as { url?: string; error?: string } | null;
         if (!r?.ok || !sent?.url) {
           setUploadError(sent?.error === "toolarge" ? "imagetoolarge" : sent?.error === "type" ? "imagetype" : sent?.error === "signin" ? "signin" : "imageupload");
           return false;
         }
-        files.push({ type: "file", mediaType: image.type, filename: image.name, url: sent.url });
+        files.push({ type: "file", mediaType: image.type, filename: renamed(original.name, image), url: sent.url });
       }
       setSketches(files.map((f) => f.url));
       void sendMessage({ text: text.trim(), ...(files.length && { files }) });

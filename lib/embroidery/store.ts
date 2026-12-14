@@ -23,8 +23,8 @@ const store = () =>
     adapter: r2Configured() ? r2({ bucket: process.env.R2_BUCKET || "couture-broderies" }) : neon({ bucket: "patterns" }),
   }));
 
-/** The largest image kept (bytes): a logo or a drawing, not a photograph at full size. */
-export const IMAGE_MAX = 4 * 1024 * 1024;
+/** The largest image kept (bytes): the page sends them reduced and in WebP (lib/images/shrink.ts); a heavier one is refused. */
+export const IMAGE_MAX = 2.5 * 1024 * 1024;
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml", "image/avif"];
 
 /** What an image is kept for: an embroidery, or a picture sent to the assistant (a sketch). */

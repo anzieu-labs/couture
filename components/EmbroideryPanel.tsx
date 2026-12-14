@@ -12,7 +12,9 @@ import { hexRgb, PALETTES, rgbHex, type ThreadColor } from "@/lib/embroidery/thr
 import type { EmbroideryPlacement } from "@/lib/viewer/EmbroideryDecal";
 import type { GarmentViewer } from "@/lib/viewer/GarmentViewer";
 import { LOCALE, messages, plural, tr, currentLanguage } from "@/lib/i18n";
+import { EMBROIDERY, shrinkImage } from "@/lib/images/shrink";
 import { embroideryImageUrl, onEmbroideryRequest, useMyEmbroideries, type MyEmbroidery } from "./hooks/useMyEmbroideries";
+import type { ProjectEmbroidery } from "./hooks/useMyProjects";
 import { useLanguage } from "./hooks/useT";
 import { RangeField } from "./RangeField";
 import { Section } from "./Section";
@@ -238,11 +240,14 @@ export function EmbroideryPanel({
   ready,
   onShown,
   onPending,
+  onState,
 }: {
   viewerRef: RefObject<GarmentViewer | null>;
   ready: boolean;
   onShown?: (shown: EmbroideryShown | null) => void;
   onPending?: (pending: EmbroideryPending | null) => void;
+  /** The embroidery as a project keeps it (hooks/useMyProjects.ts): null when there is none, or its image is not on the account. */
+  onState?: (state: ProjectEmbroidery | null) => void;
 }) {
   const [picture, setPicture] = useState<Picture | null>(null);
   const [settings, setSettings] = useState<Settings>({ ...DEFAULT_OPTIONS, size: 80 });
@@ -340,14 +345,16 @@ export function EmbroideryPanel({
     if (!file) return;
     setError(null);
     try {
-      const bitmap = await createImageBitmap(file);
-      const url = URL.createObjectURL(file);
+      // Made light first, kept large enough to embroider the largest hoop (lib/images/shrink.ts): what is shown, digitized and kept is the same.
+      const image = await shrinkImage(file, EMBROIDERY);
+      const bitmap = await createImageBitmap(image);
+      const url = URL.createObjectURL(image);
       show({ name: file.name, bitmap, url });
       setPlacement(null);
       // Signed in, the image is kept on the account at once: the embroidered garment is saved with the workshop.
       if (saving)
         mine
-          .add(file, file.name, { settings, chosen: {}, placement: null, onGarment })
+          .add(image, file.name, { settings, chosen: {}, placement: null, onGarment })
           .then((entry) => {
             // Another image may be shown by now: only the one still shown becomes the workshop's.
             if (shownUrl.current === url) keep({ current: entry.id });
@@ -441,12 +448,27 @@ export function EmbroideryPanel({
   useEffect(() => {
     if (ready) viewerRef.current?.setEmbroideryPlacement(placement);
   }, [ready, viewerRef, placement]);
-  // An embroidery asked for from Ma bibliothèque (LibraryModal.tsx): taken up here.
+  // An embroidery asked for from Ma bibliothèque (LibraryModal.tsx) or a project (Studio.tsx): taken up here; none: the image is taken off.
   useEffect(
     () =>
-      onEmbroideryRequest((id) => {
+      onEmbroideryRequest((asked) => {
+        if (asked === null) {
+          shownUrl.current = null;
+          setPicture((old) => {
+            if (old) {
+              old.bitmap.close();
+              URL.revokeObjectURL(old.url);
+            }
+            return null;
+          });
+          setPlacement(null);
+          keep({ current: null });
+          return;
+        }
+        const id = typeof asked === "string" ? asked : asked.id;
         const entry = mine.read().find((e) => e.id === id);
-        if (entry) void reopen(entry);
+        if (typeof asked === "string") return entry && void reopen(entry);
+        void reopen({ ...(entry ?? { updatedAt: 0 }), ...asked });
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reopen reads the panel as it is when asked
     [],
@@ -454,6 +476,10 @@ export function EmbroideryPanel({
   // What is made of an embroidery of the account (its settings, threads, place) is kept with it when the
   // user saves (the island's save button): until then it is told as a change not saved.
   const pictureId = picture?.id;
+  // Told to the workshop: the embroidery as a project keeps it.
+  useEffect(() => {
+    onState?.(pictureId && pictureName ? { id: pictureId, name: pictureName, settings, chosen, placement, onGarment } : null);
+  }, [onState, pictureId, pictureName, settings, chosen, placement, onGarment]);
   const { embroideries, update: keepEmbroidery } = mine;
   const stored = pictureId ? embroideries.find((e) => e.id === pictureId) : undefined;
   const now = JSON.stringify([settings, chosen, placement, onGarment]);

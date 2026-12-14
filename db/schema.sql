@@ -31,9 +31,9 @@ create table if not exists account_documents (
   updated_at timestamptz not null default now(),
   primary key (sub, key)
 );
--- The parts an account keeps (lib/account/keys.ts): "textiles", "embroideries" and "morphologies" added 2026-12-14.
+-- The parts an account keeps (lib/account/keys.ts): "textiles", "embroideries" and "morphologies" added 2026-12-14, "projects" the same day.
 alter table account_documents drop constraint if exists account_documents_key_check;
-alter table account_documents add constraint account_documents_key_check check (key in ('settings', 'workshop', 'library', 'assistant', 'embroidery', 'textiles', 'embroideries', 'morphologies'));
+alter table account_documents add constraint account_documents_key_check check (key in ('settings', 'workshop', 'library', 'assistant', 'embroidery', 'textiles', 'embroideries', 'morphologies', 'projects'));
 
 -- What the AI (the assistant, the drawing of patterns) has cost, per person and per day
 -- (lib/ai/guard.ts): requests and tokens, read before each call to keep everyone under the

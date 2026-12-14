@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { accountDocument, onAccount, saveDocument } from "@/lib/account/client";
 import type { ThreadColor } from "@/lib/embroidery/threads";
 import type { EmbroideryPlacement } from "@/lib/viewer/EmbroideryDecal";
+import type { ProjectEmbroidery } from "./useMyProjects";
 
 /**
  * The signed-in person's embroideries: each image they embroider is kept on their account —
@@ -92,18 +93,23 @@ const store = (() => {
   };
 })();
 
-/** An embroidery asked to be taken up again from elsewhere than its tab (Ma bibliothèque): the embroidery tab takes it. */
-const asked = { id: null as string | null, listeners: new Set<(id: string) => void>() };
-export function requestEmbroidery(id: string) {
-  asked.id = id;
-  for (const l of asked.listeners) l(id);
+/**
+ * An embroidery asked to be taken up again from elsewhere than its tab: one of the account's, as kept
+ * (Ma bibliothèque: its id), as a project has it (its id, settings and place), or none (a project
+ * without embroidery). The embroidery tab takes it.
+ */
+export type EmbroideryRequest = string | ProjectEmbroidery | null;
+const asked = { pending: undefined as EmbroideryRequest | undefined, listeners: new Set<(asked: EmbroideryRequest) => void>() };
+export function requestEmbroidery(request: EmbroideryRequest) {
+  if (!asked.listeners.size) asked.pending = request;
+  for (const l of asked.listeners) l(request);
 }
 /** Listens for an embroidery asked for (EmbroideryPanel.tsx); one asked before it listened is handed at once. */
-export function onEmbroideryRequest(listener: (id: string) => void): () => void {
+export function onEmbroideryRequest(listener: (asked: EmbroideryRequest) => void): () => void {
   asked.listeners.add(listener);
-  if (asked.id) {
-    listener(asked.id);
-    asked.id = null;
+  if (asked.pending !== undefined) {
+    listener(asked.pending);
+    asked.pending = undefined;
   }
   return () => void asked.listeners.delete(listener);
 }

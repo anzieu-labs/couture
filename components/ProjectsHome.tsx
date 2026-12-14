@@ -1,0 +1,279 @@
+"use client";
+
+import Image from "next/image";
+import { useEffect, useState } from "react";
+import { useAccount } from "@/lib/account/client";
+import { LOCALE, messages } from "@/lib/i18n";
+import { garmentDef } from "@/lib/pattern/garments";
+import { thumbOf } from "@/lib/pattern/thumb";
+import { CUSTOM_TEXTILE, TEXTILES } from "@/lib/textiles/catalog";
+import { GarmentGlyph } from "./GarmentCard";
+import type { MyProject } from "./hooks/useMyProjects";
+import { useLanguage } from "./hooks/useT";
+import { textileName } from "./TextilePicker";
+
+const T = messages({
+  fr: {
+    close: "Fermer",
+    fromFile: "En important un fichier de patron",
+    fileFormats: "DXF (AAMA / ASTM)",
+    unreadable: "Ce fichier ne peut pas être lu.",
+    rename: "Renommer",
+    remove: "Supprimer",
+    confirm: (name: string) => `Supprimer le projet « ${name} » ? Ce n'est pas réversible.`,
+    title: "Mes projets",
+    worn: "En cours",
+    updated: (d: string) => `Modifié le ${d}`,
+    drawn: "Patron dessiné",
+    start: "Commencer",
+    startNote: "Un projet réunit le corps, le patron, le tissu et la broderie de ce que vous cousez, sous un nom.",
+    fromCatalogue: "Depuis un vêtement du catalogue",
+    fromAssistant: "En le décrivant à l'assistant",
+    empty: "Aucun projet pour l'instant.",
+    guest: "Connectez-vous pour garder vos projets d'une visite à l'autre.",
+  },
+  en: {
+    close: "Close",
+    fromFile: "By importing a pattern file",
+    fileFormats: "DXF (AAMA / ASTM)",
+    unreadable: "This file cannot be read.",
+    rename: "Rename",
+    remove: "Delete",
+    confirm: (name: string) => `Delete the project “${name}”? This cannot be undone.`,
+    title: "My projects",
+    worn: "In progress",
+    updated: (d: string) => `Changed ${d}`,
+    drawn: "Drawn pattern",
+    start: "Start",
+    startNote: "A project brings together the body, the pattern, the fabric and the embroidery of what you sew, under a name.",
+    fromCatalogue: "From a garment of the catalogue",
+    fromAssistant: "By describing it to the assistant",
+    empty: "No project yet.",
+    guest: "Sign in to keep your projects from one visit to the next.",
+  },
+  es: {
+    close: "Cerrar",
+    fromFile: "Importando un archivo de patrón",
+    fileFormats: "DXF (AAMA / ASTM)",
+    unreadable: "No se puede leer este archivo.",
+    rename: "Renombrar",
+    remove: "Eliminar",
+    confirm: (name: string) => `¿Eliminar el proyecto «${name}»? No se puede deshacer.`,
+    title: "Mis proyectos",
+    worn: "En curso",
+    updated: (d: string) => `Modificado el ${d}`,
+    drawn: "Patrón dibujado",
+    start: "Empezar",
+    startNote: "Un proyecto reúne el cuerpo, el patrón, la tela y el bordado de lo que coses, bajo un nombre.",
+    fromCatalogue: "Desde una prenda del catálogo",
+    fromAssistant: "Describiéndolo al asistente",
+    empty: "Ningún proyecto por ahora.",
+    guest: "Inicia sesión para guardar tus proyectos de una visita a otra.",
+  },
+});
+
+export type ProjectStart = "catalogue" | "assistant";
+
+interface Props {
+  open: boolean;
+  projects: readonly MyProject[];
+  /** The project worn in the workshop behind (null: none saved). */
+  current: string | null;
+  onOpen: (project: MyProject) => void;
+  onStart: (from: ProjectStart) => void;
+  /** A new project from a pattern file: throws, with a message, when it cannot be read. */
+  onImport: (text: string) => void;
+  onRename: (id: string, name: string) => void;
+  onRemove: (id: string) => void;
+  /** Back to the workshop as it is (its close button, Escape, a click beside it). */
+  onResume: () => void;
+}
+
+/**
+ * The modal one arrives on, over the workshop: the projects of the account, the latest first, to take one up — or a
+ * new one to start, from the catalogue, a drawing or the assistant. The workshop opens on a
+ * project; its "Mes projets" button in the island comes back here (Studio.tsx).
+ */
+export function ProjectsHome({ open, projects, current, onOpen, onStart, onImport, onRename, onRemove, onResume }: Props) {
+  const language = useLanguage();
+  const t = T[language];
+  const { saving, status } = useAccount();
+  // What a pattern file that could not be read was told.
+  const [importError, setImportError] = useState<string | null>(null);
+  // The project being renamed, and its name as typed.
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const commitRename = () => {
+    if (renaming && renaming.name.trim()) onRename(renaming.id, renaming.name);
+    setRenaming(null);
+  };
+  const date = (ms: number) => new Date(ms).toLocaleDateString(LOCALE[language], { day: "numeric", month: "long" });
+
+  // No project yet, signed in or not: one is started before the workshop opens — the modal does not close until then.
+  const locked = projects.length === 0;
+  useEffect(() => {
+    if (!open || locked) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onResume();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [open, locked, onResume]);
+  if (!open) return null;
+
+  const start = (from: ProjectStart, label: string, n: string) => (
+    <button
+      type="button"
+      onClick={() => onStart(from)}
+      className="group flex items-center gap-3 rounded-2xl border border-line bg-white/70 px-4 py-3 text-left text-sm transition hover:border-ink"
+    >
+      <span className="font-serif text-2xl leading-none text-muted transition-colors group-hover:text-ink">{n}</span>
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/40 p-4" onClick={locked ? undefined : onResume}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="projects-home-title"
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-5xl flex-col gap-7 overflow-y-auto rounded-3xl border border-line bg-panel p-6 shadow-2xl md:p-8"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 id="projects-home-title" className="font-serif text-5xl leading-[0.9] tracking-tight md:text-6xl">
+            {t.title}
+          </h1>
+          <div className="flex items-center gap-2">
+            {!locked && (
+              <button type="button" onClick={onResume} aria-label={t.close} title={t.close} className="grid size-9 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink">
+                <svg viewBox="0 0 20 20" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+                  <path d="M5 5l10 10M15 5L5 15" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Always first: a new project to start. */}
+          <li className="flex flex-col gap-3 rounded-3xl border border-dashed border-line p-5">
+            <span className="font-serif text-3xl leading-none">{t.start}</span>
+            <p className="text-xs leading-relaxed text-muted">{projects.length ? t.startNote : `${t.empty} ${t.startNote}`}</p>
+            {start("catalogue", t.fromCatalogue, "1")}
+            {start("assistant", t.fromAssistant, "2")}
+            {/* A pattern file (DXF, AAMA / ASTM): read, then shown in the 2D editor; what cannot be read is said here. */}
+            <label className="group flex cursor-pointer items-center gap-3 rounded-2xl border border-line bg-white/70 px-4 py-3 text-left text-sm transition hover:border-ink focus-within:border-ink">
+              <span className="font-serif text-2xl leading-none text-muted transition-colors group-hover:text-ink">3</span>
+              <span className="flex flex-col">
+                {t.fromFile}
+                <span className="text-[11px] text-muted">{t.fileFormats}</span>
+              </span>
+              <input
+                type="file"
+                accept=".dxf,application/dxf,image/vnd.dxf"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  void file.text().then((text) => {
+                    try {
+                      onImport(text);
+                      setImportError(null);
+                    } catch (err) {
+                      setImportError(err instanceof Error ? err.message : t.unreadable);
+                    }
+                  });
+                }}
+              />
+            </label>
+            {importError && (
+              <p role="alert" className="text-[11px] leading-relaxed text-[#b2442f]">
+                {importError}
+              </p>
+            )}
+            {!saving && status !== "loading" && <p className="text-[11px] leading-relaxed text-muted">{t.guest}</p>}
+          </li>
+          {projects.map((p) => {
+            const def = p.pattern.kind === "free" ? undefined : garmentDef(p.pattern.kind);
+            const textile = p.fabric.id === CUSTOM_TEXTILE ? p.fabric.custom : TEXTILES.find((x) => x.id === p.fabric.id);
+            const color = p.fabric.colors?.primary ?? "#cfc8bd";
+            const thumb = !def && p.pattern.free?.pieces?.length ? thumbOf(p.pattern.free) : null;
+            return (
+              <li key={p.id} className="group/card relative">
+                <button
+                  type="button"
+                  onClick={() => onOpen(p)}
+                  className="group flex h-full w-full flex-col overflow-hidden rounded-3xl border border-line bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:border-ink hover:shadow-md"
+                >
+                  <div className="relative aspect-[4/5] w-full overflow-hidden bg-canvas">
+                    {p.preview ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- a picture kept with the project (a data URL)
+                      <img src={p.preview} alt="" className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+                    ) : def?.image ? (
+                      <Image src={def.image} alt="" fill sizes="(min-width: 1024px) 260px, 50vw" className="object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]" />
+                    ) : def ? (
+                      <GarmentGlyph garment={def} className="size-full p-12 text-muted" />
+                    ) : thumb ? (
+                      <svg viewBox={`-4 -4 ${thumb.width + 8} ${thumb.height + 8}`} className="size-full p-8" preserveAspectRatio="xMidYMid meet" aria-hidden>
+                        {thumb.pieces.map((piece) => (
+                          <polygon key={piece.id} points={piece.points} fill={color} fillOpacity={0.35} stroke="var(--color-ink)" strokeWidth={Math.max(thumb.width, thumb.height) / 90} strokeLinejoin="round" />
+                        ))}
+                      </svg>
+                    ) : null}
+                    <span className="absolute bottom-3 left-3 size-6 rounded-full border-2 border-white shadow-sm" style={{ background: color }} aria-hidden />
+                    {p.id === current && <span className="absolute bottom-3.5 left-11 rounded-full bg-ink px-2 py-0.5 text-[10px] font-medium text-white">{t.worn}</span>}
+                  </div>
+                  <div className="flex flex-col gap-1 px-4 py-3.5">
+                    <span className="line-clamp-2 font-serif text-2xl leading-[1.05]">{p.name}</span>
+                    <span className="truncate text-xs text-muted">
+                      {def?.name ?? p.pattern.name ?? t.drawn}
+                      {textile ? ` · ${textileName(textile)}` : ""}
+                    </span>
+                    <span className="text-[11px] text-muted">{t.updated(date(p.updatedAt))}</span>
+                  </div>
+                </button>
+                {/* Renamed in place, over its name (an input cannot sit in the card's button). */}
+                {renaming?.id === p.id && (
+                  <div className="absolute inset-x-0 bottom-0 rounded-b-3xl bg-white px-4 py-3.5">
+                    <input
+                      autoFocus
+                      value={renaming.name}
+                      maxLength={80}
+                      aria-label={t.rename}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => setRenaming({ id: p.id, name: e.target.value })}
+                      onBlur={commitRename}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") commitRename();
+                        if (e.key === "Escape") {
+                          e.stopPropagation();
+                          setRenaming(null);
+                        }
+                      }}
+                      className="w-full rounded-lg border border-ink bg-white px-2 py-1 font-serif text-2xl leading-[1.05] outline-none"
+                    />
+                  </div>
+                )}
+                {/* On hover (or keyboard focus): rename it, or delete it, after asking. */}
+                {renaming?.id !== p.id && (
+                  <div className="absolute right-3 top-3 flex gap-1 opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100">
+                    <button type="button" onClick={() => setRenaming({ id: p.id, name: p.name })} className="rounded-full bg-white/95 px-3 py-1 text-xs font-medium shadow-sm transition-colors hover:bg-ink hover:text-white">
+                      {t.rename}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.confirm(t.confirm(p.name)) && onRemove(p.id)}
+                      className="rounded-full bg-white/95 px-3 py-1 text-xs font-medium text-[#b2442f] shadow-sm transition-colors hover:bg-[#b2442f] hover:text-white"
+                    >
+                      {t.remove}
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}

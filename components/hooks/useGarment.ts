@@ -19,6 +19,7 @@ import type { GarmentViewer } from "@/lib/viewer/GarmentViewer";
 import { currentSketches } from "@/lib/assistant/sketches";
 import { messages, tr } from "@/lib/i18n";
 import { useLibrary } from "./useLibrary";
+import type { ProjectPattern } from "./useMyProjects";
 import { useLanguage } from "./useT";
 
 /** What the garment hook tells the user (errors read by the assistant as well), in the three languages. */
@@ -586,6 +587,33 @@ export function useGarment(
     return { name: def.name, cut: def.cut, params: next };
   };
   /** The garment worn and the settings of every garment as they were left (Studio's memory): what is not of the catalogue any more is left out. */
+  /** The pattern worn as a project keeps it (hooks/useMyProjects.ts): a garment of the catalogue as set, or the drawing. */
+  const patternState = (): ProjectPattern =>
+    kind === FREE
+      ? { kind: FREE, edits: NO_EDITS, clasps: drawingClasps, belts: drawingBelts, pockets: drawingPockets, free: drawing ?? NO_DRAWING, name: saved?.name ?? unsaved?.name, note: saved?.note ?? unsaved?.note, shelf: saved?.shelf ?? unsaved?.shelf }
+      : { kind, params: allParams[kind] ?? garment.defaults, edits: history.edits, clasps: history.clasps, belts: history.belts, pockets: history.pockets };
+  /** A project's pattern put on: worn as it was saved (an unknown garment of the catalogue: left as it is). */
+  const loadPattern = (p: ProjectPattern) => {
+    const list = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+    if (p.kind === FREE) {
+      if (!p.free || !Array.isArray(p.free.pieces) || !p.free.pieces.length) return;
+      history.restart(FREE, { edits: NO_EDITS, clasps: list<Clasp>(p.clasps), belts: list<Belt>(p.belts), pockets: list<Pocket>(p.pockets), free: p.free });
+      setEntry(null);
+      setUnsaved({ name: p.name ?? T[language].free, note: p.note ?? "", shelf: p.shelf });
+      setKind(FREE);
+      return;
+    }
+    const def = GARMENTS.find((g) => g.id === p.kind);
+    if (!def) return;
+    const params = { ...def.defaults };
+    for (const spec of def.params) {
+      const v = p.params?.[spec.key];
+      if (typeof v === "number" && Number.isFinite(v)) params[spec.key] = spec.auto && v <= 0 ? 0 : Math.min(spec.max, Math.max(spec.min, v));
+    }
+    history.restart(def.id, { edits: p.edits && typeof p.edits === "object" ? p.edits : NO_EDITS, clasps: list<Clasp>(p.clasps), belts: list<Belt>(p.belts), pockets: list<Pocket>(p.pockets) });
+    setAllParams((a) => ({ ...a, [def.id]: params }));
+    setKind(def.id);
+  };
   const restore = (id: unknown, settings: unknown, savedId?: unknown, pockets?: unknown) => {
     // The pockets put on garments of the catalogue, as the account kept them (pocketsByGarment): those that read as pockets.
     if (pockets && typeof pockets === "object") {
@@ -651,6 +679,8 @@ export function useGarment(
     savedId: kind === FREE ? (entry?.id ?? null) : null,
     wearSaved,
     forgetSaved,
+    patternState,
+    loadPattern,
     /** Changes not saved yet, and how to save them (savesNew: a new pattern, offered saveName). */
     dirty,
     save,

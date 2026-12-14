@@ -947,6 +947,31 @@ export class GarmentViewer {
     }, RESIZE_REST);
   }
 
+  /**
+   * A picture of the scene as it is now, around the figure (the middle of the view), as a small
+   * JPEG data URL — what a project's card shows (hooks/useMyProjects.ts). Drawn again and copied in
+   * the same task, before the frame is handed to the screen. null when nothing is drawn.
+   */
+  snapshot(width = 240, height = 300): string | null {
+    const canvas = this.renderer.domElement;
+    const { width: cw, height: ch } = canvas;
+    if (!cw || !ch) return null;
+    this.renderer.render(this.scene, this.camera);
+    // The figure stands in the middle: as much of the height as there is, as wide as the card wants.
+    const sh = Math.min(ch, (cw * height) / width), sw = (sh * width) / height;
+    const out = document.createElement("canvas");
+    out.width = width;
+    out.height = height;
+    const ctx = out.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(canvas, (cw - sw) / 2, (ch - sh) / 2, sw, sh, 0, 0, width, height);
+    try {
+      return out.toDataURL("image/jpeg", 0.8);
+    } catch {
+      return null;
+    }
+  }
+
   /** The picture drawn at the container's size. */
   private fit(w: number, h: number) {
     this.resized.w = w;

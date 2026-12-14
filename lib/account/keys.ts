@@ -18,6 +18,8 @@ export const ACCOUNT_KEYS = {
   embroideries: 300_000,
   /** Their saved morphologies: a body with its pinned girths (hooks/useMyMorphologies.ts). */
   morphologies: 200_000,
+  /** Their projects: a pattern, its fabric, embroidery and body, under a name (hooks/useMyProjects.ts). */
+  projects: 3_000_000,
   /** Their embroidery machine (EmbroideryPanel.tsx). */
   embroidery: 2_000,
 } as const;

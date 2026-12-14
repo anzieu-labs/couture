@@ -5,9 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { useAccount } from "@/lib/account/client";
 import type { SharedPattern } from "@/lib/library/store";
 import { thumbOf, type PatternThumb as Thumb } from "@/lib/pattern/thumb";
-import { CUT_LABELS, garmentDef, garmentId, garmentsOf, isWorn, OBJECTS, filedOn, filingOf, SHELF_LABELS, SHELVES, type Filing, type GarmentDef, type Shelf } from "@/lib/pattern/garments";
-import type { DxfUnits } from "@/lib/pattern/import/dxf";
-import { messages, plural, tr } from "@/lib/i18n";
+import { CUT_LABELS, garmentDef, garmentId, garmentsOf, OBJECTS, filedOn, filingOf, SHELF_LABELS, SHELVES, type Filing, type GarmentDef, type Shelf } from "@/lib/pattern/garments";
+import { messages, plural } from "@/lib/i18n";
 import { GarmentGlyph } from "./GarmentCard";
 import { useT } from "./hooks/useT";
 import { searchable, type SavedPattern } from "./hooks/useLibrary";
@@ -21,10 +20,6 @@ interface Props {
   /** Id of the garment worn (lib/pattern/garments.ts). */
   current: string;
   onSelect: (id: string) => void;
-  /** A pattern of the user's own is started: from simple shapes, or as a copy of the garment worn. */
-  onDraw: (source: "simple" | "copy") => void;
-  /** A pattern of the user's own is read from a DXF file (AAMA / ASTM); throws, with a message for the user, when it cannot be. */
-  onImport: (text: string, units: DxfUnits) => void;
   /** The shared library (lib/library/store.ts: what the assistant drew, for everyone) and how to wear one of its patterns. */
   shared: readonly SharedPattern[];
   onWearShared: (id: string) => void;
@@ -33,9 +28,6 @@ interface Props {
   savedId: string | null;
   onWearSaved: (id: string) => void;
   onForgetSaved: (id: string) => void;
-  /** There is a drawing already (it can be taken up again); the garment worn can be copied into one. */
-  hasDrawing: boolean;
-  canCopy: boolean;
   onClose: () => void;
 }
 
@@ -72,8 +64,6 @@ const T = messages({
     currentIn: (cut: string) => `Actuel en ${cut}`,
     remove: (name: string) => `Supprimer le patron « ${name} »`,
     removeTitle: "Supprimer ce patron de vos patrons",
-    units: { auto: "Unités : auto", mm: "mm", cm: "cm", in: "pouces" } as Record<DxfUnits, string>,
-    unreadable: "Ce fichier n'a pas pu être lu.",
     back: "Revenir à l'atelier",
     backShort: "Retour",
     models: "Modèles",
@@ -81,16 +71,6 @@ const T = messages({
     otherTitle: "Ce qui ne se porte pas : cousu pour lui-même, sans mannequin",
     search: "Rechercher un vêtement…",
     searchLabel: "Rechercher un vêtement",
-    draw: "Dessiner son propre patron",
-    drawHelp: "Des pièces faites de points à glisser : on en ajoute, on courbe les bords, on coud deux bords en deux clics. Chaque pièce se pose sur une zone du corps. Pour le faire dessiner d'après une description, demandez-le à l'assistant.",
-    resume: "Reprendre mon patron",
-    simple: "Partir de formes simples",
-    copyOk: "Le vêtement porté devient un dessin : mêmes pièces, mêmes coutures, tout modifiable",
-    copyObject: "Un objet ne se copie pas en dessin : les pièces d'un dessin se posent sur le corps",
-    copyDrawn: "Le vêtement porté est déjà un dessin",
-    copy: "Copier le vêtement porté",
-    importTitle: "Lire les pièces d'un patron au format DXF AAMA ou ASTM (Gerber, Lectra, Optitex, CLO…) : elles arrivent non cousues",
-    import: "Importer un DXF…",
     unitsLabel: "Unités du fichier DXF",
     unitsTitle: "Unités du fichier : devinées, ou imposées si les pièces arrivent à la mauvaise taille",
     restart: "Un nouveau départ remplace le patron déjà dessiné.",
@@ -108,8 +88,6 @@ const T = messages({
     currentIn: (cut: string) => `Current in ${cut}`,
     remove: (name: string) => `Delete the pattern “${name}”`,
     removeTitle: "Delete this pattern from your patterns",
-    units: { auto: "Units: auto", mm: "mm", cm: "cm", in: "inches" },
-    unreadable: "This file could not be read.",
     back: "Back to the workshop",
     backShort: "Back",
     models: "Models",
@@ -117,16 +95,6 @@ const T = messages({
     otherTitle: "What is not worn: sewn for itself, without the mannequin",
     search: "Search for a garment…",
     searchLabel: "Search for a garment",
-    draw: "Draw your own pattern",
-    drawHelp: "Pieces made of points to drag: add some, curve the edges, sew two edges in two clicks. Each piece sits on a zone of the body. To have one drawn from a description, ask the assistant.",
-    resume: "Resume my pattern",
-    simple: "Start from simple shapes",
-    copyOk: "The garment worn becomes a drawing: same pieces, same seams, all editable",
-    copyObject: "An object cannot be copied as a drawing: the pieces of a drawing sit on the body",
-    copyDrawn: "The garment worn is already a drawing",
-    copy: "Copy the garment worn",
-    importTitle: "Read the pieces of a pattern in AAMA or ASTM DXF (Gerber, Lectra, Optitex, CLO…): they arrive unsewn",
-    import: "Import a DXF…",
     unitsLabel: "Units of the DXF file",
     unitsTitle: "Units of the file: guessed, or forced if the pieces come in at the wrong size",
     restart: "A fresh start replaces the pattern already drawn.",
@@ -144,8 +112,6 @@ const T = messages({
     currentIn: (cut: string) => `Actual en ${cut}`,
     remove: (name: string) => `Eliminar el patrón «${name}»`,
     removeTitle: "Eliminar este patrón de tus patrones",
-    units: { auto: "Unidades: auto", mm: "mm", cm: "cm", in: "pulgadas" },
-    unreadable: "No se pudo leer este archivo.",
     back: "Volver al taller",
     backShort: "Volver",
     models: "Modelos",
@@ -153,16 +119,6 @@ const T = messages({
     otherTitle: "Lo que no se lleva puesto: cosido por sí mismo, sin maniquí",
     search: "Buscar una prenda…",
     searchLabel: "Buscar una prenda",
-    draw: "Dibujar tu propio patrón",
-    drawHelp: "Piezas hechas de puntos que se arrastran: se añaden, se curvan los bordes, se cosen dos bordes en dos clics. Cada pieza se coloca en una zona del cuerpo. Para que te lo dibuje a partir de una descripción, pídeselo al asistente.",
-    resume: "Retomar mi patrón",
-    simple: "Partir de formas simples",
-    copyOk: "La prenda puesta se convierte en un dibujo: mismas piezas, mismas costuras, todo modificable",
-    copyObject: "Un objeto no se copia como dibujo: las piezas de un dibujo se colocan en el cuerpo",
-    copyDrawn: "La prenda puesta ya es un dibujo",
-    copy: "Copiar la prenda puesta",
-    importTitle: "Leer las piezas de un patrón en formato DXF AAMA o ASTM (Gerber, Lectra, Optitex, CLO…): llegan sin coser",
-    import: "Importar un DXF…",
     unitsLabel: "Unidades del archivo DXF",
     unitsTitle: "Unidades del archivo: adivinadas, o impuestas si las piezas llegan con un tamaño equivocado",
     restart: "Empezar de nuevo sustituye el patrón ya dibujado.",
@@ -215,23 +171,10 @@ function PatternCard({ name, note, thumb, worn, onWear, onForget }: { name: stri
   );
 }
 
-const UNITS: DxfUnits[] = ["auto", "mm", "cm", "in"];
-
-export function GarmentPicker({ open, current, onSelect, onDraw, onImport, shared, onWearShared, saved, savedId, onWearSaved, onForgetSaved, hasDrawing, canCopy, onClose }: Props) {
+export function GarmentPicker({ open, current, onSelect, shared, onWearShared, saved, savedId, onWearSaved, onForgetSaved, onClose }: Props) {
   const search = useRef<HTMLInputElement>(null);
   const t = useT(T);
   const account = useAccount();
-  const [units, setUnits] = useState<DxfUnits>("auto");
-  const [importError, setImportError] = useState<string | null>(null);
-  const readFile = async (file: File | undefined) => {
-    if (!file) return;
-    try {
-      onImport(await file.text(), units);
-      setImportError(null);
-    } catch (e) {
-      setImportError(e instanceof Error ? e.message : tr(T).unreadable);
-    }
-  };
   // The garment worn, when it is one of the catalogue's (not the user's own drawing).
   const worn = garmentDef(current) as ReturnType<typeof garmentDef> | undefined;
   // The shelf shown — a cut, or what is not worn: the worn garment's each time the picker opens, then as switched.
@@ -309,72 +252,6 @@ export function GarmentPicker({ open, current, onSelect, onDraw, onImport, share
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        {/* A pattern of one's own: drawn in the 2D editor, from simple shapes or from a garment of the catalogue — a garment: not on the shelf of what is not worn. */}
-        {shelf !== OTHER && (
-        <section className="mb-5 rounded-xl border border-line bg-white/50 p-3" aria-labelledby="garment-picker-drawing">
-          <div className="flex flex-col gap-2.5">
-            <div className="min-w-0 flex-1">
-              <h3 id="garment-picker-drawing" className="text-sm font-semibold">
-                {t.draw}
-                {current === DRAWING && <span className="ml-2 rounded-full bg-ink px-2 py-0.5 text-[10px] font-medium text-white">{t.current}</span>}
-              </h3>
-              <p className="mt-0.5 text-[11px] leading-snug text-muted">
-                {t.drawHelp}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {hasDrawing && current !== DRAWING && (
-                <button type="button" onClick={() => onSelect(DRAWING)} className="rounded-full bg-ink px-3.5 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90">
-                  {t.resume}
-                </button>
-              )}
-              <button type="button" onClick={() => onDraw("simple")} className="rounded-full border border-ink px-3.5 py-1.5 text-xs font-medium transition-colors hover:bg-ink hover:text-white">
-                {t.simple}
-              </button>
-              <button
-                type="button"
-                onClick={() => onDraw("copy")}
-                disabled={!canCopy}
-                title={canCopy ? t.copyOk : worn && !isWorn(worn) ? t.copyObject : t.copyDrawn}
-                className="rounded-full border border-ink px-3.5 py-1.5 text-xs font-medium transition-colors hover:bg-ink hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink"
-              >
-                {t.copy}
-                {worn ? ` (${worn.short.toLowerCase()})` : ""}
-              </button>
-              <span className="inline-flex items-stretch overflow-hidden rounded-full border border-ink text-xs font-medium">
-                <label
-                  title={t.importTitle}
-                  className="cursor-pointer px-3.5 py-1.5 transition-colors hover:bg-ink hover:text-white focus-within:bg-ink focus-within:text-white"
-                >
-                  {t.import}
-                  <input
-                    type="file"
-                    accept=".dxf,application/dxf,image/vnd.dxf"
-                    className="sr-only"
-                    onChange={(e) => {
-                      void readFile(e.target.files?.[0]);
-                      e.target.value = ""; // the same file can be chosen again
-                    }}
-                  />
-                </label>
-                <select value={units} onChange={(e) => setUnits(e.target.value as DxfUnits)} aria-label={t.unitsLabel} title={t.unitsTitle} className="border-l border-ink bg-transparent px-1.5 text-[11px] font-normal outline-none">
-                  {UNITS.map((u) => (
-                    <option key={u} value={u}>
-                      {t.units[u]}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            </div>
-          </div>
-          {importError && (
-            <p className="mt-2 text-[11px] text-[#b2442f]" role="alert">
-              {importError}
-            </p>
-          )}
-          {hasDrawing && <p className="mt-2 text-[10.5px] text-muted">{t.restart}</p>}
-        </section>
-        )}
 
         {/* The visitor's own: variants and retouches, kept on their account. */}
         {mine.length > 0 && (

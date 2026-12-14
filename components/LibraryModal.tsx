@@ -10,19 +10,22 @@ import { useLibrary } from "./hooks/useLibrary";
 import { embroideryImageUrl, useMyEmbroideries } from "./hooks/useMyEmbroideries";
 import { useMyMorphologies, type MyMorphology } from "./hooks/useMyMorphologies";
 import { useMyTextiles, type MyTextile } from "./hooks/useMyTextiles";
+import { useMyProjects, type MyProject } from "./hooks/useMyProjects";
+import { GARMENTS } from "@/lib/pattern/garments";
 import { useLanguage } from "./hooks/useT";
 import { Swatch } from "./Swatch";
 import { textileSummary } from "./TextilePicker";
 
-type Tab = "patterns" | "textiles" | "morphologies" | "embroideries";
-const TABS: Tab[] = ["patterns", "textiles", "morphologies", "embroideries"];
+type Tab = "projects" | "patterns" | "textiles" | "morphologies" | "embroideries";
+const TABS: Tab[] = ["projects", "patterns", "textiles", "morphologies", "embroideries"];
 
 const T = messages({
   fr: {
     title: "Ma bibliothèque",
     close: "Fermer",
-    tabs: { patterns: "Patrons", textiles: "Tissus", morphologies: "Morphologies", embroideries: "Broderies" } as Record<Tab, string>,
+    tabs: { projects: "Projets", patterns: "Patrons", textiles: "Tissus", morphologies: "Morphologies", embroideries: "Broderies" } as Record<Tab, string>,
     empty: {
+      projects: "Aucun projet : le bouton Enregistrer de l'île garde celui en cours, avec son patron, son tissu, sa broderie et son corps.",
       patterns: "Aucun patron : ceux que vous dessinez, retouchez ou enregistrez arrivent ici.",
       textiles: "Aucun tissu : dans l'onglet Tissu, le tissu sur mesure s'enregistre dans vos tissus.",
       morphologies: "Aucune morphologie : enregistrez celle du mannequin, ci-dessus ou dans l'onglet Morphologie.",
@@ -47,8 +50,9 @@ const T = messages({
   en: {
     title: "My library",
     close: "Close",
-    tabs: { patterns: "Patterns", textiles: "Fabrics", morphologies: "Bodies", embroideries: "Embroideries" },
+    tabs: { projects: "Projects", patterns: "Patterns", textiles: "Fabrics", morphologies: "Bodies", embroideries: "Embroideries" },
     empty: {
+      projects: "No project: the island's Save button keeps the one in progress, with its pattern, fabric, embroidery and body.",
       patterns: "No pattern: the ones you draw, alter or save come here.",
       textiles: "No fabric: in the Fabric tab, the custom fabric can be saved to your fabrics.",
       morphologies: "No body: save the mannequin's, above or in the Body tab.",
@@ -73,8 +77,9 @@ const T = messages({
   es: {
     title: "Mi biblioteca",
     close: "Cerrar",
-    tabs: { patterns: "Patrones", textiles: "Telas", morphologies: "Morfologías", embroideries: "Bordados" },
+    tabs: { projects: "Proyectos", patterns: "Patrones", textiles: "Telas", morphologies: "Morfologías", embroideries: "Bordados" },
     empty: {
+      projects: "Ningún proyecto: el botón Guardar de la isla guarda el que está en curso, con su patrón, su tela, su bordado y su cuerpo.",
       patterns: "Ningún patrón: los que dibujas, retocas o guardas llegan aquí.",
       textiles: "Ninguna tela: en la pestaña Tela, la tela a medida se guarda en tus telas.",
       morphologies: "Ninguna morfología: guarda la del maniquí, arriba o en la pestaña Morfología.",
@@ -109,6 +114,7 @@ interface Props {
   onOpenTextile: (textile: MyTextile) => void;
   onOpenMorphology: (morphology: MyMorphology) => void;
   onOpenEmbroidery: (id: string) => void;
+  onOpenProject: (project: MyProject) => void;
 }
 
 /**
@@ -116,10 +122,11 @@ interface Props {
  * place — their patterns, fabrics, bodies and embroideries, a tab each — to open in the
  * workshop, rename or delete. Opened from the account's menu (AccountButton.tsx).
  */
-export function LibraryModal({ open, onClose, morph, targets, onOpenPattern, onOpenTextile, onOpenMorphology, onOpenEmbroidery }: Props) {
+export function LibraryModal({ open, onClose, morph, targets, onOpenPattern, onOpenTextile, onOpenMorphology, onOpenEmbroidery, onOpenProject }: Props) {
   const language = useLanguage();
   const t = T[language];
-  const [tab, setTab] = useState<Tab>("patterns");
+  const [tab, setTab] = useState<Tab>("projects");
+  const projects = useMyProjects();
   const library = useLibrary();
   const textiles = useMyTextiles();
   const morphologies = useMyMorphologies();
@@ -139,7 +146,17 @@ export function LibraryModal({ open, onClose, morph, targets, onOpenPattern, onO
     onClose();
   };
   const items: Item[] =
-    tab === "patterns"
+    tab === "projects"
+      ? projects.projects.map((p) => ({
+          id: p.id,
+          name: p.name,
+          meta: `${p.pattern.kind === "free" ? (p.pattern.name ?? "") : (GARMENTS.find((g) => g.id === p.pattern.kind)?.name ?? "")} · ${t.updated(date(p.updatedAt))}`,
+          visual: <span className="size-full" style={{ background: p.fabric.colors?.primary }} />,
+          onOpen: () => take(() => onOpenProject(p)),
+          onRename: (name) => projects.rename(p.id, name),
+          onRemove: () => projects.remove(p.id),
+        }))
+      : tab === "patterns"
       ? library.patterns.map((p) => ({
           id: p.id,
           name: p.name,
@@ -201,7 +218,7 @@ export function LibraryModal({ open, onClose, morph, targets, onOpenPattern, onO
         </header>
         <div role="tablist" className="mt-3 flex gap-5 border-b border-line px-6">
           {TABS.map((id) => {
-            const count = { patterns: library.patterns.length, textiles: textiles.textiles.length, morphologies: morphologies.morphologies.length, embroideries: embroideries.embroideries.length }[id];
+            const count = { projects: projects.projects.length, patterns: library.patterns.length, textiles: textiles.textiles.length, morphologies: morphologies.morphologies.length, embroideries: embroideries.embroideries.length }[id];
             return (
               <button
                 key={id}
