@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { AssistantState } from "@/lib/assistant/tools";
 import { FEMALE, MALE, MORPHOLOGY_SLIDERS, type Morphology } from "@/lib/avatar/morphology";
@@ -9,7 +10,7 @@ import { constrain, withDelta } from "@/lib/pattern/edit";
 import type { ExportOptions } from "@/lib/pattern/export";
 import { FABRIC_WIDTH } from "@/lib/pattern/marker";
 import { DEFAULT_ALLOWANCES } from "@/lib/pattern/markings";
-import { GARMENTS, isFilled, isWorn } from "@/lib/pattern/garments";
+import { CUT_LABELS, GARMENTS, isFilled, isWorn } from "@/lib/pattern/garments";
 import type { DxfImport } from "@/lib/pattern/import/dxf";
 import type { PatternEdits } from "@/lib/pattern/types";
 import { CUSTOM_TEXTILE, customTextile, drapeOf, TEXTILE_FIELDS, TEXTILES, withLook, type Textile } from "@/lib/textiles/catalog";
@@ -19,7 +20,7 @@ import type { FitMode } from "@/lib/viewer/fitMap";
 import type { ViewPreset } from "@/lib/viewer/GarmentViewer";
 import { AssistantPanel } from "./AssistantPanel";
 import { FitLegend } from "./FitLegend";
-import { GarmentCard } from "./GarmentCard";
+import { GarmentCard, GarmentGlyph } from "./GarmentCard";
 import { GarmentPicker } from "./GarmentPicker";
 import { DEFAULT_FABRIC, type FabricChoice } from "./MarkerSection";
 import { useAssistant, type AssistantHandlers } from "./hooks/useAssistant";
@@ -302,11 +303,9 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   }, []);
 
   // ---- The assistant (lib/assistant/tools.ts): what its tools do here, and what it is told of the workshop.
-  // Shown beside the 3D view unless folded away; on a phone, over it once opened (null: as the screen has room).
-  const [assistantOpen, setAssistantOpen] = useState<boolean | null>(null);
-  // The workshop's own panel, on the left, folds away the same way to leave the room to the 3D view (desktop: on a phone it is the page under the view).
-  const [panelOpen, setPanelOpen] = useState(true);
-  // The garment picker takes the place of the panel while a garment is chosen (the textile picker and the settings do the same); what the last DXF import read is told in the pattern tab afterwards.
+  // Closed until asked for (its button, bottom right of the view); then a floating card on the right, or over everything on a phone.
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  // The garment picker opens as a menu from the garment's pill; the textile picker takes the place of the panel and the settings open as a menu under their button; what the last DXF import read is told in the pattern tab afterwards.
   const [picker, setPicker] = useState<"garment" | "textile" | "settings" | null>(null);
   const picking = picker === "garment";
   const setPicking = (on: boolean) => setPicker(on ? "garment" : null);
@@ -478,75 +477,112 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   };
   const assistant = useAssistant(handlers, assistantState);
 
-  return (
-    <main className="flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink md:flex-row">
-      {/* ------------------------------------------------------------ 3D */}
-      <section className="relative flex h-[58dvh] shrink-0 md:h-full md:flex-1" aria-label="Aperçu 3D">
-        <div className="@container relative min-w-0 flex-1">
-          <div ref={viewportRef} className="absolute inset-0 overflow-hidden" />
+  // The workshop's panel shows the textile picker or the 2D editor in its place; the garment picker opens over everything, from the garment's pill, and the settings as a menu under their button.
+  const inPanel = picker === "textile";
+  // A tab chosen from the top bar leaves the editor and the pickers: the panel shows that tab.
+  const openTab = (id: Tab) => {
+    selectTab(id);
+    setPicker(null);
+    setEditorOpen(false);
+  };
+  const tabLabel = tabs.find((t) => t.id === tab)?.label ?? "";
+  const { garment: def } = garment;
 
-          {!panelOpen && (
+  return (
+    <main className="relative flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink md:block">
+      {/* ------------------------------------------------------- Top bar */}
+      {/* Desktop: floating over the 3D view — the island (the garment's pill and the tabs), the settings and the account. Phone: a plain row. */}
+      <header className="z-20 flex shrink-0 items-center gap-3 px-4 py-2.5 md:pointer-events-none md:absolute md:inset-x-6 md:top-6 md:h-14 md:p-0">
+        <h1 className="sr-only">Couture</h1>
+        {/* Keeps the island centred in the window (the settings and the account take as much on the right). */}
+        <span className="hidden md:block md:w-[360px] md:shrink-0" aria-hidden />
+        <div className="hidden min-w-0 flex-1 justify-center md:flex">
+          <div className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-full border border-line bg-white/85 p-1.5 shadow-sm backdrop-blur">
             <button
               type="button"
-              onClick={() => setPanelOpen(true)}
-              className="absolute left-4 top-4 z-10 hidden items-center gap-1.5 rounded-full border border-line bg-white/80 px-3.5 py-1.5 text-xs font-medium shadow-sm backdrop-blur transition-colors hover:border-ink md:left-6 md:top-5 md:inline-flex"
+              onClick={() => setPicking(!picking)}
+              aria-expanded={picking}
+              aria-haspopup="dialog"
+              title="Choisir un vêtement ou un objet"
+              className="flex min-w-0 items-center gap-2.5 rounded-full bg-ink py-1.5 pl-1.5 pr-4 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
             >
-              <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                <path d="M8 5l5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
+              {def.image ? (
+                <Image src={def.image} alt="" width={28} height={28} className="size-7 shrink-0 rounded-full bg-canvas object-cover" />
+              ) : (
+                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-white/15" aria-hidden>
+                  <GarmentGlyph garment={def} className="size-4" />
+                </span>
+              )}
+              <span className="max-w-48 truncate">{def.name}</span>
+              <svg viewBox="0 0 10 10" className={`size-2.5 shrink-0 transition-transform ${picking ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                <path d="M2 4l3 3 3-3" />
               </svg>
-              Atelier
             </button>
+            <div role="tablist" aria-label="Atelier" className="flex px-1.5">
+              {tabs.map(({ id, label }) => (
+                <button
+                  key={id}
+                  role="tab"
+                  type="button"
+                  aria-selected={tab === id && !editing && !inPanel}
+                  onClick={() => openTab(id)}
+                  className="border-b-[1.5px] border-transparent px-3.5 py-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted transition-colors hover:text-ink aria-selected:border-ink aria-selected:font-semibold aria-selected:text-ink"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="pointer-events-auto ml-auto flex shrink-0 items-center justify-end gap-1 md:ml-0 md:w-[360px]">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setPicker(picker === "settings" ? null : "settings")}
+              aria-expanded={picker === "settings"}
+              aria-haspopup="dialog"
+              className="h-11 rounded-full px-4 text-[13px] font-medium text-[#4a443d] transition-colors hover:text-ink aria-expanded:text-ink aria-expanded:underline aria-expanded:underline-offset-4"
+            >
+              Réglages
+            </button>
+            {/* The settings' menu, under the button, as the account's opens under it; a click elsewhere closes it. */}
+            {picker === "settings" && <div className="fixed inset-0 z-30" onClick={closePicker} aria-hidden />}
+            <div
+              inert={picker !== "settings"}
+              className={picker === "settings" ? "absolute right-0 top-full z-40 mt-2 max-h-[calc(100dvh-96px)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-line bg-white shadow-lg" : "hidden"}
+            >
+              <SettingsPanel open={picker === "settings"} onClose={closePicker} />
+            </div>
+          </div>
+          {account}
+        </div>
+      </header>
+
+      {/* ------------------------------------------------------------ 3D */}
+      {/* Desktop: the whole window, under the floating panel too (while the pattern is edited, the half the 2D editor leaves free). */}
+      <section
+        className={`relative h-[58dvh] shrink-0 md:absolute md:inset-y-0 md:right-0 md:h-auto ${editing ? "md:left-1/2" : "md:left-0"}`}
+        aria-label="Aperçu 3D"
+      >
+        <div className="@container relative size-full">
+          <div ref={viewportRef} className="absolute inset-0 overflow-hidden" />
+
+          {/* The garment, as a magazine would title it: beside the mannequin, where the view is wide enough. */}
+          {ready && !editing && !assistantOpen && (
+            <div className="pointer-events-none absolute right-10 top-1/2 hidden w-72 -translate-y-1/2 @4xl:block">
+              {def.cut && <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Coupe {CUT_LABELS[def.cut].toLowerCase()}</p>}
+              <h2 className="mt-3 font-serif text-[72px] leading-[0.92] tracking-tight">{def.name}</h2>
+              <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-[#4a443d]">
+                {textile.name}
+                {def.description ? ` · ${def.description}` : ""}
+              </p>
+            </div>
           )}
 
-          {/* Top middle of the view: the garment sewn again. */}
-          <button
-            type="button"
-            onClick={garment.resew}
-            disabled={!garment.pattern}
-            title="Recommencer la couture : le vêtement est posé à nouveau sur le mannequin, cousu et drapé"
-            className="absolute left-1/2 top-4 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-white/80 py-2 pl-3 pr-3.5 text-xs font-medium text-ink shadow-sm backdrop-blur transition-colors hover:border-ink hover:bg-ink hover:text-white disabled:pointer-events-none disabled:opacity-40 md:top-5"
-          >
-            <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M16 10a6 6 0 1 1-1.76-4.24" />
-              <path d="M16.5 3v3.5H13" />
-            </svg>
-            Recoudre
-          </button>
-
-          {/* Top right of the view: what is shown on the garment — under the button in the middle where the view is too narrow for both side by side. */}
-          <div className="absolute right-4 top-16 z-10 flex max-w-[calc(100%-2rem)] flex-col items-end gap-3 @2xl:top-4 md:right-6 md:max-w-[calc(100%-3rem)] md:@2xl:top-5">
-            <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
-              {simBackend && (
-                <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-line bg-white/80 p-1 shadow-sm backdrop-blur" role="group" aria-label="Affichage du vêtement">
-                  {DISPLAY_MODES.map((m) => (
-                    <button
-                      key={m.label}
-                      type="button"
-                      title={m.title}
-                      onClick={() => setFitMode(m.id)}
-                      aria-pressed={fitMode === m.id}
-                      className="rounded-full px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:text-ink aria-pressed:bg-ink aria-pressed:text-white"
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {ready && worn && (
-              <label className="flex items-center gap-1.5 rounded-full border border-line bg-white/80 py-1 pl-3.5 pr-2 text-xs shadow-sm backdrop-blur">
-                <span className="text-muted">Pose</span>
-                <select value={pose} onChange={(e) => choosePose(e.target.value as Pose)} className="cursor-pointer bg-transparent py-0.5 pr-1 font-medium outline-none" aria-label="Pose du mannequin">
-                  {POSES.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.id === "walking" && cadence >= RUN_CADENCE.to ? "Course" : p.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+          {/* Bottom of the view: what is shown on the garment, the pose, the garment sewn again; the cadence and the legend above. */}
+          <div className="absolute inset-x-4 bottom-4 z-10 flex flex-col items-center gap-3 md:bottom-7">
             {ready && worn && walking && (
-              <div className="w-52 max-w-full rounded-xl border border-line bg-white/80 px-3 py-2 shadow-sm backdrop-blur">
+              <div className="w-56 max-w-full rounded-xl border border-line bg-white/85 px-3 py-2 shadow-sm backdrop-blur">
                 <RangeField
                   label="Cadence"
                   value={cadence}
@@ -561,16 +597,65 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               </div>
             )}
             {fitMode && <FitLegend mode={fitMode} />}
+            <div className="flex max-w-full flex-wrap items-center justify-center gap-x-6 gap-y-1 rounded-full bg-canvas/70 px-5 py-1 text-xs backdrop-blur">
+              {simBackend && (
+                <div className="flex items-center gap-4" role="group" aria-label="Affichage du vêtement">
+                  {DISPLAY_MODES.map((m) => (
+                    <button
+                      key={m.label}
+                      type="button"
+                      title={m.title}
+                      onClick={() => setFitMode(m.id)}
+                      aria-pressed={fitMode === m.id}
+                      className="border-b-[1.5px] border-transparent py-1.5 font-medium text-muted transition-colors hover:text-ink aria-pressed:border-ink aria-pressed:font-semibold aria-pressed:text-ink"
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {simBackend && <span className="h-4 w-px bg-line" aria-hidden />}
+              {ready && worn && (
+                <label className="flex items-center gap-1.5 py-1.5">
+                  <span className="text-muted">Pose</span>
+                  <select value={pose} onChange={(e) => choosePose(e.target.value as Pose)} className="cursor-pointer bg-transparent pr-1 font-medium outline-none" aria-label="Pose du mannequin">
+                    {POSES.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.id === "walking" && cadence >= RUN_CADENCE.to ? "Course" : p.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button
+                type="button"
+                onClick={garment.resew}
+                disabled={!garment.pattern}
+                title="Recommencer la couture : le vêtement est posé à nouveau sur le mannequin, cousu et drapé"
+                className="inline-flex items-center gap-1.5 py-1.5 font-medium transition-opacity hover:opacity-70 disabled:pointer-events-none disabled:opacity-40"
+              >
+                <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M16 10a6 6 0 1 1-1.76-4.24" />
+                  <path d="M16.5 3v3.5H13" />
+                </svg>
+                Recoudre
+              </button>
+            </div>
           </div>
 
-          {/* The way back to the assistant when it is folded away (on a phone: until it is opened): bottom right of the view. */}
-          <button
-            type="button"
-            onClick={() => setAssistantOpen(true)}
-            className={`absolute bottom-4 right-4 z-10 rounded-full bg-ink px-4 py-2 text-xs font-medium text-white shadow-md transition-opacity hover:opacity-90 md:bottom-6 md:right-6 ${assistantOpen === null ? "md:hidden" : assistantOpen ? "hidden" : ""}`}
-          >
-            Assistant
-          </button>
+          {/* The way to the assistant while it is closed: bottom right of the view. */}
+          {!assistantOpen && (
+            <button
+              type="button"
+              onClick={() => setAssistantOpen(true)}
+              className="absolute bottom-4 right-4 z-10 inline-flex h-11 items-center gap-2 rounded-full border border-line bg-panel px-5 text-sm font-medium shadow-sm transition-colors hover:border-ink md:bottom-6 md:right-6"
+            >
+              <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                <path d="M10 2l1.8 4.6L16.5 8l-4.7 1.6L10 14l-1.8-4.4L3.5 8l4.7-1.4z" />
+              </svg>
+              Assistant
+            </button>
+          )}
 
           {!ready && (
             <div className="absolute inset-0 grid place-items-center">
@@ -579,25 +664,28 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               </p>
             </div>
           )}
-
         </div>
       </section>
 
       {/* --------------------------------------------------------- Panel */}
-      {/* Desktop: the panel on the left, the 3D view then the 2D pattern on its right; mobile: under the 3D view. */}
+      {/* Desktop: a card always open on the left, the window's whole height — under the top bar, half the window wide, while the pattern is edited in 2D (the island would cover it); phone: under the 3D view. */}
       <aside
-        className={`flex min-h-0 flex-1 flex-col border-line bg-panel md:order-first md:h-full md:flex-none md:border-r ${editing ? "md:w-1/2" : "md:w-[360px]"} ${panelOpen ? "" : "md:hidden"}`}
+        className={`flex min-h-0 flex-1 flex-col border-line bg-panel md:absolute md:bottom-6 md:left-6 md:z-10 md:flex-none md:overflow-hidden md:rounded-3xl md:border md:shadow-sm ${editing ? "md:top-[104px] md:w-[calc(50%-36px)]" : "md:top-6 md:w-[360px]"}`}
         aria-label="Atelier"
       >
-        {/* The panel and, in its place, the garment or textile picker while one is chosen, or the 2D editor while the pattern is edited. */}
+        {/* The tab and, in its place, the textile picker while a textile is chosen, or the 2D editor while the pattern is edited. */}
         <div className="relative min-h-0 flex-1 overflow-hidden">
-          <SideLayer base shown={!picker && !editing}>
-          <header className="border-b border-line px-5 pt-3 md:pt-4">
-            <h1 className="sr-only">Atelier</h1>
-            {/* What is sewn, above the tabs: they are about it, and it says which there are. */}
-            <GarmentCard garment={garment.garment} onPick={() => setPicking(true)} />
-            <div className="mt-3 flex items-end gap-2">
-              <div role="tablist" className="flex min-w-0 flex-1 gap-5">
+          <SideLayer base shown={!inPanel && !editing}>
+          <header className="border-b border-line px-5 pt-3 md:border-0 md:px-7 md:pb-2 md:pt-7">
+            {/* Desktop: the tab, titled; the garment and the tabs are in the top bar. */}
+            <div className="hidden md:block">
+              <p className="truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{def.name}</p>
+              <h2 className="mt-1.5 font-serif text-[40px] leading-none tracking-tight">{tabLabel}</h2>
+            </div>
+            {/* Phone: what is sewn, above the tabs. */}
+            <div className="md:hidden">
+              <GarmentCard garment={def} onPick={() => setPicking(true)} />
+              <div role="tablist" className="mt-3 flex min-w-0 gap-5">
                 {tabs.map(({ id, label }) => (
                   <button
                     key={id}
@@ -611,21 +699,10 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => setPanelOpen(false)}
-                aria-label="Replier l'atelier"
-                title="Replier"
-                className="mb-2 hidden size-7 shrink-0 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink md:grid"
-              >
-                <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-                  <path d="M12 5l-5 5 5 5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
             </div>
           </header>
 
-          <div className="flex-1 space-y-7 overflow-y-auto px-5 py-5" role="tabpanel">
+          <div className="flex-1 space-y-7 overflow-y-auto px-5 py-5 md:px-7" role="tabpanel">
             {tab === "morpho" && (
               <MorphologyPanel
                 value={body.morph}
@@ -650,7 +727,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                 pattern={garment.pattern}
                 params={garment.params}
                 onParams={garment.setParams}
-                garment={garment.garment}
+                garment={def}
                 imported={imported}
                 onDismissImported={() => setImported(null)}
                 measures={garment.measures}
@@ -670,7 +747,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               />
             )}
             {tab === "garniture" && (
-              <StuffingPanel garment={garment.garment} params={garment.params} onParams={garment.setParams} pattern={garment.pattern} filling={filling} onFilling={setFillingId} />
+              <StuffingPanel garment={def} params={garment.params} onParams={garment.setParams} pattern={garment.pattern} filling={filling} onFilling={setFillingId} />
             )}
             {tab === "tissu" && (
               <TextilePanel
@@ -687,60 +764,9 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             </div>
           </div>
 
-          <footer className="flex items-center gap-3 border-t border-line py-2.5 pl-5 pr-3 text-[11px] leading-relaxed text-muted">
-            <p className="min-w-0 flex-1">Corps : modèle Anny (NAVER LABS Europe, Apache 2.0) issu de MakeHuman (CC0).</p>
-            <button
-              type="button"
-              onClick={() => setPicker("settings")}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-white/60 px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-ink"
-            >
-              <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
-                <path d="M3 6h7M14 6h3M3 14h3M10 14h7" />
-                <circle cx="12" cy="6" r="2" />
-                <circle cx="8" cy="14" r="2" />
-              </svg>
-              Réglages
-            </button>
-            {account}
+          <footer className="border-t border-line px-5 py-2.5 text-[11px] leading-relaxed text-muted md:px-7">
+            <p>Corps : modèle Anny (NAVER LABS Europe, Apache 2.0) issu de MakeHuman (CC0).</p>
           </footer>
-          </SideLayer>
-          <SideLayer shown={picking}>
-            <GarmentPicker
-              open={picking}
-              current={garment.garment.id}
-              onSelect={(kind) => {
-                garment.setKind(kind);
-                setPicking(false);
-              }}
-              onDraw={(source) => {
-                garment.startFree(source);
-                setImported(null);
-                setEditorOpen(true);
-                setPicking(false);
-              }}
-              onImport={(text, units) => {
-                setImported(garment.importFree(text, units));
-                setEditorOpen(true);
-                setPicking(false);
-              }}
-              shared={garment.shared}
-              onWearShared={(id) => {
-                void garment.wearShared(id).catch(() => {});
-                setImported(null);
-                setPicking(false);
-              }}
-              saved={garment.saved}
-              savedId={garment.savedId}
-              onWearSaved={(id) => {
-                garment.wearSaved(id);
-                setImported(null);
-                setPicking(false);
-              }}
-              onForgetSaved={garment.forgetSaved}
-              hasDrawing={garment.hasDrawing}
-              canCopy={garment.canCopy}
-              onClose={closePicker}
-            />
           </SideLayer>
           <SideLayer shown={picker === "textile"}>
             <TextilePicker
@@ -755,14 +781,11 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               onClose={closePicker}
             />
           </SideLayer>
-          <SideLayer shown={picker === "settings"}>
-            <SettingsPanel open={picker === "settings"} onClose={closePicker} />
-          </SideLayer>
-          <SideLayer shown={editing && !picker}>
+          <SideLayer shown={editing && !inPanel}>
             {editing && garment.measures && (
               <PatternEditor
                 key={garment.kind}
-                garment={garment.garment}
+                garment={def}
                 measures={garment.measures}
                 params={garment.params}
                 edits={garment.edits}
@@ -793,13 +816,66 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
         </div>
       </aside>
 
+      {/* ------------------------------------------- Garment picker (menu) */}
+      {/* Opened from the garment's pill: a large menu under the top bar (desktop), the whole screen (phone). */}
+      {picking && <div className="fixed inset-0 z-30 hidden bg-canvas/50 md:block" onClick={closePicker} aria-hidden />}
+      <div
+        inert={!picking}
+        role="dialog"
+        aria-label="Choisir un vêtement ou un objet"
+        className={
+          picking
+            ? "fixed inset-0 z-40 md:absolute md:inset-auto md:left-1/2 md:top-24 md:h-[min(760px,calc(100dvh-120px))] md:w-[min(960px,calc(100%-48px))] md:-translate-x-1/2 md:overflow-hidden md:rounded-3xl md:border md:border-line md:shadow-2xl"
+            : "hidden"
+        }
+      >
+        <GarmentPicker
+          open={picking}
+          current={def.id}
+          onSelect={(kind) => {
+            garment.setKind(kind);
+            setPicking(false);
+          }}
+          onDraw={(source) => {
+            garment.startFree(source);
+            setImported(null);
+            setEditorOpen(true);
+            setPicking(false);
+          }}
+          onImport={(text, units) => {
+            setImported(garment.importFree(text, units));
+            setEditorOpen(true);
+            setPicking(false);
+          }}
+          shared={garment.shared}
+          onWearShared={(id) => {
+            void garment.wearShared(id).catch(() => {});
+            setImported(null);
+            setPicking(false);
+          }}
+          saved={garment.saved}
+          savedId={garment.savedId}
+          onWearSaved={(id) => {
+            garment.wearSaved(id);
+            setImported(null);
+            setPicking(false);
+          }}
+          onForgetSaved={garment.forgetSaved}
+          hasDrawing={garment.hasDrawing}
+          canCopy={garment.canCopy}
+          onClose={closePicker}
+        />
+      </div>
+
       {/* ----------------------------------------------------- Assistant */}
-      {/* Desktop: a column kept open on the right; mobile: over everything once opened. */}
+      {/* Desktop: a floating card on the right once opened; phone: over everything. */}
       <aside
         aria-label="Assistant"
-        className={`min-h-0 flex-col border-line md:h-full md:w-[320px] md:flex-none md:border-l ${
-          assistantOpen === null ? "hidden md:flex" : assistantOpen ? "fixed inset-0 z-30 flex md:static md:z-auto" : "hidden"
-        }`}
+        className={
+          assistantOpen
+            ? "fixed inset-0 z-30 flex flex-col md:absolute md:inset-auto md:bottom-6 md:right-6 md:top-[104px] md:z-20 md:w-[340px] md:overflow-hidden md:rounded-3xl md:border md:border-line md:shadow-lg"
+            : "hidden"
+        }
       >
         <AssistantPanel assistant={assistant} onClose={() => setAssistantOpen(false)} />
       </aside>

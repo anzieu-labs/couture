@@ -8,9 +8,9 @@ import { setSettings, useSettings } from "./hooks/useSettings";
 import { Section } from "./Section";
 
 /**
- * The settings, the pickers' twin (TextilePicker.tsx): they take the place of the workshop's
- * side panel while they are changed (Studio.tsx), asked for from the foot of the panel. Each
- * is kept in this browser as soon as it is changed (hooks/useSettings.ts). Escape goes back.
+ * The settings, in a menu that opens under « Réglages » at the top right of the workshop, as the
+ * account's does (Studio.tsx). Each is kept in this browser as soon as it is changed
+ * (hooks/useSettings.ts). Escape closes it.
  */
 export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const settings = useSettings();
@@ -22,27 +22,25 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
   }, [open, onClose]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-panel" role="region" aria-labelledby="settings-title">
-      <header className="border-b border-line px-5 pb-3 pt-3 md:pt-4">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Revenir à l'atelier"
-            title="Retour"
-            className="grid size-7 shrink-0 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink"
-          >
-            <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-              <path d="M12 5l-5 5 5 5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-          <h2 id="settings-title" className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">
-            Réglages
-          </h2>
-        </div>
+    <div className="flex min-h-0 flex-col" role="region" aria-labelledby="settings-title">
+      <header className="flex items-center gap-2 px-5 pt-4">
+        <h2 id="settings-title" className="min-w-0 flex-1 truncate font-serif text-2xl leading-tight">
+          Réglages
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Fermer les réglages"
+          title="Fermer"
+          className="grid size-7 shrink-0 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink"
+        >
+          <svg viewBox="0 0 20 20" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+            <path d="M5 5l10 10M15 5L5 15" />
+          </svg>
+        </button>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-7 overflow-y-auto px-5 py-5">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-5 pt-4">
         <Section title="Unité de longueur">
           <div className="inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label="Unité de longueur">
             {UNITS.map((u) => (

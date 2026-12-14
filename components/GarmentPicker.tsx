@@ -146,9 +146,9 @@ export function GarmentPicker({ open, current, onSelect, onDraw, onImport, share
     return () => window.removeEventListener("keydown", key);
   }, [open, onClose]);
 
-  const GRID = "grid grid-cols-2 gap-2.5";
+  const GRID = "grid grid-cols-2 gap-2.5 @xl:grid-cols-3 @3xl:grid-cols-4";
   return (
-    <div className="flex h-full min-h-0 flex-col bg-panel" role="region" aria-labelledby="garment-picker-title">
+    <div className="@container flex h-full min-h-0 flex-col bg-panel" role="region" aria-labelledby="garment-picker-title">
       <header className="space-y-2.5 border-b border-line px-5 pb-3 pt-3 md:pt-4">
         <div className="flex items-center gap-2">
           <button
