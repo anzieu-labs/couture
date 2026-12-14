@@ -3,6 +3,7 @@ import { CUSHION, DEFAULT_CUSHION, draftCushion, type CushionParams } from "./cu
 import { DEFAULT_HEART, DEFAULT_POUCH, DEFAULT_ROUND, DEFAULT_WIPE, draftHeart, draftPouch, draftRound, draftWipe, HEART, POUCH, ROUND, WIPE, type HeartParams, type PouchParams, type RoundParams, type WipeParams } from "./plush";
 import { CAPE, CAPE_CLASPS, capeAutoLength, capeletAutoLength, DEFAULT_CAPE, draftCape, type CapeParams, type CapeStyle } from "./cape";
 import { DEFAULT_SKIRT, draftSkirt, longSkirtAutoLength, SKIRT, SKIRT_BELTS, skirtAutoLength, type SkirtParams, type SkirtStyle } from "./skirt";
+import { DEFAULT_TROUSERS, draftTrousers, hemAuto, kneeAuto, SHORTS, shortsAutoLength, shortsHemAuto, TROUSERS, TROUSERS_BELTS, trousersAutoLength, type TrousersParams, type TrousersStyle } from "./trousers";
 import { DEFAULT_TSHIRT, draftTShirt, dressAutoLength, sleeveAutoLength, TSHIRT, tshirtAutoLength, type TShirtParams, type TShirtStyle } from "./tshirt";
 import { type Belt, type BodyMeasures, type Clasp, type GarmentKind, type Pattern, type PatternEdits } from "./types";
 
@@ -13,7 +14,7 @@ import { type Belt, type BodyMeasures, type Clasp, type GarmentKind, type Patter
  * same draft, started from other settings — closer to the body, taken in at the waist, a lower
  * neckline, shorter sleeves for the women's — and its own picture. Either is drafted on the
  * mannequin's measurements whatever its morphology: the cut is the garment's, not the body's.
- * The styles are built on three blocks (t-shirt, cape, skirt: `kind`, which also says how the
+ * The styles are built on four blocks (t-shirt, cape, skirt, trousers: `kind`, which also says how the
  * garment is put on the body before sewing, lib/garment/place.ts).
  *
  * After the garments, the things that are not worn (OBJECTS: a cushion): one of each, with no
@@ -155,6 +156,16 @@ const skirtParams = (auto: (m: BodyMeasures) => number, longest: number): ParamS
   { key: "waistEase", label: "Aisance taille", min: 0, max: 10 },
   { key: "hipEase", label: "Aisance hanches", min: 0, max: 16 },
   { key: "flare", label: "Évasement (par côté)", min: 0, max: 30 },
+];
+
+const trousersDraft = (style: TrousersStyle): GarmentDef["draft"] => (m, p, e) => draftTrousers(m, p as unknown as TrousersParams, e, style);
+const trousersParams = (auto: (m: BodyMeasures) => number, shortest: number, longest: number, hem: (m: BodyMeasures) => number): ParamSpec[] => [
+  { key: "length", label: "Longueur", min: shortest, max: longest, auto },
+  { key: "waistEase", label: "Aisance taille", min: 0, max: 10 },
+  { key: "hipEase", label: "Aisance hanches", min: 0, max: 20 },
+  { key: "riseEase", label: "Aisance de fourche", min: 0, max: 8, step: 0.5 },
+  { key: "knee", label: "Tour au genou", min: 30, max: 80, auto: kneeAuto },
+  { key: "hem", label: "Tour du bas", min: 26, max: 90, auto: hem },
 ];
 
 const STYLES: Style[] = [
@@ -303,6 +314,32 @@ const STYLES: Style[] = [
     cuts: {
       homme: { description: "Jupe à la cheville, droite et aisée, assez ouverte en bas pour marcher.", defaults: { ...DEFAULT_SKIRT, hipEase: 6, flare: 12 } },
       femme: { description: "Jupe à la cheville, taille naturelle, bien évasée.", defaults: { ...DEFAULT_SKIRT, flare: 18 } },
+    },
+  },
+  {
+    id: "trousers",
+    kind: "trousers",
+    name: TROUSERS.name,
+    short: "Pantalon",
+    params: trousersParams(trousersAutoLength, 60, 115, hemAuto),
+    draft: trousersDraft(TROUSERS),
+    belts: TROUSERS_BELTS,
+    cuts: {
+      homme: { description: "Jambe droite jusqu'à la cheville, ceinture à la taille, sans pinces. Deux devants, deux dos.", defaults: { ...DEFAULT_TROUSERS } },
+      femme: { description: "Taille naturelle, près des hanches, jambe droite jusqu'à la cheville. Deux devants, deux dos.", defaults: { ...DEFAULT_TROUSERS, hipEase: 4, waistEase: 1 } },
+    },
+  },
+  {
+    id: "shorts",
+    kind: "trousers",
+    name: SHORTS.name,
+    short: "Short",
+    params: trousersParams(shortsAutoLength, 30, 60, shortsHemAuto).filter((p) => p.key !== "knee"),
+    draft: trousersDraft(SHORTS),
+    belts: TROUSERS_BELTS,
+    cuts: {
+      homme: { description: "Jambes à mi-cuisse, larges en bas, ceinture à la taille.", defaults: { ...DEFAULT_TROUSERS, hipEase: 8 } },
+      femme: { description: "Jambes courtes, près des hanches, ceinture à la taille.", defaults: { ...DEFAULT_TROUSERS, hipEase: 4, waistEase: 1, length: 0 } },
     },
   },
 ];

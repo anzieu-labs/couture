@@ -1,8 +1,9 @@
 import type { BodyShape } from "../avatar/anny";
 import type { TorsoFrame } from "../avatar/bodyMeasures";
-import { isFlat, isHood } from "../pattern/free";
+import { MeshSlicer } from "../geometry/slice";
+import { isFlat, isHood, isLeg } from "../pattern/free";
 import type { GarmentMesh } from "../pattern/mesh";
-import type { GarmentKind } from "../pattern/types";
+import type { GarmentKind, Zone } from "../pattern/types";
 
 type V3 = [number, number, number];
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -140,10 +141,13 @@ function armPath(shape: BodyShape, side: "L" | "R") {
  * garment CAD), per garment kind. Lengths are preserved, so the fabric starts
  * unstretched.
  */
-export function placeGarment(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame, kind: GarmentKind): Float32Array {
+export function placeGarment(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame, kind: GarmentKind, indices?: ArrayLike<number>): Float32Array {
   if (kind === "cape") return placeCape(mesh, shape, torso);
   if (kind === "skirt") return placeSkirt(mesh, torso);
-  return placeTShirt(mesh, shape, torso);
+  const out = placeTShirt(mesh, shape, torso);
+  // Trousers, drafted from the waist or drawn from the shoulder line (lib/pattern/free.ts).
+  if (mesh.zones.some(isLeg) && indices) placeLegs(mesh, out, lowerBody(shape, indices, torso), kind === "trousers" ? torso.waistY : torso.hpsY);
+  return out;
 }
 
 /**
@@ -194,6 +198,8 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
       out[o] = x;
       out[o + 1] = laid!;
       out[o + 2] = torso.neckCenterZ + (zone === "capeBack" ? y : -y);
+    } else if (isLeg(zone)) {
+      // Trousers: placeLegs, once every piece is placed.
     } else {
       const hw = halfWidth.get(mesh.piece[i])!;
       // Circumference = sleeve width, unless the arm is wider (tight sleeve).
@@ -355,4 +361,238 @@ function placeSkirt(mesh: GarmentMesh, torso: TorsoFrame): Float32Array {
     out[o + 2] = w.cz + (id === "front" ? 1 : -1) * w.rz * Math.cos(theta);
   }
   return out;
+}
+
+// --- Trousers -----------------------------------------------------------------------------
+
+/** Height of the slices the lower body is told by (m). */
+const SLICE = 0.01;
+/** How far from a leg's axis (m) a section of the body is still that leg's — a hand hanging beside the thigh is further. */
+const LEG_REACH = 0.11;
+
+/**
+ * Where the legs part, as the cloth goes down (m): above `above` over the crotch it is wrapped
+ * round the hips as a skirt is, below `below` under it round each leg, and in between from the
+ * one to the other — so that the cloth starts unstretched across the crotch, where the two are
+ * nothing alike.
+ */
+const PART = { above: 0.06, below: 0.04 };
+/** The lowest a leg is measured: above the ankle (m) — lower, the foot makes it a boot. */
+const ANKLE_ROOM = 0.05;
+/** The least distance from the mid-plane (m) the cloth of a leg starts at, where the thighs touch: the two legs' cloth must not start crossed. */
+const LEG_GAP = 0.004;
+/** How far into a piece from its top and its bottom (m) the rows are that say where it goes across, and how far past its ring's ends (rad) a corner may go. */
+const EDGE_ROWS = 0.03;
+const BEYOND = 0.6;
+
+/** One side of the lower body in a slice: how far it reaches from the mid-plane (u = |x|) and from back to front (m). */
+interface Extent {
+  uMin: number;
+  uMax: number;
+  zMin: number;
+  zMax: number;
+}
+
+type Side = "L" | "R";
+
+/**
+ * The lower body of the body as it stands, slice by slice (cut through its triangles), each
+ * side of the mid-plane: above the crotch a half of the hips — the section that straddles the
+ * mid-plane —, below it a leg — the section round that leg's axis (hip, knee, ankle joints), not
+ * a hand hanging beside it.
+ */
+function lowerBody(shape: BodyShape, indices: ArrayLike<number>, torso: TorsoFrame) {
+  const top = torso.waistY + 0.04;
+  const count = Math.max(1, Math.ceil((top - torso.floorY) / SLICE) + 1);
+  const slicer = new MeshSlicer(shape.positions, indices);
+  const j = shape.joints;
+  const axis = (side: Side, y: number) => {
+    const hip = j[`upperleg01.${side}`], knee = j[`lowerleg01.${side}`], ankle = j[`foot.${side}`];
+    const [p, q] = y > knee[1] ? [hip, knee] : [knee, ankle];
+    const t = Math.min(1, Math.max(0, (y - p[1]) / (q[1] - p[1] || 1)));
+    return p[0] + (q[0] - p[0]) * t;
+  };
+  const slices = { L: [] as (Extent | null)[], R: [] as (Extent | null)[] };
+  for (let k = 0; k < count; k++) {
+    const y = top - k * SLICE;
+    const found: Record<Side, Extent | null> = { L: null, R: null };
+    const grow = (side: Side, u0: number, u1: number, z0: number, z1: number) => {
+      const e = (found[side] ??= { uMin: Infinity, uMax: -Infinity, zMin: Infinity, zMax: -Infinity });
+      e.uMin = Math.min(e.uMin, u0);
+      e.uMax = Math.max(e.uMax, u1);
+      e.zMin = Math.min(e.zMin, z0);
+      e.zMax = Math.max(e.zMax, z1);
+    };
+    for (const loop of slicer.horizontal(y)) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, cx = 0;
+      for (const [x, z] of loop.pts) {
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+        z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+        cx += x / loop.pts.length;
+      }
+      if (x0 < 0 && x1 > 0) {
+        // The trunk: half of it on either side.
+        grow("L", 0, x1, z0, z1);
+        grow("R", 0, -x0, z0, z1);
+      } else
+        for (const side of ["L", "R"] as const)
+          if (Math.abs(cx - axis(side, y)) < LEG_REACH) grow(side, side === "L" ? x0 : -x1, side === "L" ? x1 : -x0, z0, z1);
+    }
+    slices.L.push(found.L);
+    slices.R.push(found.R);
+  }
+  const lowest = torso.floorY + ANKLE_ROOM;
+  /** The slice nearest to height y that the body is in. */
+  const at = (side: Side, y: number): Extent => {
+    const k0 = Math.min(count - 1, Math.max(0, Math.round((top - Math.max(lowest, Math.min(top, y))) / SLICE)));
+    for (let d = 0; d < count; d++)
+      for (const k of [k0 - d, k0 + d]) if (slices[side][k]) return slices[side][k]!;
+    return { uMin: 0, uMax: 0.15, zMin: torso.centerZ - 0.1, zMax: torso.centerZ + 0.1 };
+  };
+  return { at, crotchY: torso.crotchY };
+}
+
+/** An ellipse round a part of the body, in a slice (u across, from the mid-plane on its side; z front to back), and the angle the cloth starts from. */
+interface Ring {
+  cu: number;
+  cz: number;
+  a: number;
+  b: number;
+  /** Angle of the inner end (rad, from the front, towards the side): 0 the centre front (hips), −π/2 the inside of the leg. */
+  inner: number;
+}
+
+/**
+ * The ring a quarter of trousers is wrapped on at height y (m): a quarter of an ellipse round
+ * the hips — from the centre front (or back) to the side — above the crotch, a half round the
+ * leg — from its inside to its outside — below it, one turning into the other across the crotch.
+ */
+function legRing(body: ReturnType<typeof lowerBody>, side: Side, y: number): Ring {
+  const hips = body.at(side, Math.max(y, body.crotchY + 0.01));
+  const leg = body.at(side, Math.min(y, body.crotchY - 0.02));
+  const t = Math.min(1, Math.max(0, (body.crotchY + PART.above - y) / (PART.above + PART.below)));
+  const w = t * t * (3 - 2 * t);
+  const mix = (p: number, q: number) => p + (q - p) * w;
+  return {
+    cu: mix(0, (leg.uMin + leg.uMax) / 2),
+    cz: mix((hips.zMin + hips.zMax) / 2, (leg.zMin + leg.zMax) / 2),
+    a: mix(hips.uMax, (leg.uMax - leg.uMin) / 2),
+    b: mix((hips.zMax - hips.zMin) / 2, (leg.zMax - leg.zMin) / 2),
+    inner: -w * (Math.PI / 2),
+  };
+}
+
+/**
+ * The ring standing `d` off the body, as a table of the arc length (m) from its inner end,
+ * every `N`th of its angle; `beyond` (rad) more on either side, for cloth that goes past its
+ * ends (the corners of a piece): `start` is the arc length at the inner end, `length` from there
+ * to the outer one.
+ */
+function ringArc(r: Ring, d: number, N = 64, beyond = 0) {
+  const arc = new Float64Array(N + 1);
+  const from = r.inner - beyond, to = Math.PI / 2 + beyond;
+  const at = (k: number) => from + ((to - from) * k) / N;
+  for (let k = 1; k <= N; k++) {
+    const p = at(k - 1), q = at(k);
+    arc[k] = arc[k - 1] + Math.hypot((r.a + d) * (Math.sin(q) - Math.sin(p)), (r.b + d) * (Math.cos(q) - Math.cos(p)));
+  }
+  const share = beyond / (to - from);
+  const start = arc[Math.round(share * N)];
+  return { arc, at, start, length: arc[N - Math.round(share * N)] - start };
+}
+
+/**
+ * Trousers (lib/pattern/trousers.ts, or drawn: the leg zones of lib/pattern/free.ts): each
+ * horizontal row of a quarter — the front or the back of a leg — wrapped on its ring at that
+ * height (legRing), standing off the body as far as makes the ring as long as the widest of
+ * the row's front and back (so that the side seams and the inseams meet), the row centred on
+ * the ring. `origin`: the height the pieces' y = 0 is at (m).
+ */
+function placeLegs(mesh: GarmentMesh, out: Float32Array, body: ReturnType<typeof lowerBody>, origin: number) {
+  const n = mesh.rest.length / 2;
+  const r = mesh.rest;
+  const ROW = 0.01;
+  const sideOf = (zone: Zone): Side => (zone === "legFrontL" || zone === "legBackL" ? "L" : "R");
+  const frontOf = (zone: Zone) => zone === "legFrontL" || zone === "legFrontR";
+  // Each piece's outline (m), to tell where it goes across at a height: the mesh's rows are too sparse for it.
+  const outlines = mesh.pieceIds.map((id) => {
+    const loop: number[] = [];
+    for (const e of mesh.edges) if (e.piece === id) loop.push(...Array.from(e.vertices).slice(0, -1));
+    return loop.map((v) => [r[2 * v], r[2 * v + 1]] as [number, number]);
+  });
+  /** From where to where a piece goes across at height y (u, from the mid-plane on its side): the stretch of it that holds `u` (the widest when left out). */
+  const across = (piece: number, sign: number, y: number, u?: number) => {
+    const pts = outlines[piece], xs: number[] = [];
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[k], q = pts[(k + 1) % pts.length];
+      if (p[1] <= y !== q[1] <= y) xs.push(sign * (p[0] + ((y - p[1]) / (q[1] - p[1])) * (q[0] - p[0])));
+    }
+    xs.sort((p, q) => p - q);
+    let best: { min: number; max: number } | null = null;
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const run = { min: xs[k], max: xs[k + 1] };
+      const score = (o: { min: number; max: number }) => (u === undefined ? o.max - o.min : -Math.max(0, o.min - u, u - o.max));
+      if (!best || score(run) > score(best)) best = run;
+    }
+    return best ?? (u === undefined ? { min: 0, max: 0 } : { min: u, max: u });
+  };
+  const rowOf = (i: number) => Math.round(-r[2 * i + 1] / ROW);
+  // Each piece's height: its top and bottom rows are slivers (a corner) that say nothing of where the piece goes across.
+  const spans = outlines.map((pts) => [Math.min(...pts.map((q) => q[1])) + EDGE_ROWS, Math.max(...pts.map((q) => q[1])) - EDGE_ROWS]);
+  // The widest of a side's pieces at a row's height, front or back: what its ring must be as long as.
+  const widest = new Map<string, number>();
+  const widthAt = (side: Side, k: number) => {
+    const id = `${side}:${k}`;
+    if (!widest.has(id)) {
+      let w = 0;
+      mesh.zones.forEach((zone, p) => {
+        if (!isLeg(zone) || sideOf(zone) !== side) return;
+        const run = across(p, side === "L" ? 1 : -1, -k * ROW);
+        w = Math.max(w, run.max - run.min);
+      });
+      widest.set(id, w);
+    }
+    return widest.get(id)!;
+  };
+  const rings = new Map<string, { ring: Ring; d: number; table: ReturnType<typeof ringArc> }>();
+  const ringFor = (side: Side, k: number) => {
+    const id = `${side}:${k}`;
+    let found = rings.get(id);
+    if (!found) {
+      const ring = legRing(body, side, origin - k * ROW);
+      const width = widthAt(side, k);
+      let lo = MIN_CLEARANCE, hi = 0.4;
+      for (let it = 0; it < 40; it++) {
+        const d = (lo + hi) / 2;
+        if (ringArc(ring, d, 32).length < width) lo = d;
+        else hi = d;
+      }
+      // Kept off the other leg's cloth, where the thighs touch: the inner end, once the legs part, off the mid-plane.
+      const parted = (-ring.inner * 2) / Math.PI;
+      ring.cu += Math.max(0, LEG_GAP * parted - (ring.cu + (ring.a + lo) * Math.sin(ring.inner)));
+      found = { ring, d: lo, table: ringArc(ring, lo, 96, BEYOND) };
+      rings.set(id, found);
+    }
+    return found;
+  };
+  for (let i = 0; i < n; i++) {
+    const zone = mesh.zones[mesh.piece[i]];
+    if (!isLeg(zone)) continue;
+    const side = sideOf(zone), sign = side === "L" ? 1 : -1;
+    const k = rowOf(i);
+    const [low, high] = spans[mesh.piece[i]];
+    const row = across(mesh.piece[i], sign, Math.min(high, Math.max(low, r[2 * i + 1])), sign * r[2 * i]);
+    const { ring, d, table } = ringFor(side, k);
+    const N = table.arc.length - 1;
+    // Along the ring, the row centred on it.
+    const s = Math.min(table.arc[N], Math.max(0, table.start + (table.length - (row.max - row.min)) / 2 + (sign * r[2 * i] - row.min)));
+    let j = 1;
+    while (j < N && table.arc[j] < s) j++;
+    const f = (s - table.arc[j - 1]) / (table.arc[j] - table.arc[j - 1] || 1);
+    const phi = table.at(j - 1 + f);
+    const o = 3 * i;
+    out[o] = sign * (ring.cu + (ring.a + d) * Math.sin(phi));
+    out[o + 1] = origin + r[2 * i + 1];
+    out[o + 2] = ring.cz + (frontOf(zone) ? 1 : -1) * (ring.b + d) * Math.cos(phi);
+  }
 }

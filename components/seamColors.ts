@@ -10,6 +10,10 @@ const SEAM_STYLES: Record<string, { color: string; label: string }> = {
   neckFront: { color: "#c49a2c", label: "Encolure" },
   neckBack: { color: "#c49a2c", label: "Encolure" },
   hood: { color: "#3f9a96", label: "Milieu de capuche" },
+  // Trousers' (lib/pattern/trousers.ts).
+  inseam: { color: "#4f9a6a", label: "Entrejambes" },
+  crotchFront: { color: "#c0643e", label: "Fourche" },
+  crotchBack: { color: "#c0643e", label: "Fourche" },
   // A cushion's (lib/pattern/cushion.ts), with its sides.
   top: { color: "#c0643e", label: "Haut" },
   bottom: { color: "#4f9a6a", label: "Bas" },

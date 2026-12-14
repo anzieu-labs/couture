@@ -22,7 +22,7 @@ const SIZE = { w: 480, h: 640 };
 const dir = join(root, "lib/pattern");
 const src = readFileSync(join(dir, "garments.ts"), "utf8");
 const names = Object.fromEntries(
-  ["tshirt.ts", "cape.ts", "skirt.ts", "garments.ts"].flatMap((f) =>
+  ["tshirt.ts", "cape.ts", "skirt.ts", "trousers.ts", "garments.ts"].flatMap((f) =>
     [...readFileSync(join(dir, f), "utf8").matchAll(/const (\w+): \w+Style = \{ name: "([^"]+)"/g)].map(([, constant, name]) => [constant, name]),
   ),
 );

@@ -34,13 +34,17 @@ export interface BodyMeasures {
   waistToFloor: number;
   /** Shoulder joint → elbow → wrist, along the arm. */
   armLength: number;
+  /** Vertical distance from the natural waist down to the crotch (the body rise, seated: a trouser's rise). */
+  waistToCrotch: number;
+  /** Girth of a thigh at its fullest, just under the crotch. */
+  thigh: number;
 }
 
 /**
  * Garment kinds (also selects the 3D placement before sewing). A cushion is not a garment: it
  * is sewn shut, filled and stands by itself, with no body in it (standsAlone).
  */
-export type GarmentKind = "tshirt" | "cape" | "skirt" | "cushion";
+export type GarmentKind = "tshirt" | "cape" | "skirt" | "trousers" | "cushion";
 
 /**
  * Whether what is sewn stands by itself instead of being worn: nothing of the body is in it
@@ -52,12 +56,14 @@ export const standsAlone = (kind: GarmentKind) => kind === "cushion";
 export type PieceId = string;
 
 /**
- * Where a piece of a top is put on the body before sewing (lib/garment/place.ts): wrapped
- * round the trunk at the front or at the back, round an arm; a half of a hood, standing on one
- * side of the head; or a piece of a cape, laid flat on the shoulders round the neck, towards
- * the front or towards the back.
+ * Where a piece is put on the body before sewing (lib/garment/place.ts): wrapped round the
+ * trunk at the front or at the back, round an arm; a half of a hood, standing on one side of
+ * the head; a piece of a cape, laid flat on the shoulders round the neck, towards the front or
+ * towards the back; or a quarter of a pair of trousers — the front or the back of one leg
+ * (L: the wearer's left, the x > 0 side), wrapped round the hips above the crotch and round
+ * that leg below it.
  */
-export type Zone = "front" | "back" | "armL" | "armR" | "hoodL" | "hoodR" | "capeFront" | "capeBack";
+export type Zone = "front" | "back" | "armL" | "armR" | "hoodL" | "hoodR" | "capeFront" | "capeBack" | "legFrontL" | "legFrontR" | "legBackL" | "legBackR";
 
 /** Which allowance the cut line adds outside the edge (see `lib/pattern/markings.ts`). */
 export type EdgeAllowance = "seam" | "hem" | "none";

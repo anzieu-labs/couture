@@ -1,7 +1,7 @@
 import { convexHullPerimeter, MeshSlicer, type Vec3 } from "../geometry/slice";
 import type { BodyMeasures } from "../pattern/types";
 import type { BodyShape } from "./anny";
-import { torsoSection, type BodyMeasurement } from "./measure";
+import { hipJointY, torsoSection, type BodyMeasurement } from "./measure";
 
 export interface TorsoFrame {
   /**
@@ -35,6 +35,8 @@ export interface TorsoFrame {
    * the crotch, hands left out): what a skirt is wrapped around before sewing.
    */
   lowerSections: { y: number; halfWidth: number; zMin: number; zMax: number }[];
+  /** Crotch height: the highest, down from the hip joints, where the legs are apart (trousers part there). */
+  crotchY: number;
 }
 
 /** Section of the body at height y: every loop near the mid-plane (both legs), not the hands. */
@@ -75,6 +77,29 @@ export function upperArmGirth(slicer: MeshSlicer, j: BodyShape["joints"], side: 
   const loops = slicer.plane(origin, [d[0] / l, d[1] / l, d[2] / l]);
   const nearest = loops.reduce((best, l2) => (!best || l2.meanDist < best.meanDist ? l2 : best), loops[0]);
   return nearest ? convexHullPerimeter(nearest.pts) : 0;
+}
+
+/** How far under the crotch the thigh is measured (m), and the step of the search for the crotch. */
+const THIGH_BELOW_CROTCH = 0.02;
+const CROTCH_STEP = 0.005;
+
+/** Crotch height (m): the first height, down from the hip joints, where no section of the body straddles the mid-plane. */
+export function crotchHeight(slicer: MeshSlicer, j: BodyShape["joints"]): number {
+  let y = hipJointY(j);
+  while (y > j["lowerleg01.L"][1] && torsoSection(slicer, y).girth) y -= CROTCH_STEP;
+  return y;
+}
+
+/** Girth of the left thigh at its fullest, just under the crotch (m). */
+export function thighGirth(slicer: MeshSlicer, j: BodyShape["joints"], crotchY = crotchHeight(slicer, j)): number {
+  let girth = 0;
+  for (const loop of slicer.horizontal(crotchY - THIGH_BELOW_CROTCH)) {
+    let x = 0;
+    for (const p of loop.pts) x += p[0] / loop.pts.length;
+    // The left leg: neither the right one nor a hand, which hangs at this height.
+    if (x > 0 && x < 2 * j["upperleg01.L"][0]) girth = Math.max(girth, convexHullPerimeter(loop.pts));
+  }
+  return girth;
 }
 
 /** Depth of the torso envelope below the hip joints (m), and its number of cuts. */
@@ -123,6 +148,7 @@ export function measureForPattern(
     if (sec) lowerSections.push(sec);
   }
   const neckCut = torsoSection(slicer, j["neck01"][1] + 0.015);
+  const crotchY = crotchHeight(slicer, j);
 
   // Torso envelope, from the chest down to below the longest usual hem (under
   // the crotch no loop straddles the mid-plane: those cuts are skipped).
@@ -154,6 +180,8 @@ export function measureForPattern(
       hpsToWaist: (hpsY - waistY) * 100,
       waistToFloor: (waistY - floorY) * 100,
       armLength: (armLength("L") + armLength("R")) * 50,
+      waistToCrotch: (waistY - crotchY) * 100,
+      thigh: thighGirth(slicer, j, crotchY) * 100,
     },
     torso: {
       halfWidth,
@@ -172,6 +200,7 @@ export function measureForPattern(
       floorY,
       waistY,
       lowerSections,
+      crotchY,
     },
   };
 }

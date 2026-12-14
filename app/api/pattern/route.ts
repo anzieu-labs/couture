@@ -52,7 +52,7 @@ const sketchSchema = z.object({
 
 const MEASURES: readonly (keyof BodyMeasures)[] = [
   "bust", "waist", "hips", "neck", "upperArm", "shoulderWidth", "hpsToArmpit", "hpsToHip", "hpsToFloor", "headHeight", "headDepth", "headWidth",
-  "waistToHip", "waistToKnee", "hpsToWaist", "waistToFloor", "armLength",
+  "waistToHip", "waistToKnee", "hpsToWaist", "waistToFloor", "armLength", "waistToCrotch", "thigh",
 ];
 
 /** The body's measurements as sent by the page: every one of them, a plausible length (cm). */

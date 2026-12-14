@@ -1,6 +1,6 @@
-import { convexHullPerimeter, MeshSlicer } from "../geometry/slice";
+import { MeshSlicer } from "../geometry/slice";
 import type { AnnyModel, BodyShape } from "./anny";
-import { upperArmGirth } from "./bodyMeasures";
+import { thighGirth, upperArmGirth } from "./bodyMeasures";
 import { chestSection, hipJointY, hipsGirth, torsoSection, waistGirth } from "./measure";
 import { toPhenotype, type Morphology } from "./morphology";
 
@@ -36,23 +36,8 @@ const hips: Tape["measure"] = (shape, slicer) => hipsGirth(slicer, shape.joints)
 /** The waist on the skeleton: the joint the narrowest girth is found around (measure.ts waistGirth). */
 const WAIST_JOINT = "spine03";
 
-/** How far under the crotch the thigh is measured (m), and the step of the search for the crotch. */
-const THIGH_BELOW_CROTCH = 0.02;
-const CROTCH_STEP = 0.005;
-
 /** Girth of the left thigh at its fullest, just under the crotch: the first height, down from the hip joints, where the legs are apart. */
-const thigh: Tape["measure"] = ({ joints: j }, slicer) => {
-  let y = hipJointY(j);
-  while (y > j["lowerleg01.L"][1] && torsoSection(slicer, y).girth) y -= CROTCH_STEP;
-  let girth = 0;
-  for (const loop of slicer.horizontal(y - THIGH_BELOW_CROTCH)) {
-    let x = 0;
-    for (const p of loop.pts) x += p[0] / loop.pts.length;
-    // The left leg: neither the right one nor a hand, which hangs at this height.
-    if (x > 0 && x < 2 * j["upperleg01.L"][0]) girth = Math.max(girth, convexHullPerimeter(loop.pts));
-  }
-  return girth;
-};
+const thigh: Tape["measure"] = ({ joints: j }, slicer) => thighGirth(slicer, j);
 
 /** Between the two points a change named after a width moves the most (anny.ts localChangePeak). */
 const across = (label: string): Tape["measure"] => ({ positions: p }, _slicer, model) => {

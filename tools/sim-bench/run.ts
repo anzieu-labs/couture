@@ -61,6 +61,12 @@ const QUICK: Scenario[] = [
   { name: "catalogue: long skirt homme, walk", garment: "longskirt", textile: "denim", mode: "cpu", duration: 9, walk: true },
   // Belts (lib/pattern/belt.ts) that gather the edge they are sewn along: a t-shirt's hem, a dress's sleeves.
   { name: "catalogue: tshirt, hem gathered by 20 %, walk", garment: "tshirt", textile: "jersey", mode: "cpu", duration: 9, walk: true, belts: [{ piece: "front", edge: "hem+", stretch: -0.2 }] },
+  // Trousers (lib/pattern/trousers.ts): two legs, sewn under the body — at rest, walking, sitting, and shorts.
+  { name: "trousers denim rest", garment: "trousers", textile: "denim", mode: "cpu", duration: 6 },
+  { name: "trousers jersey walk", garment: "trousers", textile: "jersey", mode: "cpu", duration: 9, walk: true },
+  { name: "trousers femme denim walk, on a woman", garment: "trousers.femme", textile: "denim", mode: "cpu", duration: 9, walk: true, phenotype: { gender: 1 } },
+  { name: "trousers denim sit", garment: "trousers", textile: "denim", mode: "cpu", duration: 7, posture: "sitting" },
+  { name: "shorts jersey walk", garment: "shorts", textile: "jersey", mode: "cpu", duration: 9, walk: true },
   { name: "catalogue: skirt femme, waist gathered by 10 %, walk", garment: "skirt.femme", textile: "jersey", mode: "cpu", duration: 9, walk: true, phenotype: { gender: 1 }, belts: [{ piece: "front", edge: "waist+", stretch: -0.1 }] },
 ];
 /**

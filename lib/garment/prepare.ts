@@ -166,7 +166,7 @@ export function prepareGarment(req: Pick<DressRequest, "mode" | "pattern" | "bod
   // and collides with it.
   const skeleton = new Skeleton(body.rig.labels, body.rig.parents, body.joints, body.positions, body.skin);
   const stand = standingBody(new Animator(skeleton), body, body.skin);
-  const initial = placeGarment(mesh, stand, torso, pattern.kind);
+  const initial = placeGarment(mesh, stand, torso, pattern.kind, body.indices);
   const { min, max, h } = collisionBox(initial, stand.positions, pattern.sim?.fallRoom ?? DEFAULT_FALL);
   // Hands as mittens: fingers are thinner than a cloth triangle (see BodySdf).
   const hands = ["wrist.L", "wrist.R"].map((l) => body.rig.labels.indexOf(l)).filter((i) => i >= 0);

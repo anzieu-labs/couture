@@ -12,7 +12,9 @@ import { PointSet, type BodyMeasures, type Edge, type Pattern, type PatternEdits
  * up from the shoulder line. The pieces of a cape are laid flat on the shoulders, round the
  * neck: the origin on the neck's axis, x across, and what is drawn below the x axis goes
  * towards the front (capeFront) or towards the back (capeBack) — as a cape is cut, in sectors
- * of a circle.
+ * of a circle. The four quarters of a pair of trousers — the front and the back of each leg —
+ * are drawn as the front and the back are (x from the middle of the body, y from the shoulder
+ * line), and worn round the hips above the crotch and round their leg below it.
  *
  * Kept as it is drawn (FreePattern) and turned into a Pattern for everything else: the editor
  * drags its points as it does a draft's (their moves are edits, taken in once done: bakeFree),
@@ -28,11 +30,19 @@ export const ZONES: Record<Zone, string> = {
   hoodR: "Capuche droite",
   capeFront: "Cape · devant",
   capeBack: "Cape · dos",
+  legFrontL: "Jambe gauche · devant",
+  legFrontR: "Jambe droite · devant",
+  legBackL: "Jambe gauche · dos",
+  legBackR: "Jambe droite · dos",
 };
 
 export const isHood = (zone: Zone): zone is "hoodL" | "hoodR" => zone === "hoodL" || zone === "hoodR";
 /** Laid flat on the shoulders (a cape's pieces). */
 export const isFlat = (zone: Zone): zone is "capeFront" | "capeBack" => zone === "capeFront" || zone === "capeBack";
+
+/** A quarter of a pair of trousers: the front or the back of a leg, round the hips above the crotch and round the leg below. */
+export const isLeg = (zone: Zone): zone is "legFrontL" | "legFrontR" | "legBackL" | "legBackR" =>
+  zone === "legFrontL" || zone === "legFrontR" || zone === "legBackL" || zone === "legBackR";
 
 /**
  * How coarse the mesh of a drawn pattern is (Pattern.sim.spacingScale): the cloth of a t-shirt
@@ -407,6 +417,11 @@ export function addPiece(free: FreePattern, zone: Zone, m: BodyMeasures): FreePa
     // Edge ids are per piece: a hood's keep their names (they say what each is sewn to).
     return { ...free, pieces: [...free.pieces, piece], next: free.next + 1 };
   }
+  if (isLeg(zone)) {
+    const count = free.pieces.filter((p) => p.zone === zone).length;
+    const piece = legPieceOf(`piece${free.next}`, count ? `${ZONES[zone]} ${count + 1}` : ZONES[zone], zone, m);
+    return { ...free, pieces: [...free.pieces, piece], next: free.next + 1 };
+  }
   const arm = zone === "armL" || zone === "armR";
   const w = arm ? (m.upperArm + 8) / 2 : (m.bust + 10) / 4;
   const points = arm ? rectangle(-w, w, -22, -2) : rectangle(-w, w, -(m.hpsToHip + 8), -(m.hpsToArmpit + 6));
@@ -419,6 +434,42 @@ export function addPiece(free: FreePattern, zone: Zone, m: BodyMeasures): FreePa
     edges: points.map((_, i) => ({ id: `e${free.next + 1 + i}` })),
   };
   return { ...free, pieces: [...free.pieces, piece], next: free.next + 1 + points.length };
+}
+
+/**
+ * A quarter of a pair of trousers to start from, on the body's measurements: the front or the
+ * back of a leg, from the waist to the ankle — its centre line down to the crotch, the crotch
+ * point past it (further at the back), the inside leg and the side straight down to the hem.
+ * Its edges are named as the catalogue's trousers' are (lib/pattern/trousers.ts), "+" on the
+ * left leg and "-" on the right, and say what each is sewn to.
+ */
+export function legPieceOf(id: string, name: string, zone: "legFrontL" | "legFrontR" | "legBackL" | "legBackR", m: BodyMeasures): FreePiece {
+  const back = zone === "legBackL" || zone === "legBackR";
+  const s = zone === "legFrontL" || zone === "legBackL" ? "+" : "-";
+  const H = m.hips + 6;
+  const top = -m.hpsToWaist, crotch = top - m.waistToCrotch - 2 - (back ? 1 : 0), hip = top - Math.min(m.waistToHip, m.waistToCrotch - 2), hem = -(m.hpsToFloor - 8);
+  const Hh = H / 4 + (back ? 1 : -1), W = (m.waist + 2) / 4 + (back ? 0.5 : -0.5), ext = back ? H / 9 : H / 16;
+  const cb = back ? 2.5 : 0, xc = (Hh - ext) / 2, hh = (0.44 * H) / 4 + (back ? 0.5 : -0.5);
+  // Hem, side (through the hip), waist, crotch (round under the body), inside leg.
+  const points: P2[] = [[xc - hh, hem], [xc + hh, hem], [W + cb, top + 0.6], [cb, top + (back ? 2 : 0)], [-ext, crotch]];
+  const edges: FreeEdge[] = [
+    { id: `hem${s}` },
+    { id: `side${s}`, curve: { mid: [Hh, (hem + top) / 2 + 0.3 * (hip - (hem + top) / 2)] } },
+    { id: `waist${s}` },
+    { id: `crotch${s}`, curve: { mid: [-0.2 * ext, top + 0.72 * (crotch - top)] } },
+    { id: `inseam${s}` },
+  ];
+  if (s === "+") return { id, name, zone, points, edges };
+  // The right leg: the mirror image, told counter-clockwise.
+  const mirrored = points.map(([x, y]) => [-x, y] as P2).reverse();
+  const flip = (c?: FreeCurve): FreeCurve | undefined => (c && "mid" in c ? { mid: [-c.mid[0], c.mid[1]] } : undefined);
+  const n = edges.length;
+  // Mirrored point i is the original point n - 1 - i: edge i of the mirror is the original edge n - 2 - i.
+  const mirroredEdges = mirrored.map((_, i) => {
+    const e = edges[(2 * n - 2 - i) % n];
+    return { id: e.id, ...(flip(e.curve) && { curve: flip(e.curve) }) };
+  });
+  return { id, name, zone, points: mirrored, edges: mirroredEdges };
 }
 
 export function removePiece(free: FreePattern, pieceId: string): FreePattern {
@@ -466,6 +517,7 @@ export function simpleFree(m: BodyMeasures): FreePattern {
 
 /** Where a piece of a draft is worn when it does not say (Piece.zone): by the draft's kind and the piece's id. */
 export function defaultZone(kind: Pattern["kind"], id: string): Zone {
+  if (kind === "trousers") return id === "front-" ? "legFrontR" : id === "back+" ? "legBackL" : id === "back-" ? "legBackR" : "legFrontL";
   if (kind === "cape") return id === "hood+" ? "hoodL" : id === "hood-" ? "hoodR" : id === "back" ? "capeBack" : "capeFront";
   return id === "back" ? "back" : id === "sleeve+" ? "armL" : id === "sleeve-" ? "armR" : "front";
 }
@@ -473,11 +525,11 @@ export function defaultZone(kind: Pattern["kind"], id: string): Zone {
 /**
  * A drafted pattern as a drawing: the same pieces, edges (their ids kept: its clasps and belts
  * still hold) and seams, every piece on its own — a sleeve and its twin are two drawings from
- * then on. A skirt's heights, counted from the waist, are counted from the shoulder line; a
+ * then on. A skirt's or trousers' heights, counted from the waist, are counted from the shoulder line; a
  * cape's pieces are worn on the shoulders and its hood's on the head.
  */
 export function copyFree(pattern: Pattern, m: BodyMeasures): FreePattern {
-  const down = pattern.kind === "skirt" ? m.hpsToWaist : 0;
+  const down = pattern.kind === "skirt" || pattern.kind === "trousers" ? m.hpsToWaist : 0;
   const names = new Map<string, number>();
   const zone = (id: string) => defaultZone(pattern.kind, id);
   const pieces = pattern.pieces.map((piece): FreePiece => {

@@ -116,6 +116,20 @@ export const GLOSSARY: GlossaryTerm[] = [
     text: "La taille du corps, au plus creux du buste, entre les côtes et les hanches — par opposition à une taille basse, portée sur les hanches.",
     figure: "waist",
   },
+  {
+    id: "fourche",
+    title: "Fourche",
+    match: "fourches?",
+    text: "La couture qui passe entre les jambes d'un pantalon, du milieu devant de la taille au milieu dos : elle joint la jambe gauche à la droite. Sur le patron, la courbe du devant ou du dos qui descend du milieu et s'arrondit sous le corps.",
+    note: "Plus longue et plus creusée au dos, où est l'assise. Sa profondeur suit celle du corps, de la taille à l'entrejambe, plus {cm:2} environ d'aisance : trop courte, le pantalon tire ; trop longue, il pend entre les jambes.",
+  },
+  {
+    id: "entrejambe",
+    title: "Entrejambe",
+    match: "entrejambes?",
+    text: "L'intérieur de la jambe d'un pantalon, de la fourche jusqu'en bas, et la couture qui le ferme en joignant le devant et le dos de la même jambe.",
+    note: "Ses deux bords ont la même longueur : le dos, plus large, descend un peu plus bas à la fourche pour cela.",
+  },
 
   // ------------------------------------------------------------------ the lines of a pattern
   {

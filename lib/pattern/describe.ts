@@ -21,7 +21,8 @@ import { patternIssues } from "./validate";
  * Everything asked is drawn — a cape too: its pieces are laid flat on the shoulders and its hood
  * stands round the head (the zones of types.ts), a clasp closes it at the neck. The model is
  * shown the catalogue's cape drawn that way; left to wrap a cape's pieces round the trunk, it
- * sewed the hood on the chest.
+ * sewed the hood on the chest. Trousers likewise: four quarters, each worn round the hips and
+ * round its own leg, sewn under the body by the crotch seam — shown the catalogue's.
  */
 
 export interface SketchPoint {
@@ -51,7 +52,7 @@ export interface Sketch {
 /** How long a description may be (characters): a garment, not a text to answer. */
 export const DESCRIPTION_MAX = 600;
 
-export const ZONE_IDS = ["front", "back", "armL", "armR", "hoodL", "hoodR", "capeFront", "capeBack"] as const satisfies readonly Zone[];
+export const ZONE_IDS = ["front", "back", "armL", "armR", "hoodL", "hoodR", "capeFront", "capeBack", "legFrontL", "legFrontR", "legBackL", "legBackR"] as const satisfies readonly Zone[];
 /** Sewn edges may differ by this much of their length (a sleeve cap's ease) before the pattern is said not to fit. */
 const SEAM_FIT = 0.1;
 /** How far from a parabola (cm) a draft's curve may be to be told by its middle point alone. */
@@ -340,7 +341,8 @@ A piece is drawn where it is worn. Its "zone" says on what part of the body, and
 - "armL" (the arm on the x > 0 side) and "armR": wrapped round that arm. x runs across the sleeve from the line on top of the arm, y runs up and y = 0 is the top of the shoulder — the elbow is at about y = -${cm(m.armLength * 0.52)}, the wrist at y = -${cm(m.armLength)}. On both sleeves the front half of the cap is on the x > 0 side.
 - "hoodL" (on the x > 0 side) and "hoodR": the two halves of a hood, standing on either side of the head. x runs from the face opening (x = 0) towards the back of the head (only its distance from x = 0 counts: a half may be drawn mirrored), y runs up and y = 0 is the shoulder line — the top of the head is at y = ${cm(m.headHeight)}, and the head is ${cm(m.headDepth)} deep.
 - "capeFront" and "capeBack": the pieces of a cape, laid flat on the shoulders round the neck, as a cape is cut — sectors of a ring. The origin is the neck's axis, x runs across the body, and the piece is drawn below the x axis (y < 0): on a "capeBack" piece that is towards the back, on a "capeFront" piece towards the front. The neckline is the inner arc, the hem the outer one, and the cape's length is the difference of their radii. The shoulder line is the x axis, where the back and the fronts are sewn together.
-There is nothing for the legs: no trousers. A skirt or a dress covers the legs as one tube.
+- "legFrontL", "legBackL" (the leg on the x > 0 side, the wearer's left) and "legFrontR", "legBackR": the four quarters of a pair of trousers (shorts, culottes, a jumpsuit's legs) — the front and the back of each leg. Drawn in the same frame as "front" and "back" (x across from the middle of the body, seen from the front; y = 0 the shoulder line), from the waist down: above the crotch (y = -${cm(m.hpsToWaist + m.waistToCrotch)}) a quarter is wrapped round the hips, from the centre line (x = 0) to the side, as a skirt's half is; below it, round its own leg, from the inside of the leg to the outside. Its crotch edge goes down the centre line and then curves out past it (x < 0 on the left leg) to the crotch point — a sixteenth of the hips on the front, a ninth on the back, which is a little lower —, and is sewn to the same edge of the other leg's quarter; the inside-leg edge ("inseam") goes from the crotch point down to the hem and is sewn to the other quarter of the same leg, as the sides are. The right leg's quarters are the mirror images of the left's: the same points with x negated, listed in the reverse order (so that the outline stays counter-clockwise), the edges likewise — as in the example below.
+A skirt or a dress covers the legs as one tube; trousers part under the crotch.
 
 A seam joins two edges of about the same length (within 5 %): {"a": {"piece", "edge"}, "b": {"piece", "edge"}}. Which way the two edges are sewn is worked out for you from where they are drawn. An edge is sewn at most once; an edge in no seam is a free edge (a hem, a neckline).
 
@@ -348,14 +350,14 @@ The garment must hold on the body: it hangs from the shoulders (shoulder seams, 
 
 A clasp fastens two points of the garment together once it is on: {"a": {"piece", "edge", "t"}, "b": {"piece", "edge", "t"}}, each point told by how far along an edge it is ("t": 0 at the edge's start, 1 at its end). A cape open down the front needs one at the neck, or it slides off the shoulders.
 
-Sizes: round the body, the front and back together must be the body's girth plus ease there (bust ${cm(m.bust)}, waist ${cm(m.waist)}, hips ${cm(m.hips)}): about 4 cm of ease for a close fit, 10 for a regular one, 20 or more for a loose one. Never smaller than the body unless the user asks for a tight stretch garment. A sleeve is the arm's girth (${cm(m.upperArm)} at the upper arm) plus ease; its cap edges are as long as the armhole edges they are sewn to. Nothing goes lower than y = -${cm(m.hpsToFloor - 22)}: a hem nearer the floor is trodden on.
+Sizes: round the body, the front and back together must be the body's girth plus ease there (bust ${cm(m.bust)}, waist ${cm(m.waist)}, hips ${cm(m.hips)}): about 4 cm of ease for a close fit, 10 for a regular one, 20 or more for a loose one. Never smaller than the body unless the user asks for a tight stretch garment. A sleeve is the arm's girth (${cm(m.upperArm)} at the upper arm) plus ease; its cap edges are as long as the armhole edges they are sewn to. Nothing goes lower than y = -${cm(m.hpsToFloor - 22)}: a hem nearer the floor is trodden on — but a trouser leg, wrapped round the leg, may go down to the ankle bone (y = -${cm(m.hpsToFloor - 10)}). A trouser leg is wider than the thigh (${cm(m.thigh)}) plus ease where it is widest, just under the crotch: the front and the back of a leg together, from the crotch points to the side.
 
 # The body (cm)
 
 ${JSON.stringify(Object.fromEntries(Object.entries(m).map(([k, v]) => [k, round(v as number)])))}
 (hps: the high point of the shoulder, at the side of the neck; every "hpsTo…" is a height below it.)
 
-# Four patterns drawn for this body
+# Five patterns drawn for this body
 
 A t-shirt:
 ${example("tshirt.homme", "T-shirt droit à manches courtes.")}
@@ -367,6 +369,10 @@ A blazer, a cardigan, a coat, a waistcoat (the same without its sleeves), an ope
 A skirt, held by a belt at its waist:
 ${example("skirt.femme", "Jupe évasée tenue par une ceinture à la taille.")}
 
+Trousers, held by a belt at their waist — four quarters: the crotch seams join the two fronts and the two backs, the inseams and the side seams the front and the back of each leg:
+${example("trousers.homme", "Pantalon droit jusqu'à la cheville, tenu par une ceinture à la taille.")}
+Shorts, culottes, wide or narrow trousers are drawn from these: change the hem's height and width, the ease at the hips; keep the crotch as it is (its depth is the body's).
+
 A hooded cape — a full circle open down the front (the two "capeFront" quarters stop short of the centre front), held by the shoulder seams, the hood sewn to its neckline, and a clasp at the neck:
 ${example("cape.homme", "Cape à capuche en cercle complet, fermée au cou par un fermoir.")}
 For another cape, change the radii (the neckline's stays the same, it is the neck's; the hem's is the neckline's plus the length: ${cm(m.hpsToWaist)} reaches the waist, ${cm(m.hpsToWaist + m.waistToHip + 15)} mid-thigh, ${cm(m.hpsToWaist + m.waistToKnee)} the knees, ${cm(m.hpsToFloor - 34)} mid-calf) and the hood; without a hood, leave the hood pieces and their seams out (the neckline is then a free edge).
@@ -377,9 +383,9 @@ Each half has two edges along its neck (y = 0) — "neckFront", from the face op
 
 # What to answer
 
-The pattern of the garment described, in the same form: start from the nearest of those above, keep its edge names (hem+, side+, arm+, shoulder+, neck+, waist+…; "+" for the x > 0 half, "-" for the other) and change the sizes, the shapes, the pieces. A sleeveless garment has no sleeve pieces and its armhole edges are free. A dress is a t-shirt going down to the knees or lower, widening to pass the hips. Keep it simple: at most 8 pieces, no darts, no pockets, no lining, no collar or lapel piece. A piece has as few corners as its shape needs (the fronts, the back and the sleeves above are enough for most garments): count them, and give exactly as many edges.
+The pattern of the garment described, in the same form: start from the nearest of those above, keep its edge names (hem+, side+, arm+, shoulder+, neck+, waist+, crotch+, inseam+…; "+" for the x > 0 half, "-" for the other) and change the sizes, the shapes, the pieces. A sleeveless garment has no sleeve pieces and its armhole edges are free. A dress is a t-shirt going down to the knees or lower, widening to pass the hips. Keep it simple: at most 8 pieces, no darts, no pockets, no lining, no collar or lapel piece. A piece has as few corners as its shape needs (the fronts, the back and the sleeves above are enough for most garments): count them, and give exactly as many edges.
 
-"name": a short name for the garment, in French. "note": one or two sentences in French for the user, saying what you drew and, if something in the description cannot be drawn this way (trousers, a hood, buttons…), what you left out or drew instead.`;
+"name": a short name for the garment, in French. "note": one or two sentences in French for the user, saying what you drew and, if something in the description cannot be drawn this way (a fly, pockets, buttons…), what you left out or drew instead.`;
 }
 
 /**
