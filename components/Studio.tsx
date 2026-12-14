@@ -494,7 +494,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       {/* Desktop: floating over the 3D view — the island (the garment's pill and the tabs), the settings and the account. Phone: a plain row. */}
       <header className="z-20 flex shrink-0 items-center gap-3 px-4 py-2.5 md:pointer-events-none md:absolute md:inset-x-6 md:top-6 md:h-14 md:p-0">
         <h1 className="sr-only">Couture</h1>
-        {/* Keeps the island centred in the window (the settings and the account take as much on the right). */}
+        {/* Keeps the island clear of the panel, and centred in the window on a wide screen (the settings and the account take as much on the right). */}
         <span className="hidden md:block md:w-[360px] md:shrink-0" aria-hidden />
         <div className="hidden min-w-0 flex-1 justify-center md:flex">
           <div className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-full border border-line bg-white/85 p-1.5 shadow-sm backdrop-blur">
@@ -504,7 +504,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               aria-expanded={picking}
               aria-haspopup="dialog"
               title="Choisir un vêtement ou un objet"
-              className="flex min-w-0 items-center gap-2.5 rounded-full bg-ink py-1.5 pl-1.5 pr-4 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
+              className="flex shrink-0 items-center gap-2.5 rounded-full bg-ink py-1.5 pl-1.5 pr-4 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
             >
               {def.image ? (
                 <Image src={def.image} alt="" width={28} height={28} className="size-7 shrink-0 rounded-full bg-canvas object-cover" />
@@ -513,12 +513,12 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                   <GarmentGlyph garment={def} className="size-4" />
                 </span>
               )}
-              <span className="max-w-48 truncate">{def.name}</span>
+              <span className="max-w-32 truncate xl:max-w-48">{def.name}</span>
               <svg viewBox="0 0 10 10" className={`size-2.5 shrink-0 transition-transform ${picking ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
                 <path d="M2 4l3 3 3-3" />
               </svg>
             </button>
-            <div role="tablist" aria-label="Atelier" className="flex px-1.5">
+            <div role="tablist" aria-label="Atelier" className="hidden min-w-0 overflow-x-auto px-1 [scrollbar-width:none] lg:flex xl:px-1.5">
               {tabs.map(({ id, label }) => (
                 <button
                   key={id}
@@ -526,7 +526,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                   type="button"
                   aria-selected={tab === id && !editing && !inPanel}
                   onClick={() => openTab(id)}
-                  className="border-b-[1.5px] border-transparent px-3.5 py-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted transition-colors hover:text-ink aria-selected:border-ink aria-selected:font-semibold aria-selected:text-ink"
+                  className="shrink-0 border-b-[1.5px] border-transparent px-2.5 py-2 text-[11px] font-medium uppercase tracking-[0.1em] text-muted xl:px-3.5 xl:tracking-[0.14em] transition-colors hover:text-ink aria-selected:border-ink aria-selected:font-semibold aria-selected:text-ink"
                 >
                   {label}
                 </button>
@@ -534,7 +534,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             </div>
           </div>
         </div>
-        <div className="pointer-events-auto ml-auto flex shrink-0 items-center justify-end gap-1 md:ml-0 md:w-[360px]">
+        <div className="pointer-events-auto ml-auto flex shrink-0 items-center justify-end gap-1 md:ml-0 xl:w-[360px]">
           <div className="relative">
             <button
               type="button"
@@ -565,7 +565,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
         aria-label="Aperçu 3D"
       >
         <div className="@container relative size-full">
-          <div ref={viewportRef} className="absolute inset-0 overflow-hidden" />
+          {/* While the pattern is edited, the drawing runs under the editor too (to the window's left edge), its middle kept on the half of the window the editor leaves free. */}
+          <div ref={viewportRef} className={`absolute inset-0 overflow-hidden ${editing ? "md:-left-full md:right-auto md:w-[300%]" : ""}`} />
 
           {/* The garment, as a magazine would title it: beside the mannequin, where the view is wide enough. */}
           {ready && !editing && !assistantOpen && (
@@ -682,10 +683,12 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               <p className="truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{def.name}</p>
               <h2 className="mt-1.5 font-serif text-[40px] leading-none tracking-tight">{tabLabel}</h2>
             </div>
-            {/* Phone: what is sewn, above the tabs. */}
-            <div className="md:hidden">
-              <GarmentCard garment={def} onPick={() => setPicking(true)} />
-              <div role="tablist" className="mt-3 flex min-w-0 gap-5">
+            {/* Phone: what is sewn, above the tabs; the tabs too where the top bar has no room for them. */}
+            <div className="lg:hidden">
+              <div className="md:hidden">
+                <GarmentCard garment={def} onPick={() => setPicking(true)} />
+              </div>
+              <div role="tablist" className="mt-3 flex min-w-0 gap-5 overflow-x-auto [scrollbar-width:none] md:mt-5">
                 {tabs.map(({ id, label }) => (
                   <button
                     key={id}
