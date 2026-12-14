@@ -116,7 +116,7 @@ function SideLayer({ shown, base, children }: { shown: boolean; base?: boolean; 
   );
 }
 
-export default function Studio() {
+export default function Studio({ account }: { account?: React.ReactNode }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const { viewerRef, status, simProgress, simBackend } = useViewer(viewportRef);
   const ready = status === "ready";
@@ -701,6 +701,7 @@ export default function Studio() {
               </svg>
               Réglages
             </button>
+            {account}
           </footer>
           </SideLayer>
           <SideLayer shown={picking}>
