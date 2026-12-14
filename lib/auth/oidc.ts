@@ -48,10 +48,10 @@ export function codeChallengeS256(verifier: string): string {
   return createHash("sha256").update(verifier).digest("base64url");
 }
 
-/** A same-site path to come back to: never an outside address. */
+/** A same-site path to come back to (the workshop when none is given): never an outside address. */
 export function safeReturnPath(target: string | null | undefined): string {
   const path = target?.trim();
-  if (!path || !path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return "/";
+  if (!path || !path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return "/atelier";
   return path;
 }
 
