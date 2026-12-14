@@ -1,5 +1,6 @@
 import { allowanceNote, cutPieces, type Allowances, type CutPiece } from "../markings";
-import { layoutShelves, pieceBlock, rotateBlock, testSquareBlock, type Block, type Sheet } from "../sheet";
+import { ASSEMBLY_NOTE, assemblySteps } from "../assembly";
+import { layoutShelves, pieceBlock, rotateBlock, testSquareBlock, textBlock, type Block, type Sheet } from "../sheet";
 import type { P2 } from "../curves";
 import type { Pattern } from "../types";
 import { formatLength, noteLength, type Units } from "../../units";
@@ -98,7 +99,9 @@ const MARGIN = 0.5;
 function packForTiles(blocks: Block[], tile: Tile, paged = false): Sheet {
   let best: { sheet: Sheet; pages: number; turned: number; area: number } | null = null;
   const turnedVariants = blocks.map(rotateBlock);
+  const upright = blocks.reduce((m, b, i) => (b.upright ? m | (1 << i) : m), 0);
   for (let mask = 0; mask < 1 << blocks.length; mask++) {
+    if (mask & upright) continue;
     const set = blocks.map((b, i) => (mask & (1 << i) ? turnedVariants[i] : b));
     const turned = blocks.filter((_, i) => mask & (1 << i)).length;
     for (let cols = 1; cols <= 12; cols++) {
@@ -114,7 +117,7 @@ function packForTiles(blocks: Block[], tile: Tile, paged = false): Sheet {
 }
 
 function summary(pieces: CutPiece[]): string {
-  return pieces.map((p) => `${p.name} ×${p.quantity}${p.onFold ? " (au pli)" : ""}`).join(", ");
+  return pieces.map((p) => `${p.number} ${p.name} ×${p.quantity}${p.onFold ? " (au pli)" : ""}`).join(", ");
 }
 
 /** The size the pattern was drafted to, its lengths in the unit: "poitrine finie 96 cm · longueur 68 cm". */
@@ -136,6 +139,7 @@ export function exportPdf(full: Pattern, o: ExportOptions): Blob {
     paper,
     units: o.units,
     details: [stamp(pattern, o.units), `Pièces : ${summary(pieces)}`, allowanceNote(allowances, o.units), ...mini],
+    assembly: { note: ASSEMBLY_NOTE, steps: assemblySteps(pattern, o.units) },
   });
   return new Blob([bytes as BlobPart], { type: "application/pdf" });
 }
@@ -145,6 +149,7 @@ export function exportSvg(full: Pattern, o: ExportOptions): Blob {
   const pieces = cutPieces(pattern, allowances, { fold: o.fold, units: o.units }).map(labelled);
   const blocks = [
     testSquareBlock(pattern.name, [stamp(pattern, o.units), `Pièces : ${summary(pieces)}`, allowanceNote(allowances, o.units), ...mini, "Échelle 1:1 — imprimer à 100 %"], o.units),
+    textBlock("Ordre de montage", [ASSEMBLY_NOTE, ...assemblySteps(pattern, o.units)]),
     ...pieces.map((p) => pieceBlock(p, "print", text)),
   ];
   const sheet = packForTiles(blocks, tileOf(DEFAULT_PAPER));
@@ -156,7 +161,8 @@ export function exportDxf(full: Pattern, o: ExportOptions): Blob {
   const pieces = cutPieces(pattern, allowances, { fold: false, units: o.units });
   const hasAllowance = allowances.seam > 0 || allowances.hem > 0;
   const size = mini.length ? `${sizeNote(pattern, o.units)} · dimensions ÷${o.reduce!.toLocaleString("fr-FR")}` : sizeNote(pattern, o.units);
-  return new Blob([piecesToDxf(pieces, { style: pattern.name, sizeNote: size, hasAllowance })], { type: "application/dxf" });
+  const assembly = [ASSEMBLY_NOTE, ...assemblySteps(pattern, o.units)];
+  return new Blob([piecesToDxf(pieces, { style: pattern.name, sizeNote: size, hasAllowance, assembly })], { type: "application/dxf" });
 }
 
 export function download(blob: Blob, filename: string) {

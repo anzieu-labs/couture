@@ -42,7 +42,7 @@ const ascii = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(
 
 const blockName = (p: CutPiece) => ascii(p.name).toUpperCase().replace(/[^A-Z0-9_-]/g, "_");
 
-export function piecesToDxf(pieces: CutPiece[], info: { style: string; sizeNote: string; hasAllowance: boolean }): string {
+export function piecesToDxf(pieces: CutPiece[], info: { style: string; sizeNote: string; hasAllowance: boolean; assembly?: string[] }): string {
   const layers = ["1", "2", "3", "4", "7", "14"];
   const out: string[] = [];
   out.push(g(0, "SECTION"), g(2, "HEADER"), g(9, "$ACADVER"), g(1, "AC1009"), g(9, "$INSUNITS"), g(70, 4), g(9, "$MEASUREMENT"), g(70, 1), g(0, "ENDSEC"));
@@ -65,6 +65,7 @@ export function piecesToDxf(pieces: CutPiece[], info: { style: string; sizeNote:
     const [lx, ly] = p.label;
     out.push(
       ...text("1", [lx, ly], 1, `Piece Name: ${ascii(p.name)}`),
+      ...text("1", [lx, ly + 1.4], 0.8, `Piece Number: ${p.number}`),
       ...text("1", [lx, ly - 1.4], 0.6, `Quantity: ${p.quantity}`),
       ...text("1", [lx, ly - 2.2], 0.6, `Size: ${info.sizeNote}`),
       ...text("1", [lx, ly - 3], 0.6, `Category: ${info.style}`),
@@ -84,6 +85,11 @@ export function piecesToDxf(pieces: CutPiece[], info: { style: string; sizeNote:
   const date = new Date().toISOString().slice(0, 10);
   [`Style Name: ${info.style}`, `Creation Date: ${date}`, "Author: Couture", `Sample Size: ${info.sizeNote}`, "Grading Rule Table: none", "Units: METRIC"].forEach((s, i) =>
     out.push(...text("1", [0, top + 4 + (5 - i) * 1.2], 0.8, s)),
+  );
+  // The order the pieces are sewn in, above the header (by number: "Piece Number" on each piece).
+  const steps = info.assembly ?? [];
+  [...(steps.length ? ["Ordre de montage :"] : []), ...steps].forEach((s, i, all) =>
+    out.push(...text("1", [0, top + 4 + 6 * 1.2 + 1 + (all.length - 1 - i) * 1], 0.6, s)),
   );
   out.push(g(0, "ENDSEC"), g(0, "EOF"));
   return out.join("\n") + "\n";

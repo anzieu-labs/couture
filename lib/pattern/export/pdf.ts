@@ -39,7 +39,7 @@ const HELV = [
 ];
 
 /** Unicode → WinAnsi byte for the few non-ASCII characters we use (Latin-1 range maps 1:1). */
-const WIN_ANSI_EXTRA: Record<string, number> = { "—": 0x97, "–": 0x96, "’": 0x92, "…": 0x85, "€": 0x80 };
+const WIN_ANSI_EXTRA: Record<string, number> = { "—": 0x97, "–": 0x96, "’": 0x92, "…": 0x85, "€": 0x80, "œ": 0x9c, "Œ": 0x8c };
 
 function winAnsi(s: string): number[] {
   const out: number[] = [];
@@ -172,6 +172,8 @@ export interface PdfInfo {
   details: string[];
   /** The unit the cover tells its lengths in: the test square and the size of the sheet (cm when left out). */
   units?: Units;
+  /** The order the pieces are sewn in, printed after the cover: what every step takes for granted, then the steps ("1. …"). */
+  assembly?: { note: string; steps: string[] };
 }
 
 /** Does the segment ab cross the rectangle (Liang–Barsky)? */
@@ -217,21 +219,25 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   const sq = TEST_SQUARE[units];
   const { cols, rows, used, pages: tiles } = tileGrid(sheet, TILE);
   const pages: Page[] = [];
+  const m = PAGE_MARGIN + 0.5;
+  const assembly = montage(info, paper, m, sheet);
 
   // ---- Cover: title, instructions, assembly map, test square.
   const cover = new Page(paper.h);
-  const m = PAGE_MARGIN + 0.5;
   cover.text([m, m + 0.9], info.title, 0.75, { bold: true });
   info.details.forEach((d, i) => cover.text([m, m + 1.7 + i * 0.55], d, 0.38, { gray: 0.25 }));
   let y = m + 1.7 + info.details.length * 0.55 + 0.6;
   const steps = [
-    `1. Imprimer les ${tiles + 1} pages à 100 % (« taille réelle », sans ajustement à la page), en portrait.` +
+    `1. Imprimer les ${tiles + 1 + assembly.length} pages à 100 % (« taille réelle », sans ajustement à la page), en portrait.` +
       (tiles < cols * rows ? " Les cases grisées du plan sont vides : elles ne sont pas imprimées." : ""),
     `2. Vérifier le carré test ci-dessous : il doit mesurer exactement ${testSquareLabel(units)} de côté.`,
     "3. Couper chaque page le long du cadre, sur ses bords droit et bas.",
     `4. Poser chaque page coupée sur la suivante, bord coupé sur le cadre (les triangles forment des losanges) : ` +
       `${tileName(0, 0)} sur ${tileName(1, 0)}… rangée par rangée, puis les rangées entre elles.`,
     "Trait plein : coupe. Tirets : couture. Crans : à faire coïncider d'une pièce à l'autre (doubles côté dos).",
+    ...(assembly.length
+      ? [`Chaque pièce porte un numéro, repris sur le plan ci-dessous et dans l'ordre de montage (page${assembly.length > 1 ? "s" : ""} ${assembly.map((_, i) => i + 2).join(", ")}).`]
+      : []),
   ];
   for (const s of steps)
     for (const line of wrap(s, 0.36, paper.w - 2 * m)) {
@@ -256,6 +262,7 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
       cover.text(map([x0 + TILE.w / 2, y0 + TILE.h / 2 + 1.5]), tileName(c, r), Math.min(0.6, TILE.h * k * 0.25), { anchor: "middle", gray: 0.55 });
     }
   cover.prims(sheet.prims, map, k, (p) => p.kind === "path" && (p.role === "cut" || p.role === "fold"));
+  numbers(cover, sheet, map, k);
 
   // Test square, 1:1.
   const sx = m, sy = paper.h - m - sq;
@@ -267,7 +274,7 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   // The sheet's size: in metres as fabric and paper rolls are told, or in inches.
   const side = (cm: number) => (units === "in" ? lengthNumber(cm, units, 0) : (cm / 100).toLocaleString("fr-FR", { maximumFractionDigits: 2 }));
   cover.text([sx + sq + 0.6, sy + 1.8], `Planche ${side(sheet.width)} × ${side(sheet.height)} ${units === "in" ? UNIT_SYMBOL.in : "m"}`, 0.38);
-  pages.push(cover);
+  pages.push(cover, ...assembly);
 
   // ---- Tiles. Only the primitives whose box meets the tile are written (texts: a generous box).
   const boxes = sheet.prims.map((p) => {
@@ -312,6 +319,54 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
     }
 
   return assemble(pages, info.title, paper);
+}
+
+/** Each piece's number where its name is, on a map of the sheet drawn at scale k: the steps name the pieces by it. */
+function numbers(page: Page, sheet: Sheet, map: (p: P2) => P2, k: number) {
+  for (const p of sheet.prims)
+    if (p.kind === "text" && p.piece !== undefined) page.text(map(p.at), String(p.piece), Math.max(0.45, Math.min(1, p.size * k * 3)), { anchor: "middle", bold: true });
+}
+
+/**
+ * The pages of the assembly steps (none when there are none): a title, the note, the steps,
+ * wrapped and indented under their number; under them, where there is room, the pieces drawn
+ * small with their numbers, to find a piece the steps name.
+ */
+function montage(info: PdfInfo, paper: { w: number; h: number }, m: number, sheet: Sheet): Page[] {
+  if (!info.assembly?.steps.length) return [];
+  const pages: Page[] = [];
+  const size = 0.4, step = 0.58, width = paper.w - 2 * m;
+  let page = new Page(paper.h), y = 0;
+  const start = (more: boolean) => {
+    page = new Page(paper.h);
+    pages.push(page);
+    page.text([m, m + 0.9], `Ordre de montage${more ? " (suite)" : ""}`, 0.75, { bold: true });
+    page.text([m, m + 1.7], info.title, 0.38, { gray: 0.25 });
+    y = m + 2.8;
+  };
+  start(false);
+  const indent = textWidth("00. ", true) * size;
+  for (const [i, para] of [info.assembly.note, ...info.assembly.steps].entries()) {
+    const lead = i > 0 ? (para.match(/^\d+\. /)?.[0] ?? "") : "";
+    const lines = wrap(para.slice(lead.length), size, width - (lead ? indent : 0));
+    if (y + lines.length * step > paper.h - m) start(true);
+    lines.forEach((line, j) => {
+      if (j === 0 && lead) page.text([m, y], lead.trim(), size, { bold: true });
+      page.text([m + (lead ? indent : 0), y], line, size, { gray: i === 0 ? 0.3 : 0 });
+      y += step;
+    });
+    y += i === 0 ? 0.5 : 0.25;
+  }
+  // The pieces, outlined, in what is left of the last page.
+  const top = y + 0.8, room = paper.h - m - top - 0.6;
+  if (room >= 6) {
+    page.text([m, top], "Pièces", 0.45, { bold: true });
+    const k = Math.min(width / sheet.width, room / sheet.height);
+    const map = (p: P2): P2 => [m + (width - sheet.width * k) / 2 + p[0] * k, top + 0.6 + p[1] * k];
+    page.prims(sheet.prims, map, k, (p) => p.kind === "path" && (p.role === "cut" || p.role === "fold"));
+    numbers(page, sheet, map, k);
+  }
+  return pages;
 }
 
 function assemble(pages: Page[], title: string, paper: { w: number; h: number }): Uint8Array {

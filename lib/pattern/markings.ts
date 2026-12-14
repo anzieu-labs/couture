@@ -27,6 +27,8 @@ const MITER_LIMIT = 4;
 export interface CutPiece {
   id: string;
   name: string;
+  /** The piece's number on the pattern, which the assembly steps name it by (assembly.ts pieceNumbers). */
+  number: number;
   quantity: number;
   onFold: boolean;
   /** Stitching line per edge (for colouring) — loop order. */
@@ -406,6 +408,7 @@ export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolea
     out.push({
       id: piece.id,
       name: piece.name,
+      number: out.length + 1,
       quantity: piece.quantity,
       onFold,
       seamEdges: piece.edges

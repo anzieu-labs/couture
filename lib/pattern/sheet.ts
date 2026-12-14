@@ -32,6 +32,8 @@ export interface TextPrim {
   /** Clockwise rotation (degrees) about `at`. */
   rotate?: number;
   role: Role;
+  /** The name of a piece, which carries its number: where the PDF's cover map writes that number. */
+  piece?: number;
 }
 
 export type Prim = PathPrim | TextPrim;
@@ -48,6 +50,8 @@ export interface Block {
   h: number;
   /** Primitives with the block's top-left corner at (x, y). */
   draw: (x: number, y: number) => Prim[];
+  /** Never turned to lay the sheet out (a column of text, read as it is written). */
+  upright?: boolean;
 }
 
 const arrowHead = (tip: P2, from: P2, len: number): PathPrim => {
@@ -172,7 +176,8 @@ export function pieceBlock(piece: CutPiece, detail: "print" | "preview", text = 
           x0: Math.min(...seam.map((p) => p[0])), x1: Math.max(...seam.map((p) => p[0])),
           y0: Math.min(...seam.map((p) => p[1])), y1: Math.max(...seam.map((p) => p[1])),
         };
-        const name = piece.name.toUpperCase();
+        // Numbered: the assembly steps name the pieces by their number.
+        const name = `${piece.number} · ${piece.name.toUpperCase()}`;
         // The name at its size, or as large as the piece's width lets it be; the notes follow it.
         const nameSize = Math.max(0.3, Math.min(1.2 * text, (0.85 * (inside.x1 - inside.x0)) / textWidth(name, 1, true)));
         const k = nameSize / 1.2;
@@ -181,7 +186,7 @@ export function pieceBlock(piece: CutPiece, detail: "print" | "preview", text = 
         const width = Math.max(textWidth(name, nameSize, true), ...piece.notes.map((n) => textWidth(n, noteSize)));
         const down = piece.notes.length ? first + (piece.notes.length - 1) * step + noteSize * 0.3 : nameSize * 0.2;
         const [lx, ly] = placeLabel(T(piece.label), width, nameSize * 0.8, down, inside, taken);
-        prims.push({ kind: "text", at: [lx, ly], text: name, size: nameSize, anchor: "middle", bold: true, role: "text" });
+        prims.push({ kind: "text", at: [lx, ly], text: name, size: nameSize, anchor: "middle", bold: true, role: "text", piece: piece.number });
         piece.notes.forEach((note, i) => prims.push({ kind: "text", at: [lx, ly + first + i * step], text: note, size: noteSize, anchor: "middle", role: "text" }));
       }
       return prims;
@@ -205,6 +210,49 @@ export function testSquareBlock(title: string, lines: string[], units: Units = "
       { kind: "text", at: [x, y + s + 0.9], text: title, size: 0.5, anchor: "start", bold: true, role: "text" },
       ...lines.map((t, i): Prim => ({ kind: "text", at: [x, y + s + 1.6 + i * 0.6], text: t, size: 0.38, anchor: "start", role: "text" })),
     ],
+  };
+}
+
+/** Greedy word wrap to a width (cm) at a font size (cm), by the width estimate above. */
+function wrapText(s: string, size: number, width: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of s.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && textWidth(next, size) > width) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/**
+ * A column of text: a title and paragraphs wrapped to `width` (cm) — the assembly steps of the
+ * single-sheet export. A paragraph that starts with its number ("3. ") is indented under it.
+ */
+export function textBlock(title: string, paragraphs: string[], width = 18): Block {
+  const size = 0.38, step = 0.55, gap = 0.2;
+  const rows: { text: string; x: number; y: number; bold?: boolean }[] = [{ text: title, x: 0, y: 0.5, bold: true }];
+  let y = 0.5 + 0.8;
+  for (const para of paragraphs) {
+    const lead = para.match(/^\d+\. /)?.[0] ?? "";
+    const indent = lead ? textWidth("00. ", size) : 0;
+    const lines = wrapText(para.slice(lead.length), size, width - indent);
+    lines.forEach((line, i) => {
+      if (i === 0 && lead) rows.push({ text: lead.trim(), x: 0, y, bold: true });
+      rows.push({ text: line, x: indent, y });
+      y += step;
+    });
+    y += gap;
+  }
+  return {
+    w: width,
+    h: y,
+    upright: true,
+    draw: (x0, y0) =>
+      rows.map((r): Prim => ({ kind: "text", at: [x0 + r.x, y0 + r.y], text: r.text, size: r.bold && r.y === 0.5 ? 0.5 : size, anchor: "start", bold: r.bold, role: "text" })),
   };
 }
 
