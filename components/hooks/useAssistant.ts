@@ -1,9 +1,10 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, isTextUIPart, isToolUIPart, lastAssistantMessageIsCompleteWithToolCalls, type UIMessage } from "ai";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { DefaultChatTransport, type FileUIPart, isTextUIPart, isToolUIPart, lastAssistantMessageIsCompleteWithToolCalls, type UIMessage } from "ai";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { accountDocument, accountStatus, onAccount, saveDocument } from "@/lib/account/client";
+import { setSketches } from "@/lib/assistant/sketches";
 import { messages, tr } from "@/lib/i18n";
 import { assistantInputs, type AssistantInput, type AssistantState, type AssistantTool } from "@/lib/assistant/tools";
 import { useLanguage } from "./useT";
@@ -139,6 +140,10 @@ const T = messages({
       toolong: "Ce message est trop long : dites-le en moins de 2 000 caractères.",
       toolarge: "La conversation est trop longue : commencez-en une nouvelle.",
       unreadable: "Ce message n'a pas pu être lu. Commencez une nouvelle conversation.",
+      toomanyimages: "Trois images au plus par message.",
+      imagetoolarge: "Cette image est trop lourde : 4 Mo au plus.",
+      imagetype: "Envoyez une image PNG, JPEG ou WebP.",
+      imageupload: "L'image n'a pas pu être envoyée. Réessayez dans un instant.",
     } as Record<string, string>,
     failed: "L'assistant n'a pas répondu. Réessayez dans un instant.",
     silent: "L'assistant n'a rien répondu. Renvoyez votre message, ou dites-le autrement.",
@@ -156,6 +161,10 @@ const T = messages({
       toolong: "This message is too long: say it in fewer than 2,000 characters.",
       toolarge: "The conversation is too long: start a new one.",
       unreadable: "This message could not be read. Start a new conversation.",
+      toomanyimages: "Three images at most per message.",
+      imagetoolarge: "This image is too heavy: 4 MB at most.",
+      imagetype: "Send a PNG, JPEG or WebP image.",
+      imageupload: "The image could not be sent. Try again in a moment.",
     },
     failed: "The assistant did not answer. Try again in a moment.",
     silent: "The assistant gave no answer. Send your message again, or say it another way.",
@@ -173,6 +182,10 @@ const T = messages({
       toolong: "Este mensaje es demasiado largo: dilo en menos de 2000 caracteres.",
       toolarge: "La conversación es demasiado larga: empieza una nueva.",
       unreadable: "No se pudo leer este mensaje. Empieza una nueva conversación.",
+      toomanyimages: "Tres imágenes como máximo por mensaje.",
+      imagetoolarge: "Esta imagen pesa demasiado: 4 MB como máximo.",
+      imagetype: "Envía una imagen PNG, JPEG o WebP.",
+      imageupload: "No se pudo enviar la imagen. Vuelve a intentarlo en un momento.",
     },
     failed: "El asistente no ha respondido. Vuelve a intentarlo en un momento.",
     silent: "El asistente no ha respondido nada. Vuelve a enviar tu mensaje o dilo de otra forma.",
@@ -194,8 +207,13 @@ const BETWEEN_TOOLS = 80;
  * model, whose tool calls are run here by `handlers`, one after the other, and answered with
  * what they did. `state` tells where the workshop stands; it is read when a message leaves.
  */
+/** Pictures a message may carry (the route reads no more: lib/ai/images.ts). */
+export const IMAGES_MAX = 3;
+
 export function useAssistant(handlers: AssistantHandlers, state: () => AssistantState) {
   const language = useLanguage();
+  // Why the pictures of a message could not be sent (a key of ERRORS).
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const live = useRef(handlers);
   useEffect(() => {
     live.current = handlers;
@@ -256,16 +274,36 @@ export function useAssistant(handlers: AssistantHandlers, state: () => Assistant
     /** A tool is being run in the page (the model is waiting for it). */
     working,
     /** Why the last message got no answer, in words for the user. */
-    error: error
+    error: uploadError
+      ? T[language].errors[uploadError]
+      : error
       ? (T[language].errors[error.message.trim()] ?? T[language].failed)
       : // The model sometimes answers nothing at all: said, rather than left as a silence.
         status === "ready" && last?.role === "user"
         ? T[language].silent
         : null,
-    send: (text: string) => {
-      if (!text.trim() || busy) return;
+    /**
+     * A message to the assistant, with pictures (a sketch to draw from): they are kept with the
+     * person's images first (app/api/assistant/images), and the conversation names them by URL.
+     * Resolves false when a picture could not be sent (`error` then says why).
+     */
+    send: async (text: string, images: File[] = []): Promise<boolean> => {
+      if ((!text.trim() && !images.length) || busy) return false;
       clearError();
-      void sendMessage({ text: text.trim() });
+      setUploadError(null);
+      const files: FileUIPart[] = [];
+      for (const image of images.slice(0, IMAGES_MAX)) {
+        const r = await fetch("/api/assistant/images", { method: "POST", headers: { "content-type": image.type }, body: image }).catch(() => null);
+        const sent = (await r?.json().catch(() => null)) as { url?: string; error?: string } | null;
+        if (!r?.ok || !sent?.url) {
+          setUploadError(sent?.error === "toolarge" ? "imagetoolarge" : sent?.error === "type" ? "imagetype" : sent?.error === "signin" ? "signin" : "imageupload");
+          return false;
+        }
+        files.push({ type: "file", mediaType: image.type, filename: image.name, url: sent.url });
+      }
+      setSketches(files.map((f) => f.url));
+      void sendMessage({ text: text.trim(), ...(files.length && { files }) });
+      return true;
     },
     stop,
     /** The conversations kept, the latest first, and the one under way. */

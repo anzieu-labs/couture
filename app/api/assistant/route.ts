@@ -1,5 +1,6 @@
 import { convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream, type UIMessage } from "ai";
 import { admit } from "@/lib/ai/guard";
+import { imageIdOf, IMAGES_PER_MESSAGE, IMAGES_PER_REQUEST, readImage } from "@/lib/ai/images";
 import { assistantPrompt, assistantTools, STATE_MAX } from "@/lib/assistant/tools";
 
 /**
@@ -13,6 +14,8 @@ const MODEL = process.env.ASSISTANT_MODEL ?? "google/gemini-2.5-flash";
 const MESSAGES_MAX = 40;
 /** The most the user may write in one message (characters): a request, not a document to read. */
 export const MESSAGE_MAX = 2000;
+/** The most the conversation sent may weigh (characters of JSON, the workshop's state aside). */
+const CONVERSATION_MAX = 120_000;
 /** The most one answer may hold (tokens): a sentence or two, and tool calls. */
 const OUTPUT_MAX = 2048;
 
@@ -38,19 +41,52 @@ export async function POST(request: Request) {
   const admitted = await admit(request, "assistant");
   // The page reads the reason from the body (useAssistant.ts ERRORS).
   if (!admitted.ok) return new Response(admitted.code, { status: admitted.status });
+  // A request refused here costs nothing: the reckoning made at admission is given back.
+  const refuse = (code: string, status: number) => {
+    void admitted.spent(0);
+    return new Response(code, { status });
+  };
   const { messages, state } = (admitted.body ?? {}) as { messages?: unknown; state?: unknown };
   if (!Array.isArray(messages) || !messages.length || messages.length > MESSAGES_MAX || !state || typeof state !== "object" || JSON.stringify(state).length > STATE_MAX)
-    return new Response("unreadable", { status: 400 });
-  if (messages.some((m) => written(m) > MESSAGE_MAX)) return new Response("toolong", { status: 413 });
-  // Only messages and their text, tool calls and their results: no file, no image, nothing else the model would read.
-  if (messages.some((m) => (m as UIMessage).parts?.some((p) => p.type !== "text" && p.type !== "step-start" && !p.type.startsWith("tool-"))))
-    return new Response("unreadable", { status: 400 });
+    return refuse("unreadable", 400);
+  // Every message an object with its parts, each part an object with a type (a file: a media type and a URL).
+  const wellFormed = (m: unknown): m is UIMessage =>
+    !!m && typeof m === "object" && Array.isArray((m as UIMessage).parts) &&
+    (m as UIMessage).parts.every((p) => !!p && typeof p === "object" && typeof p.type === "string" && (p.type !== "file" || (typeof p.mediaType === "string" && typeof p.url === "string")));
+  if (!messages.every(wellFormed)) return refuse("unreadable", 400);
+  // The conversation as a whole is the page's own (tool calls and their results included): a few dozen kB, not a document.
+  if (JSON.stringify(messages).length > CONVERSATION_MAX) return refuse("toolarge", 413);
+  if (messages.some((m) => written(m) > MESSAGE_MAX)) return refuse("toolong", 413);
+  // Only messages and their text, tool calls and their results, and the user's own pictures (app/api/assistant/images): no other file, nothing else the model would read.
+  const isImage = (p: UIMessage["parts"][number], m: UIMessage) => p.type === "file" && m.role === "user" && p.mediaType.startsWith("image/") && imageIdOf(p.url) !== null;
+  if (messages.some((m) => m.parts.some((p) => p.type !== "text" && p.type !== "step-start" && !p.type.startsWith("tool-") && !isImage(p, m)))) return refuse("unreadable", 400);
+  if (messages.some((m) => m.parts.filter((p) => p.type === "file").length > IMAGES_PER_MESSAGE)) return refuse("toomanyimages", 413);
+
+  // The pictures the model sees: the latest ones, read from the person's own images (an older one is told as a word).
+  let left = IMAGES_PER_REQUEST;
+  const shown: UIMessage[] = [];
+  for (const m of [...(messages as UIMessage[])].reverse()) {
+    const parts: UIMessage["parts"] = [];
+    for (const p of m.parts) {
+      if (p.type !== "file") {
+        parts.push(p);
+        continue;
+      }
+      const id = imageIdOf(p.url);
+      const image = id && left > 0 ? await readImage(admitted.user.sub, id) : null;
+      if (image) {
+        left--;
+        parts.push({ ...p, url: `data:${image.mediaType};base64,${Buffer.from(image.data).toString("base64")}` });
+      } else parts.push({ type: "text", text: "[an image the user sent earlier]" });
+    }
+    shown.unshift({ ...m, parts });
+  }
 
   let conversation;
   try {
-    conversation = await convertToModelMessages(messages as UIMessage[]);
+    conversation = await convertToModelMessages(shown);
   } catch {
-    return new Response("unreadable", { status: 400 });
+    return refuse("unreadable", 400);
   }
   const result = streamText({
     model: MODEL,

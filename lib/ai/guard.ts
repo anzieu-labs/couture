@@ -18,8 +18,8 @@ import { db, dbConfigured } from "@/lib/db";
  * a database (a local run without Neon) it is counted in memory, per server instance.
  *
  * Settings, all optional: AI_USER_DAILY_TOKENS (a person's tokens a day), AI_DAILY_TOKENS (the
- * whole app's), AI_UNLIMITED_EMAILS (comma-separated: the owner, who has no allowance but the
- * gateway's budget).
+ * whole app's), AI_UNLIMITED_SUBS (comma-separated SSO subjects: the owner, who has no allowance
+ * but the gateway's budget).
  */
 
 export type AiKind = "assistant" | "pattern";
@@ -41,12 +41,16 @@ const USER_DAILY = () => number("AI_USER_DAILY_TOKENS", 400_000);
 /** The whole app's tokens a day. */
 const APP_DAILY = () => number("AI_DAILY_TOKENS", 1_500_000);
 
+/** The owner, who has no allowance but the gateway's budget: by the SSO's subject, which nobody else can take (an e-mail address could be registered unverified). */
 const unlimited = (user: SessionUser) =>
-  (process.env.AI_UNLIMITED_EMAILS ?? "")
+  (process.env.AI_UNLIMITED_SUBS ?? "")
     .split(",")
-    .map((e) => e.trim().toLowerCase())
+    .map((s) => s.trim())
     .filter(Boolean)
-    .includes(user.email.toLowerCase());
+    .includes(user.sub);
+
+/** What a call is reckoned to cost before it is made (tokens): counted at once, so that calls sent together cannot all slip under the allowance; the real cost replaces it at the end. */
+const RESERVED: Record<AiKind, (bodyLength: number) => number> = { assistant: (n) => 6000 + Math.ceil(n / 3), pattern: () => 40_000 };
 
 /** The requests of the last minute, per person and kind (per server instance: a brake, not an account). */
 const recent = new Map<string, number[]>();
@@ -117,6 +121,7 @@ export async function admit(request: Request, kind: AiKind): Promise<Admitted | 
   const user = await currentUser();
   if (!user) return { ok: false, status: 401, code: "signin" };
   const free = unlimited(user);
+  const reserved = RESERVED[kind](text.length);
   if (!free && tooFast(`${kind}:${user.sub}`, PER_MINUTE[kind])) return { ok: false, status: 429, code: "busy" };
 
   try {
@@ -125,7 +130,7 @@ export async function admit(request: Request, kind: AiKind): Promise<Admitted | 
       if (all >= APP_DAILY()) return { ok: false, status: 429, code: "closed" };
       if (mine >= USER_DAILY()) return { ok: false, status: 429, code: "quota" };
     }
-    await count(user.sub, 1, 0);
+    await count(user.sub, 1, reserved);
   } catch (e) {
     // The count cannot be read: the gateway's budget still holds, and the request goes on.
     console.error("ai guard: usage not read:", e);
@@ -141,8 +146,9 @@ export async function admit(request: Request, kind: AiKind): Promise<Admitted | 
     ok: true,
     user,
     body,
+    // The reckoning made at admission is replaced by what the call cost.
     spent: (tokens) =>
-      count(user.sub, 0, Math.max(0, Math.round(tokens))).catch((e) => {
+      count(user.sub, 0, Math.max(0, Math.round(tokens)) - reserved).catch((e) => {
         console.error("ai guard: usage not counted:", e);
       }),
   };

@@ -1,12 +1,12 @@
 "use client";
 
-import { getToolName, isTextUIPart, isToolUIPart } from "ai";
+import { getToolName, isFileUIPart, isTextUIPart, isToolUIPart } from "ai";
 import { useEffect, useRef, useState } from "react";
 import { useAccount } from "@/lib/account/client";
 import { callLabel } from "@/lib/assistant/tools";
 import { LOCALE, messages, plural } from "@/lib/i18n";
 import { SignInButton } from "./AccountButton";
-import type { Assistant } from "./hooks/useAssistant";
+import { IMAGES_MAX, type Assistant } from "./hooks/useAssistant";
 import { useLanguage } from "./hooks/useT";
 import { Gloss } from "./Term";
 
@@ -43,6 +43,9 @@ const T = messages({
     message: "Message à l'assistant",
     stop: "Arrêter",
     send: "Envoyer",
+    attach: "Joindre une image (un croquis à reproduire, 3 au plus)",
+    removeImage: (name: string) => `Retirer l'image ${name}`,
+    sketch: "Croquis",
   },
   en: {
     ideas: ["Make them taller and slimmer", "Switch to linen, sage colour", "Put a dress on them and make them walk", "Draw a loose hoodie"],
@@ -70,6 +73,9 @@ const T = messages({
     message: "Message to the assistant",
     stop: "Stop",
     send: "Send",
+    attach: "Attach an image (a sketch to reproduce, 3 at most)",
+    removeImage: (name: string) => `Remove the image ${name}`,
+    sketch: "Sketch",
   },
   es: {
     ideas: ["Hazlo más alto y más delgado", "Pásalo a lino, color salvia", "Ponle un vestido y hazlo caminar", "Dibuja una sudadera con capucha holgada"],
@@ -97,6 +103,9 @@ const T = messages({
     message: "Mensaje para el asistente",
     stop: "Detener",
     send: "Enviar",
+    attach: "Adjuntar una imagen (un boceto que reproducir, 3 como máximo)",
+    removeImage: (name: string) => `Quitar la imagen ${name}`,
+    sketch: "Boceto",
   },
 });
 
@@ -128,10 +137,29 @@ export function AssistantPanel({ assistant, onClose }: Props) {
     end.current?.scrollIntoView({ block: "end" });
   }, [messages, busy, error]);
 
-  const send = (text: string) => {
-    if (busy || !text.trim()) return;
-    assistant.send(text);
+  // Pictures to send with the message (a sketch to draw from): previewed under the field, removed one by one.
+  const [images, setImages] = useState<{ file: File; url: string }[]>([]);
+  const [sending, setSending] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const addImages = (files: Iterable<File>) => {
+    const ok = [...files].filter((f) => ["image/png", "image/jpeg", "image/webp"].includes(f.type)).slice(0, IMAGES_MAX - images.length);
+    if (!ok.length) return;
+    setImages((list) => [...list, ...ok.map((file) => ({ file, url: URL.createObjectURL(file) }))]);
+  };
+  const dropImage = (url: string) =>
+    setImages((list) => {
+      URL.revokeObjectURL(url);
+      return list.filter((i) => i.url !== url);
+    });
+  const send = async (text: string) => {
+    if (busy || sending || (!text.trim() && !images.length)) return;
+    setSending(true);
+    const sent = await assistant.send(text, images.map((i) => i.file));
+    setSending(false);
+    if (!sent) return;
     setDraft("");
+    for (const i of images) URL.revokeObjectURL(i.url);
+    setImages([]);
   };
   // Waiting for the first words of an answer (or between two steps of one).
   const last = messages[messages.length - 1];
@@ -235,9 +263,19 @@ export function AssistantPanel({ assistant, onClose }: Props) {
         )}
         {messages.map((message) =>
           message.role === "user" ? (
-            <p key={message.id} className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-ink px-3 py-2 text-xs leading-relaxed text-white">
-              {message.parts.filter(isTextUIPart).map((p) => p.text).join("")}
-            </p>
+            <div key={message.id} className="ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1">
+              {message.parts.some(isFileUIPart) && (
+                <div className="flex flex-wrap justify-end gap-1">
+                  {message.parts.filter(isFileUIPart).map((p, i) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img key={i} src={p.url} alt={p.filename ?? t.sketch} className="size-20 rounded-xl border border-line bg-white object-contain" />
+                  ))}
+                </div>
+              )}
+              {message.parts.some((p) => isTextUIPart(p) && p.text.trim()) && (
+                <p className="whitespace-pre-wrap rounded-2xl rounded-br-md bg-ink px-3 py-2 text-xs leading-relaxed text-white">{message.parts.filter(isTextUIPart).map((p) => p.text).join("")}</p>
+              )}
+            </div>
           ) : (
             <div key={message.id} className="mr-6 space-y-1.5">
               {message.parts.map((part, i) => {
@@ -282,17 +320,67 @@ export function AssistantPanel({ assistant, onClose }: Props) {
         className={`border-t border-line p-3 ${browsing || guest ? "hidden" : ""}`}
         onSubmit={(e) => {
           e.preventDefault();
-          send(draft);
+          void send(draft);
         }}
       >
-        <div className="flex items-end gap-2 rounded-2xl border border-line bg-white/80 p-1.5 pl-3 focus-within:border-ink">
+        {images.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {images.map((i) => (
+              <span key={i.url} className="relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={i.url} alt={i.file.name} className="size-14 rounded-lg border border-line bg-white object-contain" />
+                <button
+                  type="button"
+                  onClick={() => dropImage(i.url)}
+                  aria-label={t.removeImage(i.file.name)}
+                  className="absolute -right-1 -top-1 grid size-5 place-items-center rounded-full border border-line bg-white text-[10px] text-muted hover:text-ink"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="flex items-end gap-2 rounded-2xl border border-line bg-white/80 p-1.5 pl-1.5 focus-within:border-ink">
+          <button
+            type="button"
+            onClick={() => fileInput.current?.click()}
+            disabled={images.length >= IMAGES_MAX || busy}
+            aria-label={t.attach}
+            title={t.attach}
+            className="grid size-7 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-canvas hover:text-ink disabled:opacity-30"
+          >
+            <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <rect x="3" y="4" width="14" height="12" rx="2" />
+              <circle cx="7.5" cy="8.5" r="1.3" />
+              <path d="M3.5 14l4-4 3 3 2-2 4 4" />
+            </svg>
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            className="sr-only"
+            onChange={(e) => {
+              addImages(e.target.files ?? []);
+              e.target.value = "";
+            }}
+          />
           <textarea
+            onPaste={(e) => {
+              const pasted = [...e.clipboardData.files];
+              if (pasted.length) {
+                e.preventDefault();
+                addImages(pasted);
+              }
+            }}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                send(draft);
+                void send(draft);
               }
             }}
             rows={Math.min(5, Math.max(1, draft.split("\n").length))}
@@ -306,7 +394,7 @@ export function AssistantPanel({ assistant, onClose }: Props) {
               {t.stop}
             </button>
           ) : (
-            <button type="submit" disabled={!draft.trim()} aria-label={t.send} className="grid size-7 shrink-0 place-items-center rounded-full bg-ink text-white transition-opacity hover:opacity-90 disabled:opacity-30">
+            <button type="submit" disabled={(!draft.trim() && !images.length) || sending} aria-label={t.send} className="grid size-7 shrink-0 place-items-center rounded-full bg-ink text-white transition-opacity hover:opacity-90 disabled:opacity-30">
               <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
                 <path d="M10 15V5M5.5 9.5 10 5l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
