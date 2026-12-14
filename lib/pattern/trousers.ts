@@ -30,7 +30,7 @@ export interface TrousersParams {
   hem: number;
 }
 
-export const DEFAULT_TROUSERS: TrousersParams = { length: 0, waistEase: 2, hipEase: 6, riseEase: 2, knee: 0, hem: 0 };
+export const DEFAULT_TROUSERS: TrousersParams = { length: 0, waistEase: 2, hipEase: 4, riseEase: 2, knee: 0, hem: 0 };
 
 /** The waistband trousers come with (types.ts Belt), as a skirt does: they would slide off the hips without it. */
 export const TROUSERS_BELTS: readonly Belt[] = [{ piece: "front+", edge: "waist+", stretch: 0 }];
@@ -43,9 +43,13 @@ export const TROUSERS_BELTS: readonly Belt[] = [{ piece: "front+", edge: "waist+
 export const trousersAutoLength = (m: BodyMeasures) => Math.round(m.waistToFloor - 10);
 /** Shorts: a hand's breadth below the crotch. */
 export const shortsAutoLength = (m: BodyMeasures) => Math.round(m.waistToCrotch + 14);
-/** A straight leg's girth at the knee and at the hem, from the hips. */
+/**
+ * A straight leg's girth at the knee and at the hem, from the hips: nearly the same, so that the
+ * leg falls straight. With the hem at 44 % of the hips, the leg narrowed down to the ankle and the
+ * hem stood out round it: on legs that stand apart, it looked flared.
+ */
 export const kneeAuto = (m: BodyMeasures) => Math.round(Math.max(0.5 * m.hips, 0.8 * m.thigh + 6));
-export const hemAuto = (m: BodyMeasures) => Math.round(Math.max(0.44 * m.hips, 0.7 * m.thigh + 4));
+export const hemAuto = (m: BodyMeasures) => Math.round(Math.max(0.46 * m.hips, 0.7 * m.thigh + 4));
 /** Shorts: the hem is as wide as the thigh there, and some. */
 export const shortsHemAuto = (m: BodyMeasures) => Math.round(m.thigh + 14);
 
@@ -57,6 +61,9 @@ export interface TrousersStyle {
 
 export const TROUSERS: TrousersStyle = { name: "Pantalon droit", autoLength: trousersAutoLength, autoHem: hemAuto };
 export const SHORTS: TrousersStyle = { name: "Short", autoLength: shortsAutoLength, autoHem: shortsHemAuto };
+
+/** How far in from the hip (cm) the side of a straight leg is at the knee. */
+const SIDE_IN = 1.5;
 
 /** How far the back crotch may be dropped to even the inseams (cm), and the search's step. */
 const DROP = { max: 4, step: 0.05 };
@@ -83,9 +90,13 @@ interface LegSizes {
 function legPiece(kind: "front" | "back", s: LegSizes, drop: number, edits: PatternEdits) {
   const { W, Hh, hd, D, K, L, ext, topIn, topUp, kh, hh } = s;
   const P = new PointSet(kind, `${kind}+`, edits);
-  // The crease line: half-way across the leg at the crotch.
-  const xc = (Hh - ext) / 2;
   const knee = L > K + 4;
+  // The crease line: half-way across the leg at the crotch — or further out, so that the side
+  // falls straight from the hip (SIDE_IN in from it at the knee) and the leg narrows on its
+  // inside only. Centred on the crotch, the side came in under the hip as much as the inside
+  // leg did, and on the wide hips of the woman's mannequin the leg looked puffed above the knee
+  // and flared below it.
+  const xc = Math.max((Hh - ext) / 2, Hh - SIDE_IN - (knee ? kh : hh));
   const CW = P.anchor("CW", kind === "front" ? "Milieu devant · taille" : "Milieu dos · taille", [topIn, topUp]);
   const C1 = P.anchor("C1", "Début de fourche", [0, -Math.min(hd, 0.6 * D)]);
   const X = P.anchor("X", "Fourche", [-ext, -D - drop]);
@@ -103,10 +114,13 @@ function legPiece(kind: "front" | "back", s: LegSizes, drop: number, edits: Patt
   const inner = KI ?? HI;
   const dy = X[1] - inner[1];
   const inseam = [...cubic(X, [X[0] + 0.35 * (inner[0] - X[0]), X[1] - 0.3 * dy], [inner[0], inner[1] + 0.4 * dy], inner), ...(KI ? [HI] : [])];
-  // Side: straight up from the hem (to the knee), curving out to the hip, then in to the waist.
+  // Side: straight up from the hem to the knee and on towards the hip, turning upright only
+  // just under it, then in to the waist nearly straight — the body is: curved out as a skirt's
+  // hip is, the side stood 4 to 5 cm off the high hip, where the pockets are. (Kept upright from the hip far down the thigh, the side
+  // left the most cloth where the leg is already narrower than the hips: it puffed out there.)
   const outer = KO ?? HO;
   const up = HS[1] - outer[1];
-  const side = [...(KO ? [HO] : []), ...cubic(outer, [outer[0], outer[1] + 0.4 * up], [HS[0], HS[1] - 0.35 * up], HS), ...cubic(HS, [Hh, -0.55 * hd], [W + topIn + 0.35 * (Hh - W - topIn), 0.6 - 0.25 * hd], WS).slice(1)];
+  const side = [...(KO ? [HO] : []), ...cubic(outer, [outer[0] + 0.45 * (HS[0] - outer[0]), outer[1] + 0.45 * up], [HS[0], HS[1] - 0.15 * up], HS), ...cubic(HS, [Hh, HS[1] + 0.2 * hd], [WS[0] + 0.35 * (HS[0] - WS[0]), WS[1] + 0.35 * (HS[1] - WS[1])], WS).slice(1)];
   const waist: P2[] = [WS, CW];
   const plus: Edge[] = [
     { id: "hem+", pts: [HI, HO], allowance: "hem" },

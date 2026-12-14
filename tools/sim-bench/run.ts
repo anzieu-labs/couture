@@ -67,6 +67,9 @@ const QUICK: Scenario[] = [
   { name: "trousers femme denim walk, on a woman", garment: "trousers.femme", textile: "denim", mode: "cpu", duration: 9, walk: true, phenotype: { gender: 1 } },
   { name: "trousers denim sit", garment: "trousers", textile: "denim", mode: "cpu", duration: 7, posture: "sitting" },
   { name: "shorts jersey walk", garment: "shorts", textile: "jersey", mode: "cpu", duration: 9, walk: true },
+  // Patch pockets (lib/pattern/pocket.ts), sewn flat on a piece: two at the back of trousers, one on a t-shirt's chest.
+  { name: "trousers denim walk, back pockets", garment: "trousers", textile: "denim", mode: "cpu", duration: 9, walk: true, pockets: [{ piece: "back+", at: [11, -7], width: 13, height: 14 }, { piece: "back-", at: [-11, -7], width: 13, height: 14 }] },
+  { name: "tshirt jersey rest, chest pocket", garment: "tshirt", textile: "jersey", mode: "cpu", duration: 5, pockets: [{ piece: "front", at: [10, -22], width: 11, height: 12 }] },
   { name: "catalogue: skirt femme, waist gathered by 10 %, walk", garment: "skirt.femme", textile: "jersey", mode: "cpu", duration: 9, walk: true, phenotype: { gender: 1 }, belts: [{ piece: "front", edge: "waist+", stretch: -0.1 }] },
 ];
 /**

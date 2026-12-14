@@ -5,7 +5,7 @@ import { BodySdf } from "../sim/bodySdf";
 import { buildClothModel, type ClothModel, type ClothParams, DEFAULT_CLOTH } from "../sim/model";
 import { standsAlone } from "../pattern/types";
 import { orientAway, orientOutward } from "./orient";
-import { placeAlone, placeGarment, seatGarment } from "./place";
+import { liftPatches, placeAlone, placeGarment, seatGarment } from "./place";
 import type { DressRequest } from "./protocol";
 
 /**
@@ -173,6 +173,7 @@ export function prepareGarment(req: Pick<DressRequest, "mode" | "pattern" | "bod
   const limbs = LIMBS.map((l) => body.rig.labels.indexOf(l)).filter((i) => i >= 0);
   const sdf = new BodySdf(stand.positions, stand.normals, min, max, h, 0.05, body.skin, { joints: hands, offset: HAND_INFLATE }, limbs, body.indices, (LARGEST_TRIANGLE * spacing) / 100);
   seatGarment(mesh, initial, torso, sdf);
+  liftPatches(mesh, initial, sdf);
   orientOutward(mesh, initial, sdf);
   const hints = pattern.sim ?? {};
   const params: ClothParams = {

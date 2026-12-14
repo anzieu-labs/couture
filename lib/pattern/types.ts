@@ -114,6 +114,12 @@ export interface Piece {
    * -1 the other) and its y upright, from the second piece (lib/garment/place.ts placeAlone).
    */
   rim?: { at: number; dir: 1 | -1 };
+  /**
+   * A piece sewn onto another one, flat on it, not edge to edge — a patch pocket
+   * (lib/pattern/pocket.ts): the id of the piece it is on. Its coordinates are that piece's: it
+   * is drawn where it is sewn. Put on the garment over that piece (lib/garment/place.ts).
+   */
+  patch?: PieceId;
 }
 
 export interface SeamSide {
@@ -165,6 +171,27 @@ export interface PiecePoint {
 export interface Clasp {
   a: PiecePoint;
   b: PiecePoint;
+}
+
+/**
+ * A tack: a point of a piece sewn to a point of another, through the cloth, as a seam is sewn
+ * (from the start, not fastened once the garment is on as a clasp is) — what holds a patch
+ * pocket on the piece under it, every few centimetres along its sides.
+ */
+export interface Tack {
+  a: PiecePoint;
+  b: PiecePoint;
+}
+
+/**
+ * A patch pocket (lib/pattern/pocket.ts): a rectangle of cloth sewn onto a piece on three
+ * sides, its top left open. `at`: the middle of its opening, in the piece's coordinates (cm).
+ */
+export interface Pocket {
+  piece: PieceId;
+  at: P2;
+  width: number;
+  height: number;
 }
 
 /**
@@ -224,6 +251,8 @@ export interface Pattern {
   bands?: Band[];
   /** Clasps added on the pattern (the 2D editor's tool). */
   clasps?: readonly Clasp[];
+  /** Points sewn through the cloth, from the start as seams are: what holds pockets (Tack). */
+  tacks?: readonly Tack[];
   /** Editable points (all pieces). */
   handles: Handle[];
   /** Key dimensions, for display (cm). */

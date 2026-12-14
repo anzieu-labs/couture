@@ -6,7 +6,8 @@ import { prepareGarment } from "../../lib/garment/prepare";
 import type { DressRequest } from "../../lib/garment/protocol";
 import { garmentDef } from "../../lib/pattern/garments";
 import { withBelts } from "../../lib/pattern/belt";
-import { NO_EDITS, type Belt, type BodyMeasures, type Clasp } from "../../lib/pattern/types";
+import { withPockets } from "../../lib/pattern/pocket";
+import { NO_EDITS, type Belt, type BodyMeasures, type Clasp, type Pocket } from "../../lib/pattern/types";
 import { BodySdf } from "../../lib/sim/bodySdf";
 import { CpuClothSolver } from "../../lib/sim/cloth";
 import { grabPoint, selectGrab } from "../../lib/sim/grab";
@@ -69,6 +70,8 @@ export interface Scenario {
   clasps?: Clasp[];
   /** Belts on the pattern (lib/pattern/belt.ts), likewise; []: none — a skirt with no waistband. */
   belts?: Belt[];
+  /** Patch pockets sewn on (lib/pattern/pocket.ts). */
+  pockets?: Pocket[];
   /** Mannequin parameters other than the defaults (loadBody), e.g. { weight: 0 }: a thin body. */
   phenotype?: Record<string, number>;
   /**
@@ -147,7 +150,7 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
   const textile = TEXTILES.find((t) => t.id === sc.textile);
   if (!textile) throw new Error(`unknown textile ${sc.textile}`);
   const def = garmentDef(sc.garment);
-  const pattern = withBelts({ ...def.draft(body.measures, { ...def.defaults, ...sc.garmentParams }, NO_EDITS), clasps: sc.clasps ?? def.clasps }, sc.belts ?? def.belts ?? []);
+  const pattern = withBelts(withPockets({ ...def.draft(body.measures, { ...def.defaults, ...sc.garmentParams }, NO_EDITS), clasps: sc.clasps ?? def.clasps }, sc.pockets ?? []), sc.belts ?? def.belts ?? []);
   const cloth: Partial<ClothParams> = {
     density: (textile.weight / 1000) * (1 + (sc.jitter ?? 0)),
     bending: textile.bending,
