@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccount } from "@/lib/account/client";
 import { LOCALE, messages } from "@/lib/i18n";
 import { CUSTOM_TEXTILE, drapeOf, PALETTE, TEXTILE_FIELDS, TEXTILES, textileWord, withLook, type Textile } from "@/lib/textiles/catalog";
 import type { TextileColors } from "@/lib/textiles/generate";
@@ -23,6 +24,11 @@ const T = messages({
     weave: "Armure",
     composition: "Composition",
     resewn: "Le vêtement est recousu dans ce tissu à chaque changement de sa mécanique.",
+    save: "Enregistrer dans mes tissus",
+    update: "Mettre à jour dans mes tissus",
+    copy: "Enregistrer une copie",
+    saved: "Enregistré : il est en haut du choix des tissus.",
+    signIn: "Connectez-vous pour enregistrer ce tissu dans vos tissus.",
     ownColour: "Couleur personnalisée",
     sheet: "Fiche technique",
     weight: "Grammage",
@@ -48,6 +54,11 @@ const T = messages({
     weave: "Weave",
     composition: "Composition",
     resewn: "The garment is sewn again in this fabric each time its mechanics change.",
+    save: "Save to my fabrics",
+    update: "Update in my fabrics",
+    copy: "Save a copy",
+    saved: "Saved: it is at the top of the fabric picker.",
+    signIn: "Sign in to save this fabric to your fabrics.",
     ownColour: "Custom colour",
     sheet: "Technical sheet",
     weight: "Weight",
@@ -73,6 +84,11 @@ const T = messages({
     weave: "Ligamento",
     composition: "Composición",
     resewn: "La prenda se vuelve a coser con esta tela cada vez que cambia su mecánica.",
+    save: "Guardar en mis telas",
+    update: "Actualizar en mis telas",
+    copy: "Guardar una copia",
+    saved: "Guardada: está arriba del todo al elegir una tela.",
+    signIn: "Inicia sesión para guardar esta tela en tus telas.",
     ownColour: "Color personalizado",
     sheet: "Ficha técnica",
     weight: "Gramaje",
@@ -88,7 +104,8 @@ const T = messages({
   },
 });
 
-type Custom = Textile & { look: string };
+/** The custom textile; `savedId`: the one of the person's own textiles it was saved as (hooks/useMyTextiles.ts). */
+type Custom = Textile & { look: string; savedId?: string };
 
 interface Props {
   textile: Textile;
@@ -150,6 +167,7 @@ const FIELD = "mt-1 w-full rounded-md border border-line bg-white/70 px-2 py-1.5
  * the garment is sewn again in it as they change.
  */
 function CustomFields({ textile: t, onChange }: { textile: Custom; onChange: (t: Custom) => void }) {
+  const account = useAccount();
   const F = TEXTILE_FIELDS;
   const set = (patch: Partial<Custom>) => onChange({ ...t, ...patch });
   const text = (label: string, key: "name" | "structure" | "composition") => (
@@ -202,7 +220,7 @@ function CustomFields({ textile: t, onChange }: { textile: Custom; onChange: (t:
           step={0.02}
           value={Math.log10(t.bending)}
           display={`${num(t.bending * 1e6, 1)} ${F.bending.unit} · ${drapeOf(t.bending)}`}
-          ends={["fluide", "rigide"]}
+          ends={[textileWord("fluide"), textileWord("rigide")]}
           onChange={(e) => {
             const bending = Number((10 ** e).toPrecision(2));
             set({ bending, drape: drapeOf(bending) });
@@ -212,6 +230,8 @@ function CustomFields({ textile: t, onChange }: { textile: Custom; onChange: (t:
         <RangeField label={F.weft.label} min={F.weft.min} max={F.weft.max} step={F.weft.step} value={t.stretch.weft} display={`${t.stretch.weft} ${F.weft.unit}`} onChange={(weft) => set({ stretch: { ...t.stretch, weft } })} />
         <RangeField label={F.friction.label} min={F.friction.min} max={F.friction.max} step={F.friction.step} value={t.friction} display={num(t.friction, 2)} onChange={(friction) => set({ friction })} />
         <p className="text-[11px] leading-relaxed text-muted">{tt.resewn}</p>
+        {/* Kept on the account with the island's save button (Studio.tsx), offered again at the top of the textile picker; renamed or deleted in Ma bibliothèque. Not signed in, nothing is kept. */}
+        {account.status === "guest" && <p className="text-[11px] leading-relaxed text-muted">{tt.signIn}</p>}
       </div>
     </Section>
   );

@@ -12,6 +12,12 @@ export const ACCOUNT_KEYS = {
   library: 3_000_000,
   /** Their conversations with the assistant (hooks/useAssistant.ts). */
   assistant: 3_000_000,
+  /** Their own textiles, saved from the custom textile (hooks/useMyTextiles.ts). */
+  textiles: 300_000,
+  /** Their embroideries: name, settings, placement; the images are in lib/embroidery/store.ts (hooks/useMyEmbroideries.ts). */
+  embroideries: 300_000,
+  /** Their saved morphologies: a body with its pinned girths (hooks/useMyMorphologies.ts). */
+  morphologies: 200_000,
   /** Their embroidery machine (EmbroideryPanel.tsx). */
   embroidery: 2_000,
 } as const;

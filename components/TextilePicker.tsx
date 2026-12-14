@@ -5,6 +5,7 @@ import { messages } from "@/lib/i18n";
 import { CUSTOM_TEXTILE, textileWord, type Textile } from "@/lib/textiles/catalog";
 import type { TextileColors } from "@/lib/textiles/generate";
 import { searchable } from "./hooks/useLibrary";
+import { useMyTextiles, type MyTextile } from "./hooks/useMyTextiles";
 import { useT } from "./hooks/useT";
 import { Swatch } from "./Swatch";
 import { Gloss } from "./Term";
@@ -18,6 +19,8 @@ interface Props {
   /** The colours each textile is shown in: the user's own, kept per textile. */
   colorsById: Record<string, TextileColors>;
   onSelect: (id: string) => void;
+  /** One of the person's own textiles chosen (hooks/useMyTextiles.ts): it becomes the custom textile. */
+  onSelectMine: (textile: MyTextile) => void;
   onClose: () => void;
 }
 
@@ -38,6 +41,9 @@ const T = messages({
     own: "Définissez-le vous-même : grammage, épaisseur, rigidité, élasticité.",
     current: "Actuel",
     toSet: "À définir soi-même",
+    mine: "Mes tissus",
+    library: "Bibliothèque",
+    forget: (name: string) => `Supprimer « ${name} » de mes tissus`,
   },
   en: {
     back: "Back to the workshop",
@@ -50,6 +56,9 @@ const T = messages({
     own: "Set it yourself: weight, thickness, stiffness, stretch.",
     current: "Current",
     toSet: "Set it yourself",
+    mine: "My fabrics",
+    library: "Library",
+    forget: (name: string) => `Delete “${name}” from my fabrics`,
   },
   es: {
     back: "Volver al taller",
@@ -62,6 +71,9 @@ const T = messages({
     own: "Defínela tú: gramaje, grosor, rigidez, elasticidad.",
     current: "Actual",
     toSet: "A definir",
+    mine: "Mis telas",
+    library: "Biblioteca",
+    forget: (name: string) => `Eliminar «${name}» de mis telas`,
   },
 });
 
@@ -70,7 +82,8 @@ const T = messages({
  * workshop's side panel while a textile is chosen (Studio.tsx). A search, then small cards,
  * each with a swatch of the textile in its colours, its name and what it is. Escape goes back.
  */
-export function TextilePicker({ open, textiles, current, colorsById, onSelect, onClose }: Props) {
+export function TextilePicker({ open, textiles, current, colorsById, onSelect, onSelectMine, onClose }: Props) {
+  const mine = useMyTextiles();
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -93,6 +106,11 @@ export function TextilePicker({ open, textiles, current, colorsById, onSelect, o
   // Nothing of the library answers the search: the user's own textile, to be set to what they were looking for.
   const none = words.length > 0 && !found.length;
   const shown = none ? textiles.filter((x) => x.id === CUSTOM_TEXTILE) : found;
+  // The person's own textiles, first (an empty list for someone not signed in), searched like the library.
+  const owned = mine.textiles.filter((m) => {
+    const text = searchable(`${m.textile.name} ${textileSummary(m.textile)} ${m.textile.structure} ${m.textile.composition} ${m.textile.weight} g`);
+    return words.every((w) => text.includes(w));
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel" role="region" aria-labelledby="textile-picker-title">
@@ -131,6 +149,45 @@ export function TextilePicker({ open, textiles, current, colorsById, onSelect, o
             {t.none(query.trim())} <Gloss>{t.own}</Gloss>
           </p>
         )}
+        {seen && owned.length > 0 && (
+          <section className="mb-5" aria-labelledby="textile-picker-mine">
+            <h3 id="textile-picker-mine" className="mb-2 text-sm font-semibold">
+              {t.mine}
+            </h3>
+            <ul className="grid grid-cols-2 gap-2.5">
+              {owned.map((m) => (
+                <li key={m.id} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => onSelectMine(m)}
+                    title={`${m.textile.structure} · ${m.textile.composition}`}
+                    className="group flex h-full w-full flex-col overflow-hidden rounded-xl border border-line bg-panel text-left shadow-sm transition hover:-translate-y-0.5 hover:border-ink hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                  >
+                    <div className="relative aspect-square w-full overflow-hidden bg-canvas">
+                      <Swatch textile={m.textile} colors={m.colors} className="size-full transition-transform duration-300 group-hover:scale-[1.03]" />
+                    </div>
+                    <div className="px-2.5 py-2">
+                      <p className="truncate text-[13px] font-semibold leading-tight">{m.textile.name}</p>
+                      <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted">
+                        <Gloss passive>{textileSummary(m.textile)}</Gloss>
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => mine.remove(m.id)}
+                    aria-label={t.forget(m.textile.name)}
+                    title={t.forget(m.textile.name)}
+                    className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full border border-line bg-white/90 text-xs text-muted transition-colors hover:border-[#b2442f] hover:text-[#b2442f]"
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {seen && owned.length > 0 && shown.length > 0 && <h3 className="mb-2 text-sm font-semibold">{t.library}</h3>}
         {seen && (
           <ul className="grid grid-cols-2 gap-2.5">
             {shown.map((x) => {

@@ -1,12 +1,14 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { accountDocument, saveDocument, useAccount } from "@/lib/account/client";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { accountDocument, flushDocument, saveDocument, useAccount } from "@/lib/account/client";
+import { setLibraryOpen, useLibraryOpen } from "@/lib/account/library";
 import { messages } from "@/lib/i18n";
 import { useLanguage } from "./hooks/useT";
 import type { AssistantState } from "@/lib/assistant/tools";
 import { FEMALE, MALE, MORPHOLOGY_SLIDERS, type Morphology } from "@/lib/avatar/morphology";
+import { GIRTH_LOCAL_CHANGE, type Girth, type GirthTargets } from "@/lib/avatar/fit";
 import { CADENCE, RUN_CADENCE, type Posture } from "@/lib/avatar/motion";
 import type { P2 } from "@/lib/pattern/curves";
 import { constrain, withDelta } from "@/lib/pattern/edit";
@@ -27,7 +29,7 @@ import { GarmentCard, GarmentGlyph } from "./GarmentCard";
 import { GarmentPicker } from "./GarmentPicker";
 import { DEFAULT_FABRIC, type FabricChoice } from "./MarkerSection";
 import { useAssistant, type AssistantHandlers } from "./hooks/useAssistant";
-import { FREE, useGarment } from "./hooks/useGarment";
+import { FREE, keptWithPattern, useGarment } from "./hooks/useGarment";
 import { useLocalSpans } from "./hooks/useLocalSpans";
 import { useMorphology } from "./hooks/useMorphology";
 import { useViewer } from "./hooks/useViewer";
@@ -35,14 +37,41 @@ import { MorphologyPanel } from "./MorphologyPanel";
 import { PatternEditor } from "./PatternEditor";
 import { PatternPanel, type PatternStep } from "./PatternPanel";
 import { RangeField } from "./RangeField";
-import { EmbroideryPanel } from "./EmbroideryPanel";
+import { EmbroideryPanel, type EmbroideryPending, type EmbroideryShown } from "./EmbroideryPanel";
 import { edgeColorer } from "./seamColors";
+import { requestEmbroidery } from "./hooks/useMyEmbroideries";
+import { currentMorphology, setCurrentMorphology, useMyMorphologies } from "./hooks/useMyMorphologies";
+import { useMyTextiles } from "./hooks/useMyTextiles";
+import { LibraryModal } from "./LibraryModal";
 import { SettingsPanel } from "./SettingsPanel";
 import { StuffingPanel } from "./StuffingPanel";
 import { TextilePanel } from "./TextilePanel";
 import { textileName, TextilePicker } from "./TextilePicker";
+import { WorkshopSheet } from "./WorkshopSheet";
 
 type Tab = "morpho" | "patron" | "tissu" | "garniture" | "broderie";
+/** What can be saved by hand (the island's save button): each to its own shelf of Ma bibliothèque. */
+type Change = "pattern" | "fabric" | "body" | "embroidery";
+/** The tab where each is changed, which shows its orange dot. */
+const CHANGE_TAB: Record<Change, Tab> = { pattern: "patron", fabric: "tissu", body: "morpho", embroidery: "broderie" };
+/** The account part each is kept in (lib/account/keys.ts), sent at once when saved. */
+const CHANGE_KEY = { pattern: "library", fabric: "textiles", body: "morphologies", embroidery: "embroideries" } as const;
+/** A textile as saved, told by what can be changed of it: its name, look, mechanics and colours. */
+const fabricKey = (x: Textile & { look?: string; structure?: string; composition?: string }, c: TextileColors) =>
+  JSON.stringify([x.name, x.look, x.weight, x.bending, x.thickness, x.friction, x.stretch.warp, x.stretch.weft, x.structure, x.composition, c.primary, c.secondary ?? null]);
+/**
+ * A body as saved, told by what the user sets: its morphology and the girths pinned — without the local
+ * changes the pinned girths are fitted with (useMorphology), which follow from them.
+ */
+const bodyKey = (m: Morphology, targets: GirthTargets) => {
+  const fitted = new Set((Object.keys(targets) as Girth[]).filter((k) => targets[k] !== undefined).map((k) => GIRTH_LOCAL_CHANGE[k]));
+  const { local, ...rest } = m;
+  const own = Object.keys(local)
+    .filter((k) => !fitted.has(k) && local[k] !== 0)
+    .sort()
+    .map((k) => [k, local[k]]);
+  return JSON.stringify([Object.entries(rest).sort(([a], [b]) => (a < b ? -1 : 1)), own, Object.entries(targets).filter(([, v]) => v !== undefined).sort()]);
+};
 
 /** The panel's tabs. `body`: about the mannequin — shown while the garment chosen is worn (lib/pattern/garments.ts isWorn) —, or (false) only for a thing that is not. */
 const TABS: { id: Tab; body?: boolean }[] = [
@@ -71,6 +100,9 @@ const DISPLAY_MODES: { id: FitMode | null; key: "fabric" | "tension" | "stretch"
   { id: "stretch", key: "stretch" },
 ];
 
+/** No store to listen to: a value read once from the browser. */
+const noSubscribe = () => () => {};
+
 const T = messages({
   fr: {
     tabs: { patron: "Patron", tissu: "Tissu", morpho: "Morphologie", garniture: "Rembourrage", broderie: "Broderie" } as Record<Tab, string>,
@@ -83,6 +115,16 @@ const T = messages({
       stretch: { label: "Étirement", title: "Carte d'étirement (%) du tissu" },
     },
     pick: "Choisir un vêtement ou un objet",
+    save: "Enregistrer",
+    unsaved: "Modifications non enregistrées",
+    saveName: "Nom du patron",
+    saveTitle: "Enregistrer dans Mes patrons",
+    saveAll: "Enregistrer l'atelier",
+    bodyName: "Nom du corps",
+    newBody: "Ma morphologie",
+    bodyTitle: "Enregistrer dans Mes morphologies",
+    savedTo: { pattern: "Mes patrons", fabric: "Mes tissus", body: "Mes morphologies", embroidery: "Mes broderies" } as Record<Change, string>,
+    saveSome: (n: number) => `Enregistrer (${n})`,
     workshop: "Atelier",
     settings: "Réglages",
     preview: "Aperçu 3D",
@@ -111,6 +153,16 @@ const T = messages({
       stretch: { label: "Stretch", title: "Stretch map (%) of the fabric" },
     },
     pick: "Choose a garment or an object",
+    save: "Save",
+    unsaved: "Unsaved changes",
+    saveName: "Pattern name",
+    saveTitle: "Save to My patterns",
+    saveAll: "Save the workshop",
+    bodyName: "Body name",
+    newBody: "My body",
+    bodyTitle: "Save to My bodies",
+    savedTo: { pattern: "My patterns", fabric: "My fabrics", body: "My bodies", embroidery: "My embroideries" } as Record<Change, string>,
+    saveSome: (n: number) => `Save (${n})`,
     workshop: "Workshop",
     settings: "Settings",
     preview: "3D preview",
@@ -139,6 +191,16 @@ const T = messages({
       stretch: { label: "Estiramiento", title: "Mapa de estiramiento (%) de la tela" },
     },
     pick: "Elegir una prenda o un objeto",
+    save: "Guardar",
+    unsaved: "Cambios sin guardar",
+    saveName: "Nombre del patrón",
+    saveTitle: "Guardar en Mis patrones",
+    saveAll: "Guardar el taller",
+    bodyName: "Nombre del cuerpo",
+    newBody: "Mi morfología",
+    bodyTitle: "Guardar en Mis morfologías",
+    savedTo: { pattern: "Mis patrones", fabric: "Mis telas", body: "Mis morfologías", embroidery: "Mis bordados" } as Record<Change, string>,
+    saveSome: (n: number) => `Guardar (${n})`,
     workshop: "Taller",
     settings: "Ajustes",
     preview: "Vista 3D",
@@ -227,6 +289,17 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   // The 2D pattern editor takes the place of the side panel, made half the screen wide, while the
   // pattern is edited (asked from the pattern tab, or when a pattern of one's own is started).
   const [editorOpen, setEditorOpen] = useState(false);
+  // Saving the pattern by hand: the name asked for a new one (null: not asking). That it is done is told by the button folding back.
+  // What the save menu holds (null: closed): what is ticked, the name of a new pattern and of a new body.
+  const [asking, setAsking] = useState<{ picked: Change[]; name: string; bodyName: string } | null>(null);
+  // The body as it was found (read from the account) or last saved: a body that is not one of Mes morphologies is changed from it.
+  const [bodyBase, setBodyBase] = useState<string | null>(null);
+  // Changes to the embroidery of the account not saved yet (EmbroideryPanel).
+  const [embroideryPending, setEmbroideryPending] = useState<EmbroideryPending | null>(null);
+  // The embroidery on the garment (EmbroideryPanel), for the summary beside the 3D view.
+  const [embroidered, setEmbroidered] = useState<EmbroideryShown | null>(null);
+  // Being sent to the account: the button shows it turning, then folds back.
+  const [sending, setSending] = useState(false);
   const closeEditor = useCallback(() => setEditorOpen(false), []);
   const selectTab = (id: Tab) => setTab(id);
   // The pose is chosen on the 3D view itself, whatever the tab: a held posture stops the walk, and walking stands the mannequin up.
@@ -350,7 +423,9 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     if (garmentKind !== FREE) lastCatalogue.current = garmentKind;
     if (!remembered.current) return;
     const timer = setTimeout(() => {
-      saveDocument("workshop", { morph, targets, textileId, filling: fillingId, custom, colorsById, garment: lastCatalogue.current, params: allParams, saved: savedId, laize: fabric.width, pockets: pocketsByGarment });
+      // A garment's cut settings and pockets are its pattern's, saved by hand: only those of things not worn are kept here.
+      const own = <V,>(all: Record<string, V>) => Object.fromEntries(Object.entries(all).filter(([id]) => !keptWithPattern(id)));
+      saveDocument("workshop", { morph, targets, textileId, filling: fillingId, custom, colorsById, garment: lastCatalogue.current, params: own(allParams), saved: savedId, laize: fabric.width, pockets: own(pocketsByGarment), body: currentMorphology() });
     }, 400);
     return () => clearTimeout(timer);
   }, [morph, targets, textileId, fillingId, custom, colorsById, garmentKind, allParams, savedId, fabric.width, pocketsByGarment]);
@@ -358,16 +433,19 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     remembered.current = true;
     try {
       const kept = accountDocument("workshop") as Record<string, unknown> | null | undefined;
-      if (!kept || typeof kept !== "object") return;
+      if (!kept || typeof kept !== "object") return setBodyBase(bodyKey(morph, targets));
       const m = readMorphology(kept.morph);
       if (m) setMorph(m);
+      let pinned = targets;
       if (kept.targets && typeof kept.targets === "object") {
         const t = kept.targets as Record<string, unknown>;
-        setTargets(Object.fromEntries((["bust", "waist", "hips"] as const).filter((k) => isNumber(t[k])).map((k) => [k, t[k]])));
+        pinned = Object.fromEntries((["bust", "waist", "hips"] as const).filter((k) => isNumber(t[k])).map((k) => [k, t[k]])) as GirthTargets;
+        setTargets(pinned);
       }
+      setBodyBase(bodyKey(m ?? morph, pinned));
       const look = kept.custom as (Textile & { look: string }) | undefined;
       if (look && isNumber(look.weight) && isNumber(look.bending) && isNumber(look.thickness) && isNumber(look.friction) && isNumber(look.stretch?.warp) && isNumber(look.stretch?.weft) && typeof look.name === "string")
-        setCustom({ ...withLook(customTextile(), String(look.look)), name: look.name.slice(0, 60), structure: String(look.structure ?? ""), composition: String(look.composition ?? ""), weight: look.weight, bending: look.bending, drape: drapeOf(look.bending), thickness: look.thickness, friction: look.friction, stretch: { warp: look.stretch.warp, weft: look.stretch.weft } });
+        setCustom({ ...withLook(customTextile(), String(look.look)), name: look.name.slice(0, 60), structure: String(look.structure ?? ""), composition: String(look.composition ?? ""), weight: look.weight, bending: look.bending, drape: drapeOf(look.bending), thickness: look.thickness, friction: look.friction, stretch: { warp: look.stretch.warp, weft: look.stretch.weft }, ...(typeof (look as { savedId?: unknown }).savedId === "string" && { savedId: (look as unknown as { savedId: string }).savedId }) });
       if (kept.colorsById && typeof kept.colorsById === "object") {
         const hex = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
         const told = kept.colorsById as Record<string, { primary?: unknown; secondary?: unknown }>;
@@ -380,6 +458,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       const laize = kept.laize;
       if (isNumber(laize)) setFabric((f) => ({ ...f, width: clamp(Math.round(laize), FABRIC_WIDTH.min, FABRIC_WIDTH.max) }));
       garment.restore(kept.garment, kept.params, kept.saved, kept.pockets);
+      // The saved morphology it was dressed in, still in the library: updating it again changes that one.
+      if (typeof kept.body === "string") setCurrentMorphology(kept.body);
     } catch {
       // Unreadable: the workshop as it starts.
     }
@@ -397,6 +477,82 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   // The garment picker opens as a menu from the garment's pill; the textile picker takes the place of the panel and the settings open as a menu under their button; what the last DXF import read is told in the pattern tab afterwards.
   const [picker, setPicker] = useState<"garment" | "textile" | "settings" | null>(null);
   const picking = picker === "garment";
+
+  // ---- Saving the pattern, by hand only (the button by the garment's pill, ⌘S / Ctrl+S): a pattern
+  // of the library is brought up to date; anything else becomes a new one, its name asked first.
+  const shortcut = useSyncExternalStore(
+    noSubscribe,
+    () => (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘S" : "Ctrl+S"),
+    () => "⌘S",
+  );
+  // What is changed and not saved, with how to save it — the pattern (anyone), the custom textile, the
+  // morphology worn and the embroidery of the account (signed in: they are kept on the account only).
+  const { saving: signedIn } = useAccount();
+  const myTextiles = useMyTextiles();
+  const myBodies = useMyMorphologies();
+  const savedFabric = custom.savedId ? myTextiles.textiles.find((x) => x.id === custom.savedId) : undefined;
+  const fabricChanged =
+    signedIn && textileId === CUSTOM_TEXTILE && (savedFabric ? fabricKey(custom, colors) !== fabricKey(savedFabric.textile, savedFabric.colors) : fabricKey(custom, colors) !== fabricKey(customTextile(), defaultColors(customTextile())));
+  const savedBody = myBodies.current ? myBodies.morphologies.find((m) => m.id === myBodies.current) : undefined;
+  const bodyNow = bodyKey(body.morph, body.targets);
+  // A body of Mes morphologies changed is brought up to date; any other body changed since it was found is a new one, named first.
+  const bodyChanged = signedIn && (savedBody ? bodyNow !== bodyKey(savedBody.morph, savedBody.targets) : bodyBase !== null && bodyNow !== bodyBase);
+  const bodyIsNew = !savedBody;
+  const changes: Change[] = [
+    ...(garment.dirty ? (["pattern"] as const) : []),
+    ...(fabricChanged ? (["fabric"] as const) : []),
+    ...(bodyChanged ? (["body"] as const) : []),
+    ...(signedIn && embroideryPending ? (["embroidery"] as const) : []),
+  ];
+  const changedTabs = new Set(changes.map((c) => CHANGE_TAB[c]));
+  const changeName: Record<Change, string> = {
+    pattern: garment.savesNew ? garment.saveName : garment.garment.name,
+    fabric: custom.name,
+    body: savedBody?.name ?? "",
+    embroidery: embroideryPending?.name.replace(/\.[a-z0-9]+$/i, "") ?? "",
+  };
+  const saveNow = (picked: readonly Change[], name?: string, bodyName?: string) => {
+    for (const c of picked) {
+      if (c === "pattern") garment.save(name);
+      else if (c === "fabric") {
+        const id = myTextiles.save(custom, colors, custom.savedId);
+        if (id !== custom.savedId) setCustom({ ...custom, savedId: id });
+      } else if (c === "body") {
+        myBodies.save(savedBody ? "" : bodyName?.trim() || t.newBody, body.morph, body.targets, savedBody?.id);
+        setBodyBase(bodyNow);
+      }
+      else if (c === "embroidery") embroideryPending?.save();
+    }
+    setAsking(null);
+    setSending(true);
+    // Shown long enough to be seen, and until the account has what was saved.
+    void Promise.all([...picked.map((c) => flushDocument(CHANGE_KEY[c])), new Promise((done) => setTimeout(done, 700))]).finally(() => setSending(false));
+  };
+  // One change saves at once (a new pattern asks its name first); several are listed, to tick.
+  const askSave = () => {
+    if (!changes.length || sending) return;
+    const named = (c: Change) => (c === "pattern" && garment.savesNew) || (c === "body" && bodyIsNew);
+    if (changes.length === 1 && !named(changes[0])) return saveNow(changes);
+    setAsking({ picked: changes, name: garment.saveName, bodyName: "" });
+  };
+  const onSaveKey = useEffectEvent((e: KeyboardEvent) => {
+    if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
+    e.preventDefault();
+    askSave();
+  });
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => onSaveKey(e);
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
+  // Leaving the page with changes not saved: the browser asks first.
+  const { dirty: unsavedChanges } = garment;
+  useEffect(() => {
+    if (!unsavedChanges) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsavedChanges]);
   const setPicking = (on: boolean) => setPicker(on ? "garment" : null);
   const closePicker = useCallback(() => setPicker(null), []);
   const [imported, setImported] = useState<DxfImport | null>(null);
@@ -491,7 +647,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
         pieces: drawn.free.pieces.length,
         seams: drawn.free.seams.length,
         stillWrong: drawn.issues,
-        savedTo: drawn.shared ? "the shared library, for every visitor" : "the user's own patterns, in this browser",
+        savedTo: drawn.shared ? "the shared library, for every visitor" : "the user's own patterns, on their account",
         shelf: i.shelf,
         ...(startedFrom && { startedFrom }),
       };
@@ -579,6 +735,9 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   };
   const tabLabel = t.tabs[tab] ?? "";
   const { garment: def } = garment;
+  // Ma bibliothèque (LibraryModal.tsx), opened from the account's menu.
+  const libraryOpen = useLibraryOpen();
+  const closeLibrary = useCallback(() => setLibraryOpen(false), []);
 
   return (
     <main className="relative flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink md:block">
@@ -589,7 +748,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
         {/* Keeps the island clear of the panel, and centred in the window on a wide screen (the settings and the account take as much on the right). */}
         <span className="hidden md:block md:w-[360px] md:shrink-0" aria-hidden />
         <div className="hidden min-w-0 flex-1 justify-center md:flex">
-          <div className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-full border border-line bg-white/85 p-1.5 shadow-sm backdrop-blur">
+          <div className="pointer-events-auto relative flex min-w-0 items-center gap-1 rounded-full border border-line bg-white/85 p-1.5 shadow-sm backdrop-blur">
             <button
               type="button"
               onClick={() => setPicking(!picking)}
@@ -620,10 +779,113 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                   onClick={() => openTab(id)}
                   className="shrink-0 border-b-[1.5px] border-transparent px-2.5 py-2 text-[11px] font-medium uppercase tracking-[0.1em] text-muted xl:px-3.5 xl:tracking-[0.14em] transition-colors hover:text-ink aria-selected:border-ink aria-selected:font-semibold aria-selected:text-ink"
                 >
-                  {t.tabs[id]}
+                  <span className="relative">
+                    {t.tabs[id]}
+                    {changedTabs.has(id) && <span className="absolute -right-2 -top-0.5 size-1.5 rounded-full bg-[#c2703d]" title={t.unsaved} />}
+                  </span>
                 </button>
               ))}
             </div>
+            {/* The save button grows out of the island's right end while there is something to save (left to right), and folds back into it once saved. */}
+            <div
+              inert={!changes.length || sending}
+              className={`-ml-1 grid shrink-0 transition-[grid-template-columns,opacity] duration-300 ease-out motion-reduce:transition-none ${changes.length || sending ? "grid-cols-[1fr] opacity-100" : "grid-cols-[0fr] opacity-0"}`}
+            >
+              <div className="min-w-0 overflow-hidden">
+                <div className="ml-1 flex items-center border-l border-line pl-1.5">
+                  <button
+                    type="button"
+                    onClick={askSave}
+                    title={`${changes.length > 1 ? t.saveAll : t.save} (${shortcut})`}
+                    aria-expanded={asking !== null}
+                    aria-busy={sending}
+                    className="flex h-9 items-center gap-2 whitespace-nowrap rounded-full bg-[#c2703d] px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
+                  >
+                    {sending && (
+                      <svg viewBox="0 0 16 16" className="size-3.5 animate-spin" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                        <circle cx="8" cy="8" r="6" opacity="0.3" />
+                        <path d="M14 8a6 6 0 0 0-6-6" strokeLinecap="round" />
+                      </svg>
+                    )}
+                    {t.save}
+                    {!sending && <kbd className="hidden font-sans text-[11px] font-medium text-white/75 xl:inline">{shortcut}</kbd>}
+                  </button>
+                </div>
+              </div>
+            </div>
+            {/* The save menu: the name of a new pattern, and — with several changes — what to save, ticked; Enter saves, Escape or a click elsewhere leaves it. */}
+            {asking !== null && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setAsking(null)} aria-hidden />
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (asking.picked.length) saveNow(asking.picked, asking.name, asking.bodyName);
+                  }}
+                  onKeyDown={(e) => e.key === "Escape" && setAsking(null)}
+                  className="absolute right-0 top-full z-40 mt-3 flex w-96 flex-col gap-3 rounded-2xl border border-line bg-white p-4 shadow-lg"
+                >
+                  <p className="font-serif text-xl leading-none">{changes.length > 1 ? t.saveAll : changes[0] === "body" ? t.bodyTitle : t.saveTitle}</p>
+                  {changes.length > 1 && (
+                    <ul className="flex flex-col">
+                      {changes.map((c) => (
+                        <li key={c} className="border-b border-line last:border-b-0">
+                          <label className="flex items-center gap-3 py-2.5 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={asking.picked.includes(c)}
+                              onChange={(e) => setAsking({ ...asking, picked: e.target.checked ? [...asking.picked, c] : asking.picked.filter((x) => x !== c) })}
+                              className="size-4 accent-ink"
+                            />
+                            <span className="flex min-w-0 flex-1 flex-col">
+                              <span className="truncate font-semibold">
+                                {t.tabs[CHANGE_TAB[c]]}
+                                {changeName[c] && <span className="font-normal"> · {changeName[c]}</span>}
+                              </span>
+                              <span className="text-xs text-muted">{t.savedTo[c]}</span>
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {/* A new pattern is named first. */}
+                  {garment.savesNew && asking.picked.includes("pattern") && (
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold">
+                      {t.saveName}
+                      <input
+                        autoFocus
+                        value={asking.name}
+                        onChange={(e) => setAsking({ ...asking, name: e.target.value })}
+                        onFocus={(e) => e.target.select()}
+                        maxLength={80}
+                        className="h-10 rounded-xl border border-line bg-panel px-3 text-sm font-normal outline-none focus:border-ink"
+                      />
+                    </label>
+                  )}
+                  {bodyIsNew && asking.picked.includes("body") && (
+                    <label className="flex flex-col gap-1.5 text-xs font-semibold">
+                      {t.bodyName}
+                      <input
+                        autoFocus={!(garment.savesNew && asking.picked.includes("pattern"))}
+                        value={asking.bodyName}
+                        placeholder={t.newBody}
+                        onChange={(e) => setAsking({ ...asking, bodyName: e.target.value })}
+                        maxLength={80}
+                        className="h-10 rounded-xl border border-line bg-panel px-3 text-sm font-normal outline-none focus:border-ink"
+                      />
+                    </label>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={!asking.picked.length}
+                    className="h-10 self-end rounded-full bg-ink px-5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+                  >
+                    {changes.length > 1 ? t.saveSome(asking.picked.length) : t.save}
+                  </button>
+                </form>
+              </>
+            )}
           </div>
         </div>
         <div className="pointer-events-auto ml-auto flex shrink-0 items-center justify-end gap-1 md:ml-0 xl:w-[360px]">
@@ -665,10 +927,22 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             <div className="pointer-events-none absolute right-10 top-1/2 hidden w-72 -translate-y-1/2 @4xl:block">
               {def.cut && <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{t.cut(language === "en" ? CUT_LABELS[def.cut] : CUT_LABELS[def.cut].toLowerCase())}</p>}
               <h2 className="mt-3 font-serif text-[72px] leading-[0.92] tracking-tight">{def.name}</h2>
-              <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-[#4a443d]">
-                {textileName(textile)}
-                {def.description ? ` · ${def.description}` : ""}
-              </p>
+              {def.description && <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-[#4a443d]">{def.description}</p>}
+              <WorkshopSheet
+                garment={def}
+                params={garment.params}
+                free={garment.free}
+                edits={garment.edits}
+                clasps={garment.clasps}
+                belts={garment.belts}
+                pockets={garment.pockets}
+                fabric={textileName(textile)}
+                colors={colors}
+                filling={isFilled(def) ? filling : null}
+                body={worn ? body.measurements : null}
+                width={fabric.width}
+                embroidery={embroidered}
+              />
             </div>
           )}
 
@@ -855,7 +1129,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             )}
             {/* Kept mounted: the image and the design wait while another tab is open. */}
             <div hidden={tab !== "broderie"} className="space-y-7">
-              <EmbroideryPanel viewerRef={viewerRef} ready={ready} />
+              <EmbroideryPanel viewerRef={viewerRef} ready={ready} onShown={setEmbroidered} onPending={setEmbroideryPending} />
             </div>
           </div>
 
@@ -871,6 +1145,13 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               colorsById={colorsById}
               onSelect={(id) => {
                 setTextileId(id);
+                setPicker(null);
+              }}
+              onSelectMine={(m) => {
+                // One of their own textiles: it becomes the custom textile, in its colours.
+                setCustom({ ...m.textile, savedId: m.id });
+                setColorsById((prev) => ({ ...prev, [CUSTOM_TEXTILE]: m.colors }));
+                setTextileId(CUSTOM_TEXTILE);
                 setPicker(null);
               }}
               onClose={closePicker}
@@ -953,7 +1234,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
           saved={garment.saved}
           savedId={garment.savedId}
           onWearSaved={(id) => {
-            garment.wearSaved(id);
+            // Taken up as it is: saving it again brings it up to date.
+            garment.wearSaved(id, true);
             setImported(null);
             setPicking(false);
           }}
@@ -976,6 +1258,34 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       >
         <AssistantPanel assistant={assistant} onClose={() => setAssistantOpen(false)} />
       </aside>
+
+      <LibraryModal
+        open={libraryOpen}
+        onClose={closeLibrary}
+        morph={body.morph}
+        targets={body.targets}
+        onOpenPattern={(id) => {
+          garment.wearSaved(id, true);
+          setImported(null);
+          openTab("patron");
+        }}
+        onOpenTextile={(m) => {
+          setCustom({ ...m.textile, savedId: m.id });
+          setColorsById((prev) => ({ ...prev, [CUSTOM_TEXTILE]: m.colors }));
+          setTextileId(CUSTOM_TEXTILE);
+          openTab("tissu");
+        }}
+        onOpenMorphology={(m) => {
+          body.setMorph(m.morph);
+          body.setTargets(m.targets);
+          setCurrentMorphology(m.id);
+          openTab("morpho");
+        }}
+        onOpenEmbroidery={(id) => {
+          requestEmbroidery(id);
+          openTab("broderie");
+        }}
+      />
     </main>
   );
 }

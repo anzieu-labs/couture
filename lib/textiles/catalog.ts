@@ -267,7 +267,7 @@ const LOOK = ["pattern", "tile", "roughness", "sheen", "sheenRoughness", "normal
  * that of a textile of the library (`look`, its id), in their colours. It starts as a copy of
  * the first one.
  */
-export function customTextile(from: Textile = TEXTILES[0]): Textile & { look: string } {
+export function customTextile(from: Textile = TEXTILES[0]): Textile & { look: string; savedId?: string } {
   return { ...from, id: CUSTOM_TEXTILE, name: "Tissu sur mesure", look: from.id };
 }
 

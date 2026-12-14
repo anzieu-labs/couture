@@ -37,6 +37,7 @@ const T = messages({
     measurements: "Mensurations",
     silhouette: "Silhouette",
     morphotype: "Morphotype",
+    mine: "Mes morphologies",
     local: "Ajustements de couture",
     hide: "Masquer",
     show: "Afficher",
@@ -48,6 +49,7 @@ const T = messages({
     measurements: "Measurements",
     silhouette: "Silhouette",
     morphotype: "Body type",
+    mine: "My bodies",
     local: "Fitting adjustments",
     hide: "Hide",
     show: "Show",
@@ -59,6 +61,7 @@ const T = messages({
     measurements: "Medidas",
     silhouette: "Silueta",
     morphotype: "Morfotipo",
+    mine: "Mis morfologías",
     local: "Ajustes de costura",
     hide: "Ocultar",
     show: "Mostrar",
@@ -111,6 +114,7 @@ export function MorphologyPanel(props: Props) {
         />
       </Section>
 
+      {/* Saved bodies are chosen, renamed and deleted in Ma bibliothèque (LibraryModal.tsx); the island saves the one shown. */}
       <Section title={t.silhouette}>
         <div className="mb-4 inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label={t.morphotype}>
           {Object.entries(presets).map(([name, preset]) => (

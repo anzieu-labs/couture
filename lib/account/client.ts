@@ -72,12 +72,15 @@ export function accountDocument(key: AccountKey): unknown {
 const pending = new Map<AccountKey, ReturnType<typeof setTimeout>>();
 const SAVE_DELAY = 800;
 
-async function put(key: AccountKey, body: string, keepalive = false) {
+/** Whether the part was saved. */
+async function put(key: AccountKey, body: string, keepalive = false): Promise<boolean> {
   try {
     const r = await fetch(`/api/account/${key}`, { method: "PUT", headers: { "content-type": "application/json" }, body, keepalive });
     if (!r.ok) console.warn(`account: ${key} not saved (${r.status})`);
+    return r.ok;
   } catch {
     console.warn(`account: ${key} not saved (network)`);
+    return false;
   }
 }
 
@@ -98,6 +101,19 @@ export function saveDocument(key: AccountKey, data: unknown) {
       void put(key, JSON.stringify(latest));
     }, SAVE_DELAY),
   );
+}
+
+/**
+ * A part changed just now sent to the account at once, without waiting (what the user saved by hand):
+ * resolves once the account has it — true as well when there was nothing to send, or no one signed in.
+ */
+export async function flushDocument(key: AccountKey): Promise<boolean> {
+  if (!state.saving || !unsaved.has(key)) return true;
+  clearTimeout(pending.get(key));
+  pending.delete(key);
+  const latest = unsaved.get(key);
+  unsaved.delete(key);
+  return put(key, JSON.stringify(latest));
 }
 
 // What is still waiting when the page is left is sent at once (small parts only: a page closing lets a request carry 64 kB).

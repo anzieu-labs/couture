@@ -1,13 +1,14 @@
 "use client";
 
 import { useAccount } from "@/lib/account/client";
+import { setLibraryOpen } from "@/lib/account/library";
 import { messages } from "@/lib/i18n";
 import { useT } from "./hooks/useT";
 
 const T = messages({
-  fr: { signIn: "Se connecter", signOut: "Se déconnecter", unavailable: "La connexion n'est pas encore configurée.", saved: "Votre atelier est enregistré sur ce compte." },
-  en: { signIn: "Sign in", signOut: "Sign out", unavailable: "Signing in is not set up yet.", saved: "Your workshop is saved to this account." },
-  es: { signIn: "Iniciar sesión", signOut: "Cerrar sesión", unavailable: "El inicio de sesión aún no está configurado.", saved: "Tu taller se guarda en esta cuenta." },
+  fr: { library: "Ma bibliothèque", signIn: "Se connecter", signOut: "Se déconnecter", unavailable: "La connexion n'est pas encore configurée.", saved: "Votre atelier est enregistré sur ce compte." },
+  en: { library: "My library", signIn: "Sign in", signOut: "Sign out", unavailable: "Signing in is not set up yet.", saved: "Your workshop is saved to this account." },
+  es: { library: "Mi biblioteca", signIn: "Iniciar sesión", signOut: "Cerrar sesión", unavailable: "El inicio de sesión aún no está configurado.", saved: "Tu taller se guarda en esta cuenta." },
 });
 
 /** Signed out: the one call to sign in, in ink, at the top right of the workshop — never more insistent than that. */
@@ -62,6 +63,16 @@ export function AccountButton() {
         <p className="truncate font-serif text-xl leading-tight text-ink">{user.name}</p>
         <p className="mt-0.5 truncate text-muted">{user.email}</p>
         <p className="mt-2 leading-snug text-muted">{t.saved}</p>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.currentTarget.closest("details")?.removeAttribute("open");
+            setLibraryOpen(true);
+          }}
+          className="mt-3 block w-full rounded-full bg-ink px-3 py-2 text-center font-medium text-white transition-opacity hover:opacity-90"
+        >
+          {t.library}
+        </button>
         <a href="/api/auth/logout" className="mt-3 block rounded-full border border-line px-3 py-2 text-center font-medium text-ink transition-colors hover:border-ink">
           {t.signOut}
         </a>

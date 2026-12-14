@@ -12,6 +12,7 @@ import { hexRgb, PALETTES, rgbHex, type ThreadColor } from "@/lib/embroidery/thr
 import type { EmbroideryPlacement } from "@/lib/viewer/EmbroideryDecal";
 import type { GarmentViewer } from "@/lib/viewer/GarmentViewer";
 import { LOCALE, messages, plural, tr, currentLanguage } from "@/lib/i18n";
+import { embroideryImageUrl, onEmbroideryRequest, useMyEmbroideries, type MyEmbroidery } from "./hooks/useMyEmbroideries";
 import { useLanguage } from "./hooks/useT";
 import { RangeField } from "./RangeField";
 import { Section } from "./Section";
@@ -24,6 +25,9 @@ const ANGLES = [0, 45, 90, 135];
 const T = messages({
   fr: {
     unreadable: "Cette image ne peut pas être lue. Essayez un PNG ou un JPEG.",
+    notKept: "L'image n'a pas pu être enregistrée sur votre compte : elle reste le temps de cette visite.",
+    mine: "Mes broderies",
+    forget: (name: string) => `Supprimer « ${name} » de mes broderies`,
     machine: "Machine",
     machineLabel: "Machine à broder",
     hoop: "Cadre",
@@ -79,6 +83,9 @@ const T = messages({
   },
   en: {
     unreadable: "This image cannot be read. Try a PNG or a JPEG.",
+    notKept: "The image could not be saved to your account: it stays for this visit only.",
+    mine: "My embroideries",
+    forget: (name: string) => `Delete “${name}” from my embroideries`,
     machine: "Machine",
     machineLabel: "Embroidery machine",
     hoop: "Hoop",
@@ -134,6 +141,9 @@ const T = messages({
   },
   es: {
     unreadable: "No se puede leer esta imagen. Prueba con un PNG o un JPEG.",
+    notKept: "No se pudo guardar la imagen en tu cuenta: se queda solo durante esta visita.",
+    mine: "Mis bordados",
+    forget: (name: string) => `Eliminar «${name}» de mis bordados`,
     machine: "Máquina",
     machineLabel: "Máquina de bordar",
     hoop: "Bastidor",
@@ -189,7 +199,6 @@ const T = messages({
   },
 });
 
-/** The machine chosen, kept in this browser. */
 
 type Settings = typeof DEFAULT_OPTIONS & { size: number };
 
@@ -197,6 +206,8 @@ interface Picture {
   name: string;
   bitmap: ImageBitmap;
   url: string;
+  /** The embroidery of the account it is (hooks/useMyEmbroideries.ts), once kept there. */
+  id?: string;
 }
 
 /**
@@ -207,7 +218,32 @@ interface Picture {
  * stitches are drawn as they will be sewn, and the file is downloaded. The design is also sewn
  * on the garment in 3D, where it is dragged into place (lib/viewer/EmbroideryDecal.ts).
  */
-export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<GarmentViewer | null>; ready: boolean }) {
+/** The embroidery on the garment, as the workshop's summary tells it (WorkshopSheet.tsx). */
+export interface EmbroideryShown {
+  name: string;
+  /** Its larger side (mm). */
+  size: number;
+  /** Its thread colours (hex), in the order they are sewn. */
+  colors: string[];
+}
+
+/** Changes to the embroidery of the account not saved yet, and how to save them (the island's save button, Studio.tsx). */
+export interface EmbroideryPending {
+  name: string;
+  save: () => void;
+}
+
+export function EmbroideryPanel({
+  viewerRef,
+  ready,
+  onShown,
+  onPending,
+}: {
+  viewerRef: RefObject<GarmentViewer | null>;
+  ready: boolean;
+  onShown?: (shown: EmbroideryShown | null) => void;
+  onPending?: (pending: EmbroideryPending | null) => void;
+}) {
   const [picture, setPicture] = useState<Picture | null>(null);
   const [settings, setSettings] = useState<Settings>({ ...DEFAULT_OPTIONS, size: 80 });
   // The machine, its hoop and the file written for it.
@@ -221,18 +257,19 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
   const format: FormatId = formatChoice && machine.formats.includes(formatChoice) ? formatChoice : machine.formats[0];
   const paletteId = FORMATS[format].palette;
   // The machine kept on the account (lib/account/client.ts), read once it has come.
-  const { status: accountStatus } = useAccount();
-  useEffect(() => {
-    if (accountStatus === "loading") return;
-    const saved = (accountDocument("embroidery") as { machine?: unknown } | undefined)?.machine;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once the account is there
-    if (typeof saved === "string" && MACHINES.some((m) => m.id === saved)) setMachineId(saved);
-  }, [accountStatus]);
+  const { status: accountStatus, saving } = useAccount();
+  const mine = useMyEmbroideries();
+  // The workshop's embroidery as the account keeps it (key "embroidery"): the machine, and the embroidery on the garment.
+  const kept = useRef<{ machine?: string; current?: string | null }>({});
+  const keep = (change: { machine?: string; current?: string | null }) => {
+    kept.current = { ...kept.current, ...change };
+    saveDocument("embroidery", kept.current);
+  };
   const chooseMachine = (id: string) => {
     setMachineId(id);
     setHoopIndex(0);
     setFormatChoice(null);
-    saveDocument("embroidery", { machine: id });
+    keep({ machine: id });
   };
   const [plan, setPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
@@ -243,6 +280,7 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
   const [large, setLarge] = useState(false);
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
 
+  const restoringThreads = useRef<Record<number, ThreadColor> | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const requestRef = useRef(0);
   useEffect(() => {
@@ -251,7 +289,9 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
       if (e.data.id !== requestRef.current) return;
       setBusy(false);
       setPlan(e.data.plan);
-      setChosen({});
+      // The threads of an embroidery taken up again are its own, once; then the image's.
+      setChosen(restoringThreads.current ?? {});
+      restoringThreads.current = null;
       setError(e.data.error ?? null);
     };
     workerRef.current = worker;
@@ -301,16 +341,55 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
     setError(null);
     try {
       const bitmap = await createImageBitmap(file);
-      setPicture((old) => {
-        if (old) {
-          old.bitmap.close();
-          URL.revokeObjectURL(old.url);
-        }
-        return { name: file.name, bitmap, url: URL.createObjectURL(file) };
-      });
+      const url = URL.createObjectURL(file);
+      show({ name: file.name, bitmap, url });
+      setPlacement(null);
+      // Signed in, the image is kept on the account at once: the embroidered garment is saved with the workshop.
+      if (saving)
+        mine
+          .add(file, file.name, { settings, chosen: {}, placement: null, onGarment })
+          .then((entry) => {
+            // Another image may be shown by now: only the one still shown becomes the workshop's.
+            if (shownUrl.current === url) keep({ current: entry.id });
+            setPicture((p) => (p && p.url === url ? { ...p, id: entry.id } : p));
+          })
+          .catch(() => setError(tr(T).notKept));
     } catch {
       setError(tr(T).unreadable);
     }
+  };
+  const shownUrl = useRef<string | null>(null);
+  const show = (next: Picture) => {
+    shownUrl.current = next.url;
+    setPicture((old) => {
+      if (old) {
+        old.bitmap.close();
+        URL.revokeObjectURL(old.url);
+      }
+      return next;
+    });
+  };
+  /** An embroidery of the account taken up again: its image, its settings, its threads, where it sits. */
+  const reopen = async (entry: MyEmbroidery) => {
+    setError(null);
+    try {
+      const r = await fetch(embroideryImageUrl(entry.id));
+      if (!r.ok) throw new Error();
+      const blob = await r.blob();
+      const bitmap = await createImageBitmap(blob);
+      show({ name: entry.name, bitmap, url: URL.createObjectURL(blob), id: entry.id });
+      setSettings((s) => ({ ...s, ...(entry.settings as Partial<Settings>) }));
+      restoringThreads.current = entry.chosen;
+      setPlacement(entry.placement);
+      setOnGarment(entry.onGarment);
+      keep({ current: entry.id });
+    } catch {
+      setError(tr(T).unreadable);
+    }
+  };
+  const forget = (entry: MyEmbroidery) => {
+    mine.remove(entry.id);
+    if (picture?.id === entry.id) keep({ current: null });
   };
 
   const download = () => {
@@ -327,6 +406,20 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
   // On the garment: shown, and where (null: where the middle of the view falls, once there is cloth there).
   const [onGarment, setOnGarment] = useState(true);
   const [placement, setPlacement] = useState<EmbroideryPlacement | null>(null);
+  // The account read: its machine, and the embroidery left on the garment, taken up again as it was.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (accountStatus === "loading" || restored.current) return;
+    restored.current = true;
+    const doc = accountDocument("embroidery") as { machine?: unknown; current?: unknown } | undefined;
+    const machineKept = typeof doc?.machine === "string" && MACHINES.some((m) => m.id === doc.machine) ? doc.machine : undefined;
+    kept.current = { ...(machineKept && { machine: machineKept }), ...(typeof doc?.current === "string" && { current: doc.current }) };
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once the account is there
+    if (machineKept) setMachineId(machineKept);
+    const entry = typeof doc?.current === "string" ? mine.read().find((e) => e.id === doc.current) : undefined;
+    if (entry) void reopen(entry);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the account has come
+  }, [accountStatus]);
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!ready || !viewer) return;
@@ -340,9 +433,36 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
     const colors = threads.map((t) => rgbHex(t.rgb));
     viewerRef.current?.setEmbroidery(onGarment && built ? built.design : null, colors, size);
   }, [ready, viewerRef, built, threads, onGarment, size]);
+  // Told to the workshop's summary: what is embroidered on the garment, if anything.
+  const pictureName = picture?.name;
+  useEffect(() => {
+    onShown?.(onGarment && built && pictureName ? { name: pictureName, size, colors: threads.map((t) => rgbHex(t.rgb)) } : null);
+  }, [onShown, onGarment, built, pictureName, size, threads]);
   useEffect(() => {
     if (ready) viewerRef.current?.setEmbroideryPlacement(placement);
   }, [ready, viewerRef, placement]);
+  // An embroidery asked for from Ma bibliothèque (LibraryModal.tsx): taken up here.
+  useEffect(
+    () =>
+      onEmbroideryRequest((id) => {
+        const entry = mine.read().find((e) => e.id === id);
+        if (entry) void reopen(entry);
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reopen reads the panel as it is when asked
+    [],
+  );
+  // What is made of an embroidery of the account (its settings, threads, place) is kept with it when the
+  // user saves (the island's save button): until then it is told as a change not saved.
+  const pictureId = picture?.id;
+  const { embroideries, update: keepEmbroidery } = mine;
+  const stored = pictureId ? embroideries.find((e) => e.id === pictureId) : undefined;
+  const now = JSON.stringify([settings, chosen, placement, onGarment]);
+  const changed = !!stored && now !== JSON.stringify([{ ...settings, ...stored.settings }, stored.chosen, stored.placement, stored.onGarment]);
+  const storedName = stored?.name;
+  useEffect(() => {
+    if (!changed || !pictureId) return onPending?.(null);
+    onPending?.({ name: storedName ?? "", save: () => keepEmbroidery(pictureId, { settings, chosen, placement, onGarment }) });
+  }, [changed, pictureId, storedName, settings, chosen, placement, onGarment, keepEmbroidery, onPending]);
 
   const summary = built?.summary;
   const blocked = !built || summary!.problems.length > 0;
@@ -386,6 +506,37 @@ export function EmbroideryPanel({ viewerRef, ready }: { viewerRef: RefObject<Gar
           {t.hoopNote(machine.hoops.length > 1, `${hoop.w} × ${hoop.h}`, FORMATS[format].ext.toUpperCase(), transferOf(machine))}
         </p>
       </Section>
+
+      {/* The person's embroideries (hooks/useMyEmbroideries.ts): every image embroidered while signed in. */}
+      {mine.embroideries.length > 0 && (
+        <Section title={t.mine}>
+          <ul className="grid grid-cols-4 gap-2">
+            {mine.embroideries.map((e) => (
+              <li key={e.id} className="relative">
+                <button
+                  type="button"
+                  onClick={() => void reopen(e)}
+                  aria-pressed={picture?.id === e.id}
+                  title={e.name}
+                  className="block aspect-square w-full overflow-hidden rounded-lg border border-line bg-white p-1 transition-colors hover:border-ink aria-pressed:border-ink aria-pressed:ring-1 aria-pressed:ring-ink"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={embroideryImageUrl(e.id)} alt={e.name} loading="lazy" className="size-full object-contain" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => forget(e)}
+                  aria-label={t.forget(e.name)}
+                  title={t.forget(e.name)}
+                  className="absolute -right-1 -top-1 grid size-5 place-items-center rounded-full border border-line bg-white text-[10px] text-muted transition-colors hover:border-[#b2442f] hover:text-[#b2442f]"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       <Section title={t.image}>
         <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-line bg-white/60 p-3 transition-colors hover:border-ink">

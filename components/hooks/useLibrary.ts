@@ -88,6 +88,12 @@ const store = (() => {
       if (!read().some((p) => p.id === id)) return;
       write(read().map((p) => (p.id === id ? { ...p, ...drawing, updatedAt: Date.now() } : p)));
     },
+    /** A pattern under another name (Ma bibliothèque). */
+    rename(id: string, name: string) {
+      const n = name.trim().slice(0, 80);
+      if (!n) return;
+      write(read().map((p) => (p.id === id ? { ...p, name: n, updatedAt: Date.now() } : p)));
+    },
     remove(id: string) {
       write(read().filter((p) => p.id !== id));
     },
@@ -97,7 +103,7 @@ const store = (() => {
 /** The saved patterns, the latest first, and how to change them. */
 export function useLibrary() {
   const patterns = useSyncExternalStore(store.subscribe, store.read, () => NONE);
-  return { patterns, add: store.add, update: store.update, remove: store.remove };
+  return { patterns, add: store.add, update: store.update, rename: store.rename, remove: store.remove };
 }
 
 export type Library = ReturnType<typeof useLibrary>;
