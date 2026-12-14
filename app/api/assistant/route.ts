@@ -1,4 +1,5 @@
 import { convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream, type UIMessage } from "ai";
+import { admit } from "@/lib/ai/guard";
 import { assistantPrompt, assistantTools, STATE_MAX } from "@/lib/assistant/tools";
 
 /**
@@ -10,6 +11,10 @@ import { assistantPrompt, assistantTools, STATE_MAX } from "@/lib/assistant/tool
 const MODEL = process.env.ASSISTANT_MODEL ?? "google/gemini-2.5-flash";
 /** Messages of the conversation the model is given: the page sends the latest (useAssistant.ts), and no more are read. */
 const MESSAGES_MAX = 40;
+/** The most the user may write in one message (characters): a request, not a document to read. */
+export const MESSAGE_MAX = 2000;
+/** The most one answer may hold (tokens): a sentence or two, and tool calls. */
+const OUTPUT_MAX = 2048;
 
 export const maxDuration = 60;
 
@@ -23,23 +28,37 @@ function statusOf(error: unknown): number | undefined {
   return undefined;
 }
 
+/** What the user wrote in a message of the conversation. */
+const written = (message: unknown) =>
+  message && typeof message === "object" && (message as UIMessage).role === "user" && Array.isArray((message as UIMessage).parts)
+    ? (message as UIMessage).parts.reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0)
+    : 0;
+
 export async function POST(request: Request) {
-  const body: unknown = await request.json().catch(() => null);
-  const { messages, state } = (body ?? {}) as { messages?: unknown; state?: unknown };
+  const admitted = await admit(request, "assistant");
+  // The page reads the reason from the body (useAssistant.ts ERRORS).
+  if (!admitted.ok) return new Response(admitted.code, { status: admitted.status });
+  const { messages, state } = (admitted.body ?? {}) as { messages?: unknown; state?: unknown };
   if (!Array.isArray(messages) || !messages.length || messages.length > MESSAGES_MAX || !state || typeof state !== "object" || JSON.stringify(state).length > STATE_MAX)
-    return Response.json({ error: "Demande illisible." }, { status: 400 });
+    return new Response("unreadable", { status: 400 });
+  if (messages.some((m) => written(m) > MESSAGE_MAX)) return new Response("toolong", { status: 413 });
+  // Only messages and their text, tool calls and their results: no file, no image, nothing else the model would read.
+  if (messages.some((m) => (m as UIMessage).parts?.some((p) => p.type !== "text" && p.type !== "step-start" && !p.type.startsWith("tool-"))))
+    return new Response("unreadable", { status: 400 });
 
   let conversation;
   try {
     conversation = await convertToModelMessages(messages as UIMessage[]);
   } catch {
-    return Response.json({ error: "Conversation illisible." }, { status: 400 });
+    return new Response("unreadable", { status: 400 });
   }
   const result = streamText({
     model: MODEL,
     system: assistantPrompt(state),
     messages: conversation,
     tools: assistantTools,
+    maxOutputTokens: OUTPUT_MAX,
+    onEnd: ({ totalUsage }) => admitted.spent(totalUsage.totalTokens ?? 0),
   });
   return createUIMessageStreamResponse({
     stream: toUIMessageStream({

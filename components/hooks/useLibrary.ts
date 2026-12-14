@@ -1,14 +1,16 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { accountDocument, onAccount, saveDocument } from "@/lib/account/client";
 import type { FreePattern } from "@/lib/pattern/free";
 import type { Filing } from "@/lib/pattern/garments";
-import type { Belt, Clasp } from "@/lib/pattern/types";
+import type { Belt, Clasp, Pocket } from "@/lib/pattern/types";
 
 /**
  * The user's own patterns, beside the catalogue's: what the assistant drew for them, kept to
- * be worn again — in this browser's local storage, no account, like the conversations and the
- * workshop's settings (hooks/useAssistant.ts, Studio.tsx).
+ * be worn again — on the signed-in person's account (lib/account/client.ts), like the
+ * conversations and the workshop's settings (hooks/useAssistant.ts, Studio.tsx); for the visit
+ * only for someone not signed in.
  *
  * A saved pattern is a drawing (lib/pattern/free.ts) with its accessories. It is drawn in
  * centimetres for the body it was asked for: worn on another body it keeps its sizes. Wearing
@@ -26,52 +28,53 @@ export interface SavedPattern {
   free: FreePattern;
   clasps: Clasp[];
   belts: Belt[];
+  /** Its patch pockets (lib/pattern/pocket.ts); none in a pattern kept before there were pockets. */
+  pockets?: Pocket[];
   /** Where the model picker files it (lib/pattern/garments.ts Filing); on both the men's shelf and the women's when left out (kept before there were shelves). */
   shelf?: Filing;
 }
 
-const STORE = "couture.library.v1";
 /** Patterns kept: the oldest left unchanged is forgotten first. */
 const KEPT = 60;
 const NONE: readonly SavedPattern[] = [];
 
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `p${Date.now()}${Math.random().toString(36).slice(2)}`);
 
-/** The library as a store React reads (useSyncExternalStore): read from the storage once, written back at each change. */
+/** The library as a store React reads (useSyncExternalStore): read from the account once, written back at each change. */
 const store = (() => {
   let patterns: readonly SavedPattern[] | null = null;
   const listeners = new Set<() => void>();
   const read = (): readonly SavedPattern[] => {
     if (patterns) return patterns;
     let kept: SavedPattern[] = [];
-    try {
-      const stored = JSON.parse(localStorage.getItem(STORE) ?? "null") as unknown;
-      if (Array.isArray(stored))
-        kept = stored.filter(
-          (p): p is SavedPattern => !!p && typeof p.id === "string" && typeof p.name === "string" && Array.isArray(p.free?.pieces) && p.free.pieces.length > 0 && Array.isArray(p.free.seams) && Array.isArray(p.clasps) && Array.isArray(p.belts),
-        );
-    } catch {
-      // Unreadable: an empty library.
-    }
+    const stored = accountDocument("library");
+    if (Array.isArray(stored))
+      kept = stored.filter(
+        (p): p is SavedPattern => !!p && typeof p.id === "string" && typeof p.name === "string" && Array.isArray(p.free?.pieces) && p.free.pieces.length > 0 && Array.isArray(p.free.seams) && Array.isArray(p.clasps) && Array.isArray(p.belts),
+      );
     return (patterns = kept);
   };
   const write = (next: readonly SavedPattern[]) => {
     patterns = [...next].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, KEPT);
-    try {
-      localStorage.setItem(STORE, JSON.stringify(patterns));
-    } catch {
-      // Storage full or refused: the library lasts as long as the page.
-    }
+    saveDocument("library", patterns);
     for (const listener of listeners) listener();
   };
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
-      return () => void listeners.delete(listener);
+      // The account read: its library replaces the visit's.
+      const off = onAccount(() => {
+        patterns = null;
+        listener();
+      });
+      return () => {
+        listeners.delete(listener);
+        off();
+      };
     },
     read,
     /** A pattern more; its name is made its own when another has it already ("Robe" → "Robe 2"). Returns its id. */
-    add(pattern: Pick<SavedPattern, "name" | "note" | "free" | "clasps" | "belts" | "shelf">): string {
+    add(pattern: Pick<SavedPattern, "name" | "note" | "free" | "clasps" | "belts" | "pockets" | "shelf">): string {
       const taken = new Set(read().map((p) => p.name.toLowerCase()));
       const base = pattern.name.trim() || "Patron";
       let name = base;
@@ -81,7 +84,7 @@ const store = (() => {
       return id;
     },
     /** The drawing of a pattern brought up to date. */
-    update(id: string, drawing: Pick<SavedPattern, "free" | "clasps" | "belts">) {
+    update(id: string, drawing: Pick<SavedPattern, "free" | "clasps" | "belts" | "pockets">) {
       if (!read().some((p) => p.id === id)) return;
       write(read().map((p) => (p.id === id ? { ...p, ...drawing, updatedAt: Date.now() } : p)));
     },

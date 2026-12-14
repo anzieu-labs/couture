@@ -1,8 +1,7 @@
 import "server-only";
-import { attachDatabasePool } from "@vercel/functions";
 import { Files } from "files-sdk";
 import { neon } from "files-sdk/neon";
-import { Pool } from "pg";
+import { db } from "../db";
 import type { FreePattern } from "../pattern/free";
 import { filingOf, type Filing } from "../pattern/garments";
 import { thumbOf, type PatternThumb } from "../pattern/thumb";
@@ -16,9 +15,8 @@ import type { Belt, Clasp } from "../pattern/types";
  * own library. The server is the only writer (app/api/pattern/route.ts, when a model is drawn),
  * and nothing is ever changed or removed from the app.
  *
- * Connections: node-postgres through the pooled DATABASE_URL, the pool kept across requests
- * on Vercel's Fluid compute (attachDatabasePool); the bucket through the Files SDK, which reads
- * the AWS_* variables Neon gives the branch.
+ * Connections: the app's pool (lib/db.ts); the bucket through the Files SDK, which reads the
+ * AWS_* variables Neon gives the branch.
  */
 
 /** A pattern of the shared library as it is listed. */
@@ -46,15 +44,6 @@ const LISTED = 200;
 
 /** Whether the library's services are told to this deployment (their variables are set): without them, patterns stay in the visitor's browser. */
 export const libraryConfigured = () => !!process.env.DATABASE_URL && !!process.env.AWS_ENDPOINT_URL_S3 && !!process.env.AWS_ACCESS_KEY_ID;
-
-let pool: Pool | null = null;
-function db(): Pool {
-  if (!pool) {
-    pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
-    attachDatabasePool(pool);
-  }
-  return pool;
-}
 
 let bucket: Files | null = null;
 const files = () => (bucket ??= new Files({ adapter: neon({ bucket: BUCKET }) }));

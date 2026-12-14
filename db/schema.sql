@@ -18,3 +18,28 @@ create index if not exists patterns_created_at on patterns (created_at desc);
 -- on the women's, on both ("tous": what anyone wears, and the patterns drawn before there were
 -- shelves), or with what is not worn ("autre").
 alter table patterns add column if not exists shelf text not null default 'tous' check (shelf in ('homme', 'femme', 'tous', 'autre'));
+
+-- What each signed-in person (the SSO's subject, lib/auth/session.ts) keeps of their workshop
+-- (lib/account/store.ts): one JSON document per part of it — "settings" (units, language…),
+-- "workshop" (the mannequin and the garment as they were left), "library" (their own
+-- patterns), "assistant" (their conversations), "embroidery" (their machine). Someone not
+-- signed in keeps nothing: their workshop lasts as long as the page.
+create table if not exists account_documents (
+  sub text not null,
+  key text not null check (key in ('settings', 'workshop', 'library', 'assistant', 'embroidery')),
+  data jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key (sub, key)
+);
+
+-- What the AI (the assistant, the drawing of patterns) has cost, per person and per day
+-- (lib/ai/guard.ts): requests and tokens, read before each call to keep everyone under the
+-- day's allowance, and the whole app under its own.
+create table if not exists ai_usage (
+  sub text not null,
+  day date not null default current_date,
+  requests integer not null default 0,
+  tokens bigint not null default 0,
+  primary key (sub, day)
+);
+create index if not exists ai_usage_day on ai_usage (day);

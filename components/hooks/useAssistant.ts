@@ -3,7 +3,10 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, isTextUIPart, isToolUIPart, lastAssistantMessageIsCompleteWithToolCalls, type UIMessage } from "ai";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { accountDocument, accountStatus, onAccount, saveDocument } from "@/lib/account/client";
+import { messages, tr } from "@/lib/i18n";
 import { assistantInputs, type AssistantInput, type AssistantState, type AssistantTool } from "@/lib/assistant/tools";
+import { useLanguage } from "./useT";
 
 /** What each tool of the assistant does in the page: returns what was done (told to the model), or throws with why not. */
 export type AssistantHandlers = { [T in AssistantTool]: (input: AssistantInput<T>) => unknown };
@@ -18,12 +21,11 @@ export interface Conversation {
 }
 
 /**
- * The conversations are the assistant's memory, and they are kept where the user is — in this
- * browser's local storage, no account: the one under way is there again when the page is
- * opened again, and the earlier ones can be taken up from the history. `CONVERSATIONS` of them
+ * The conversations are the assistant's memory, kept on the signed-in person's account
+ * (lib/account/client.ts; for the visit only for someone not signed in): the one under way is
+ * there again when the page is opened again, and the earlier ones can be taken up from the history. `CONVERSATIONS` of them
  * are kept, the oldest forgotten first, `KEPT` messages each; the model is given the last `SENT`.
  */
-const STORE = "couture.assistant.v2";
 const CONVERSATIONS = 30;
 const KEPT = 120;
 const SENT = 30;
@@ -39,46 +41,48 @@ const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? c
 /** Before the storage is read (on the server, and for the first render in the browser). */
 const EMPTY: Archive = { conversations: [], current: "" };
 
-/** The conversations kept, as a store React reads (useSyncExternalStore): read from the storage once, written back at each change. */
+/** The conversations kept, as a store React reads (useSyncExternalStore): read from the account once, written back at each change. */
 const archive = (() => {
   let state: Archive | null = null;
   const listeners = new Set<() => void>();
   const read = (): Archive => {
     if (state) return state;
     let kept: Conversation[] = [], current = "";
-    try {
-      const stored = JSON.parse(localStorage.getItem(STORE) ?? "null") as Partial<Archive> | null;
-      if (Array.isArray(stored?.conversations))
-        kept = stored.conversations.filter((c) => c && typeof c.id === "string" && typeof c.title === "string" && typeof c.updatedAt === "number" && Array.isArray(c.messages) && c.messages.length > 0);
-      if (typeof stored?.current === "string") current = stored.current;
-    } catch {
-      // Unreadable: no history.
-    }
+    const stored = accountDocument("assistant") as Partial<Archive> | null | undefined;
+    if (Array.isArray(stored?.conversations))
+      kept = stored.conversations.filter((c) => c && typeof c.id === "string" && typeof c.title === "string" && typeof c.updatedAt === "number" && Array.isArray(c.messages) && c.messages.length > 0);
+    if (typeof stored?.current === "string") current = stored.current;
     return (state = { conversations: kept, current: current || newId() });
   };
   const write = (next: Archive) => {
     state = next;
-    try {
-      localStorage.setItem(STORE, JSON.stringify(next));
-    } catch {
-      // Storage full or refused: the conversations last as long as the page.
-    }
+    saveDocument("assistant", next);
     for (const listener of listeners) listener();
   };
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
-      return () => void listeners.delete(listener);
+      // The account read: its conversations replace the visit's.
+      const off = onAccount(() => {
+        state = null;
+        listener();
+      });
+      return () => {
+        listeners.delete(listener);
+        off();
+      };
     },
     read,
     /** The conversation under way, as it stands: added to the history, or brought up to date in it. */
     keep(messages: UIMessage[]) {
+      // Only a signed-in person has a history: it is theirs, in the database.
+      if (accountStatus() !== "signed-in") return;
       const { conversations, current } = read();
       // Taken up again and not added to: it stays where it is in the history.
       const was = conversations.find((c) => c.id === current);
       if (was && was.messages.length === messages.length && JSON.stringify(was.messages[was.messages.length - 1]) === JSON.stringify(messages[messages.length - 1])) return;
       const first = messages.find((m) => m.role === "user")?.parts.filter(isTextUIPart).map((p) => p.text).join(" ").trim() ?? "";
-      const title = first.length > TITLE ? `${first.slice(0, TITLE - 1).trimEnd()}…` : first || "Conversation";
+      const title = first.length > TITLE ? `${first.slice(0, TITLE - 1).trimEnd()}…` : first || tr(T).conversation;
       const kept: Conversation = { id: current, title, updatedAt: Date.now(), messages: messages.slice(-KEPT) };
       write({ current, conversations: [kept, ...conversations.filter((c) => c.id !== current)].slice(0, CONVERSATIONS) });
     },
@@ -123,10 +127,60 @@ const transport = new DefaultChatTransport({
   prepareSendMessagesRequest: ({ messages }) => ({ body: { messages: recent(settledForRequest(messages)), state: workshop.state?.() } }),
 });
 
-const ERRORS: Record<string, string> = {
-  budget: "Le budget mensuel de l'assistant est épuisé : il revient le mois prochain.",
-  busy: "Trop de demandes à la fois. Réessayez dans une minute.",
-};
+/** Why a message got no answer (app/api/assistant, lib/ai/guard.ts), by the code the server answered; and the page's other words. */
+const T = messages({
+  fr: {
+    errors: {
+      budget: "Le budget mensuel de l'assistant est épuisé : il revient le mois prochain.",
+      busy: "Trop de demandes à la fois. Réessayez dans une minute.",
+      signin: "Connectez-vous pour parler à l'assistant.",
+      quota: "Vous avez atteint la limite d'IA du jour. Elle revient demain.",
+      closed: "L'IA de l'atelier a atteint sa limite du jour. Elle revient demain.",
+      toolong: "Ce message est trop long : dites-le en moins de 2 000 caractères.",
+      toolarge: "La conversation est trop longue : commencez-en une nouvelle.",
+      unreadable: "Ce message n'a pas pu être lu. Commencez une nouvelle conversation.",
+    } as Record<string, string>,
+    failed: "L'assistant n'a pas répondu. Réessayez dans un instant.",
+    silent: "L'assistant n'a rien répondu. Renvoyez votre message, ou dites-le autrement.",
+    unreadableCall: "Cette demande n'a pas pu être lue.",
+    notDone: "Cela n'a pas pu être fait.",
+    conversation: "Conversation",
+  },
+  en: {
+    errors: {
+      budget: "The assistant's monthly budget is used up: it comes back next month.",
+      busy: "Too many requests at once. Try again in a minute.",
+      signin: "Sign in to talk to the assistant.",
+      quota: "You have reached today's AI limit. It comes back tomorrow.",
+      closed: "The workshop's AI has reached its limit for today. It comes back tomorrow.",
+      toolong: "This message is too long: say it in fewer than 2,000 characters.",
+      toolarge: "The conversation is too long: start a new one.",
+      unreadable: "This message could not be read. Start a new conversation.",
+    },
+    failed: "The assistant did not answer. Try again in a moment.",
+    silent: "The assistant gave no answer. Send your message again, or say it another way.",
+    unreadableCall: "This request could not be read.",
+    notDone: "This could not be done.",
+    conversation: "Conversation",
+  },
+  es: {
+    errors: {
+      budget: "El presupuesto mensual del asistente se ha agotado: vuelve el mes que viene.",
+      busy: "Demasiadas solicitudes a la vez. Vuelve a intentarlo dentro de un minuto.",
+      signin: "Inicia sesión para hablar con el asistente.",
+      quota: "Has alcanzado el límite de IA de hoy. Vuelve mañana.",
+      closed: "La IA del taller ha alcanzado su límite de hoy. Vuelve mañana.",
+      toolong: "Este mensaje es demasiado largo: dilo en menos de 2000 caracteres.",
+      toolarge: "La conversación es demasiado larga: empieza una nueva.",
+      unreadable: "No se pudo leer este mensaje. Empieza una nueva conversación.",
+    },
+    failed: "El asistente no ha respondido. Vuelve a intentarlo en un momento.",
+    silent: "El asistente no ha respondido nada. Vuelve a enviar tu mensaje o dilo de otra forma.",
+    unreadableCall: "No se pudo leer esta solicitud.",
+    notDone: "No se ha podido hacer.",
+    conversation: "Conversación",
+  },
+});
 
 /**
  * Time left to the page between two tools of the same answer (ms): "wear the cape and take
@@ -141,6 +195,7 @@ const BETWEEN_TOOLS = 80;
  * what they did. `state` tells where the workshop stands; it is read when a message leaves.
  */
 export function useAssistant(handlers: AssistantHandlers, state: () => AssistantState) {
+  const language = useLanguage();
   const live = useRef(handlers);
   useEffect(() => {
     live.current = handlers;
@@ -157,7 +212,7 @@ export function useAssistant(handlers: AssistantHandlers, state: () => Assistant
       const tool = toolCall.toolName as AssistantTool;
       const fail = (errorText: string) => addToolOutput({ tool, toolCallId: toolCall.toolCallId, state: "output-error", errorText });
       const input = assistantInputs[tool]?.safeParse(toolCall.input);
-      if (!input?.success) return void fail("Cette demande n'a pas pu être lue.");
+      if (!input?.success) return void fail(tr(T).unreadableCall);
       // Not awaited: the chat waits for this very callback to hand it the output (AI SDK: chatbot tool usage).
       queue.current = queue.current.then(async () => {
         try {
@@ -165,7 +220,7 @@ export function useAssistant(handlers: AssistantHandlers, state: () => Assistant
           const run = live.current[tool] as (input: unknown) => unknown;
           addToolOutput({ tool, toolCallId: toolCall.toolCallId, output: (await run(input.data)) ?? "fait" });
         } catch (e) {
-          fail(e instanceof Error ? e.message : "Cela n'a pas pu être fait.");
+          fail(e instanceof Error ? e.message : tr(T).notDone);
         }
         await new Promise((resolve) => setTimeout(resolve, BETWEEN_TOOLS));
       });
@@ -202,10 +257,10 @@ export function useAssistant(handlers: AssistantHandlers, state: () => Assistant
     working,
     /** Why the last message got no answer, in words for the user. */
     error: error
-      ? (ERRORS[error.message] ?? "L'assistant n'a pas répondu. Réessayez dans un instant.")
+      ? (T[language].errors[error.message.trim()] ?? T[language].failed)
       : // The model sometimes answers nothing at all: said, rather than left as a silence.
         status === "ready" && last?.role === "user"
-        ? "L'assistant n'a rien répondu. Renvoyez votre message, ou dites-le autrement."
+        ? T[language].silent
         : null,
     send: (text: string) => {
       if (!text.trim() || busy) return;
