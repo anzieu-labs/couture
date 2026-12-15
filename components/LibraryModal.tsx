@@ -101,6 +101,33 @@ const T = messages({
     body: (cm: number, gender: string) => `${gender} · ${cm} cm`,
     genders: { man: "hombre", woman: "mujer" },
   },
+  de: {
+    title: "Meine Bibliothek",
+    close: "Schließen",
+    tabs: { projects: "Projekte", patterns: "Schnittmuster", textiles: "Stoffe", morphologies: "Figuren", embroideries: "Stickereien" },
+    empty: {
+      projects: "Kein Projekt: Die Schaltfläche Speichern der Insel bewahrt das laufende auf, mit Schnittmuster, Stoff, Stickerei und Figur.",
+      patterns: "Kein Schnittmuster: Die, die Sie zeichnen, ändern oder speichern, landen hier.",
+      textiles: "Kein Stoff: Im Tab Stoff kann der eigene Stoff in Ihren Stoffen gespeichert werden.",
+      morphologies: "Keine Figur: Speichern Sie die der Puppe, oben oder im Tab Figur.",
+      embroideries: "Keine Stickerei: Jedes im Tab Stickerei gestickte Bild landet hier.",
+    },
+    open: "Laden",
+    rename: "Umbenennen",
+    save: "Speichern",
+    cancel: "Abbrechen",
+    remove: "Löschen",
+    confirm: (name: string) => `„${name}“ löschen? Das kann nicht rückgängig gemacht werden.`,
+    saveMorph: "Aktuelle Figur speichern",
+    saveAsNew: "Als neu speichern",
+    updateMorph: (name: string) => `Aktualisieren: „${name}“`,
+    morphName: "Name der Figur",
+    defaultMorph: "Meine Figur",
+    updated: (date: string) => `geändert am ${date}`,
+    pieces: (n: number) => `${n} Teil${n === 1 ? "" : "e"}`,
+    body: (cm: number, gender: string) => `${gender} · ${cm} cm`,
+    genders: { man: "Mann", woman: "Frau" },
+  },
 });
 
 interface Props {

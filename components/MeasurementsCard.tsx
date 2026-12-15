@@ -51,6 +51,14 @@ const T = messages({
     pinned: "Valor fijado — haz clic para liberarlo",
     release: (what: string) => `Liberar ${what}`,
   },
+  de: {
+    labels: { stature: "Körpergröße", bust: "Brust", waist: "Taille", hips: "Hüfte" },
+    fitting: "Figur wird angepasst…",
+    saturated: "Wert außerhalb der Reichweite der Anpassungen: Ändern Sie auch Statur oder Muskeln.",
+    help: (symbol: string) => `In ${symbol}. Geben Sie einen Wert ein, um ihn zu fixieren; der Körper passt sich an, auch wenn Sie die Silhouette ändern.`,
+    pinned: "Fixierter Wert — klicken zum Lösen",
+    release: (what: string) => `Lösen: ${what}`,
+  },
 });
 
 /** Measurements, readable and editable: typing a girth pins it and the body is fitted to it. */

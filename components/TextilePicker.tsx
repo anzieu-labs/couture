@@ -80,6 +80,21 @@ const T = messages({
     library: "Biblioteca",
     forget: (name: string) => `Eliminar «${name}» de mis telas`,
   },
+  de: {
+    back: "Zurück zum Atelier",
+    backShort: "Zurück",
+    title: "Stoff wählen",
+    search: "Stoff suchen…",
+    searchLabel: "Stoff suchen",
+    intro: "Sein Aussehen und seine Mechanik: Gewicht, Steifigkeit, Dehnung. Das Kleidungsstück wird darin neu genäht.",
+    none: (q: string) => `Kein Stoff der Bibliothek passt zu „${q}“.`,
+    own: "Selbst einstellen: Gewicht, Dicke, Steifigkeit, Dehnung.",
+    current: "Aktuell",
+    addCustom: "Eigenen Stoff hinzufügen",
+    mine: "Meine Stoffe",
+    library: "Bibliothek",
+    forget: (name: string) => `„${name}“ aus meinen Stoffen löschen`,
+  },
 });
 
 /**

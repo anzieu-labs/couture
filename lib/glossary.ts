@@ -446,7 +446,7 @@ for (const term of GLOSSARY) {
   const other = GLOSSARY_TEXT[term.id];
   if (!other) continue;
   const of = (e: (typeof other)["en"]) => ({ title: e.title, match: e.match, text: e.text, note: e.note ?? term.note });
-  localized(term, { en: of(other.en), es: of(other.es) });
+  localized(term, { en: of(other.en), es: of(other.es), de: of(other.de) });
 }
 
 const BY_ID = new Map(GLOSSARY.map((t) => [t.id, t]));

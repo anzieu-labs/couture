@@ -50,6 +50,22 @@ const W = messages({
     next: (tile: string) => `sigue: ${tile}`,
     order: (more: boolean) => `Orden de montaje${more ? " (continuación)" : ""}`,
   },
+  de: {
+    print: (n: number) => `1. Drucken Sie die ${n} Seiten mit 100 % („tatsächliche Größe“, nicht an Seite anpassen), im Hochformat.`,
+    grey: " Die grauen Felder der Übersicht sind leer: Sie werden nicht gedruckt.",
+    check: (side: string) => `2. Prüfen Sie das Testquadrat unten: Es muss genau ${side} Seitenlänge messen.`,
+    trim: "3. Schneiden Sie jede Seite am Rahmen entlang, an ihrem rechten und unteren Rand.",
+    join: (a: string, b: string) => `4. Legen Sie jede geschnittene Seite auf die nächste, Schnittkante auf den Rahmen (die Dreiecke bilden Rauten): ${a} auf ${b}… Reihe für Reihe, dann die Reihen zusammen.`,
+    lines: "Durchgezogene Linie: schneiden. Striche: nähen. Knipsmarken: von Teil zu Teil aufeinanderlegen (doppelt am Rücken).",
+    numbered: (pages: number[]) => `Jedes Teil trägt eine Nummer, gezeigt in der Übersicht unten und in der Nähreihenfolge (Seite${pages.length > 1 ? "n" : ""} ${pages.join(", ")}).`,
+    square: "Testquadrat",
+    scale: "Maßstab 1:1",
+    pages: (n: number, paper: string, plan: string) => `${n} ${paper} Seiten (${plan} Übersicht)`,
+    board: (size: string) => `Blatt ${size}`,
+    tile: (row: string, col: string) => `Reihe ${row} · Spalte ${col}`,
+    next: (tile: string) => `weiter: ${tile}`,
+    order: (more: boolean) => `Nähreihenfolge${more ? " (Fortsetzung)" : ""}`,
+  },
 });
 import type { P2 } from "../curves";
 import { testSquareLabel, type Prim, type Role, type Sheet } from "../sheet";
@@ -459,8 +475,8 @@ function assemble(pages: Page[], title: string, paper: { w: number; h: number })
 }
 
 // In the language of the page (lib/i18n).
-localized(PAPERS.letter as { label: string; size: string }, { en: { label: "US Letter", size: "8.5 × 11 in" }, es: { label: "Carta EE. UU.", size: "8,5 × 11 pulg" } });
-localized(PAPERS.legal as { label: string; size: string }, { en: { label: "US Legal", size: "8.5 × 14 in" }, es: { label: "Oficio EE. UU.", size: "8,5 × 14 pulg" } });
-localized(PAPERS.tabloid as { label: string; size: string }, { en: { label: "Tabloid", size: "11 × 17 in" }, es: { label: "Tabloide", size: "11 × 17 pulg" } });
-localized(PAPERS.a4 as { label: string; size: string }, { en: { label: "A4", size: "21 × 29.7 cm" }, es: { label: "A4", size: "21 × 29,7 cm" } });
-localized(PAPERS.a3 as { label: string; size: string }, { en: { label: "A3", size: "29.7 × 42 cm" }, es: { label: "A3", size: "29,7 × 42 cm" } });
+localized(PAPERS.letter as { label: string; size: string }, { en: { label: "US Letter", size: "8.5 × 11 in" }, es: { label: "Carta EE. UU.", size: "8,5 × 11 pulg" }, de: { label: "US Letter", size: "8,5 × 11 Zoll" } });
+localized(PAPERS.legal as { label: string; size: string }, { en: { label: "US Legal", size: "8.5 × 14 in" }, es: { label: "Oficio EE. UU.", size: "8,5 × 14 pulg" }, de: { label: "US Legal", size: "8,5 × 14 Zoll" } });
+localized(PAPERS.tabloid as { label: string; size: string }, { en: { label: "Tabloid", size: "11 × 17 in" }, es: { label: "Tabloide", size: "11 × 17 pulg" }, de: { label: "Tabloid", size: "11 × 17 Zoll" } });
+localized(PAPERS.a4 as { label: string; size: string }, { en: { label: "A4", size: "21 × 29.7 cm" }, es: { label: "A4", size: "21 × 29,7 cm" }, de: { label: "A4", size: "21 × 29,7 cm" } });
+localized(PAPERS.a3 as { label: string; size: string }, { en: { label: "A3", size: "29.7 × 42 cm" }, es: { label: "A3", size: "29,7 × 42 cm" }, de: { label: "A3", size: "29,7 × 42 cm" } });

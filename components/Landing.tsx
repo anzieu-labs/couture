@@ -3,13 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, type CSSProperties, type ReactNode } from "react";
-import { LANGUAGES, messages, type Language } from "@/lib/i18n";
+import { messages } from "@/lib/i18n";
 import dress from "@/public/garments/dress-femme.webp";
 import longskirt from "@/public/garments/longskirt-femme.webp";
 import trousers from "@/public/garments/trousers-femme.webp";
 import tshirt from "@/public/garments/tshirt-homme.webp";
 import { useLanguage, useT } from "./hooks/useT";
-import { setSettings } from "./hooks/useSettings";
+import { LanguageSelect } from "./LanguageSelect";
 
 /**
  * The landing page (app/page.tsx): "la table de coupe". A tape measure, then the workshop's
@@ -54,8 +54,8 @@ const T = messages({
     pocketQ: "« Une poche, ici. »",
     pocketH: "Poches, fermoirs, ceintures",
     pocketP: "Posés sur le patron, vus en volume.",
-    hello: ["Bonjour.", "Hello.", "Hola."],
-    languagesH: "En trois langues",
+    hello: ["Bonjour.", "Hello.", "Hola.", "Hallo."],
+    languagesH: "En quatre langues",
     languagesP: "L'atelier, les notices et l'assistant. Centimètres ou pouces.",
     keepQ: "« Et si je reviens demain ? »",
     keepH: "Tout est gardé sur votre compte",
@@ -104,8 +104,8 @@ const T = messages({
     pocketQ: "“A pocket, here.”",
     pocketH: "Pockets, clasps, waistbands",
     pocketP: "Placed on the pattern, seen in 3D.",
-    hello: ["Bonjour.", "Hello.", "Hola."],
-    languagesH: "In three languages",
+    hello: ["Bonjour.", "Hello.", "Hola.", "Hallo."],
+    languagesH: "In four languages",
     languagesP: "The workshop, the instructions and the assistant. Centimetres or inches.",
     keepQ: "“What if I come back tomorrow?”",
     keepH: "Everything is kept on your account",
@@ -154,8 +154,8 @@ const T = messages({
     pocketQ: "«Un bolsillo, aquí.»",
     pocketH: "Bolsillos, cierres, cinturillas",
     pocketP: "Colocados en el patrón, vistos en 3D.",
-    hello: ["Bonjour.", "Hello.", "Hola."],
-    languagesH: "En tres idiomas",
+    hello: ["Bonjour.", "Hello.", "Hola.", "Hallo."],
+    languagesH: "En cuatro idiomas",
     languagesP: "El taller, las instrucciones y el asistente. Centímetros o pulgadas.",
     keepQ: "«¿Y si vuelvo mañana?»",
     keepH: "Todo se guarda en tu cuenta",
@@ -168,6 +168,56 @@ const T = messages({
     order: ["Coser las pinzas", "Unir los hombros", "Montar las mangas", "Cerrar los costados", "Hacer los dobladillos"],
     end: "La mesa está lista.",
     endP: "Gratis, sin cuenta. Inicia sesión con anzieu para guardarlo todo.",
+  },
+  de: {
+    open: "Atelier öffnen",
+    language: "Sprache",
+    title: ["Das Kleidungsstück, am Körper, ", "vor", " dem ersten Scherenschnitt."],
+    lede: "Schnittmuster nach Ihren Maßen, in 3D in Ihrem Stoff anprobiert, gedruckt mit Nähanleitung.",
+    free: "Kostenlos, ohne Konto, nichts zu installieren.",
+    fitQ: "„Steht mir das?“",
+    fitH: "Probieren Sie es an Ihrem eigenen Körper.",
+    fitP: "Die Puppe übernimmt Ihre Maße. Das Kleidungsstück wird darauf genäht, der Stoff fällt und knittert in Echtzeit. Lassen Sie sie gehen, sitzen, laufen.",
+    poses: ["Stehend", "Gehend", "Sitzend", "Hockend", "Laufend"],
+    dressAlt: "Jerseykleid an der 3D-Puppe",
+    catalogueQ: "„Ich kann keinen Schnitt konstruieren.“",
+    catalogueH: "Sechzehn sind schon konstruiert.",
+    catalogueP: "T-Shirts, Kleid, Röcke, Hosen, Cape, Bauchtasche, Kissen… nach Aldrichs Regeln: Abnäher, rechte Winkel, die richtige Bewegungszugabe.",
+    trousersAlt: "Hose",
+    tshirtAlt: "T-Shirt",
+    skirtAlt: "Langer Rock",
+    fabricQ: "„Und in meinem Stoff?“",
+    fabricH: "Zehn Stoffe, alle einstellbar",
+    fabricP: "Jersey, Leinen, Denim, Samt… Farbe, Druck, Gewicht, Fall.",
+    priceQ: "„Kostet das etwas?“",
+    priceA: "Nein.",
+    priceP: "Alles ist kostenlos, ohne Abo. Ein Konto bewahrt nur Ihre Arbeit auf.",
+    editQ: "„Es fehlen zwei Zentimeter.“",
+    editH: "Flach ändern, getragen sehen.",
+    editP: "Einen Punkt verschieben, eine Kurve glätten, einen Abnäher hinzufügen: Das Kleidungsstück wird sofort neu genäht.",
+    sketchQ: "„Ich habe nur eine Skizze.“",
+    sketchH: "Das genügt.",
+    sketchP: "Machen Sie ein Foto: Der Assistent zeichnet daraus ein Schnittmuster nach den Regeln des Katalogs, zieht es der Puppe an und beantwortet Ihre Nähfragen. Einfach anmelden.",
+    embroideryQ: "„Liest meine Maschine die Datei?“",
+    embroideryH: "Ja, in ihrem eigenen Format",
+    embroideryP: "Brother, Janome, Bernina, Pfaff, Singer… Rahmen geprüft.",
+    pocketQ: "„Eine Tasche, hier.“",
+    pocketH: "Taschen, Verschlüsse, Bünde",
+    pocketP: "Auf dem Schnittmuster platziert, in 3D gesehen.",
+    hello: ["Bonjour.", "Hello.", "Hola.", "Hallo."],
+    languagesH: "In vier Sprachen",
+    languagesP: "Das Atelier, die Anleitungen und der Assistent. Zentimeter oder Zoll.",
+    keepQ: "„Und wenn ich morgen wiederkomme?“",
+    keepH: "Alles bleibt in Ihrem Konto",
+    keepCard: "Sommerkleid",
+    keepCardSub: "Jersey · Stickerei · meine Figur",
+    printQ: "„Und dann, wie nähe ich es zusammen?“",
+    printH: "Sie drucken, die Anleitung kommt mit.",
+    printP: "PDF zum Zusammenkleben auf A4 oder Letter mit Testquadrat, SVG für den Beamer, DXF für Schnittsoftware. Nummerierte Teile, Knipsmarken, Fadenläufe und die Nähreihenfolge Schritt für Schritt.",
+    orderH: "Nähreihenfolge",
+    order: ["Abnäher nähen", "Schultern schließen", "Ärmel einsetzen", "Seiten schließen", "Saum"],
+    end: "Der Tisch ist gedeckt.",
+    endP: "Kostenlos, ohne Konto. Melden Sie sich mit anzieu an, um alles zu behalten.",
   },
 });
 
@@ -206,28 +256,6 @@ function Question({ children, className = "text-[#5c574f]" }: { children: ReactN
   return <p className={`font-serif text-lg italic leading-snug ${className}`}>{children}</p>;
 }
 
-function LanguagePicker() {
-  const t = useT(T);
-  const language = useLanguage();
-  return (
-    <div className="inline-flex gap-1 rounded-full border border-line p-1" role="group" aria-label={t.language}>
-      {(Object.keys(LANGUAGES) as Language[]).map((l) => (
-        <button
-          key={l}
-          type="button"
-          lang={l}
-          title={LANGUAGES[l]}
-          onClick={() => setSettings({ language: l })}
-          aria-pressed={language === l}
-          className="min-h-9 min-w-10 rounded-full px-3 text-xs font-medium uppercase text-muted transition-colors hover:text-ink aria-pressed:bg-ink aria-pressed:text-white"
-        >
-          {l}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export default function Landing() {
   const t = useT(T);
   const language = useLanguage();
@@ -240,7 +268,7 @@ export default function Landing() {
       <header className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-8">
         <span className="font-serif text-[28px] leading-none">Couture</span>
         <div className="flex items-center gap-3">
-          <LanguagePicker />
+          <LanguageSelect label={t.language} />
           <Link href="/atelier" className="hidden rounded-full bg-ink px-5 py-3 text-sm sm:inline-flex font-semibold text-white transition-opacity hover:opacity-90">
             {t.open}
           </Link>
@@ -265,7 +293,7 @@ export default function Landing() {
       <TapeMeasure />
 
       <section style={MAT}>
-        <div className="mx-auto grid max-w-[1320px] grid-cols-1 gap-[18px] px-4 pb-24 pt-14 sm:grid-cols-2 sm:px-8 lg:auto-rows-[280px] lg:grid-cols-4">
+        <div className="mx-auto grid max-w-[1320px] grid-cols-1 gap-[18px] px-4 pb-24 pt-14 sm:grid-cols-2 sm:px-8 lg:auto-rows-[minmax(280px,auto)] lg:grid-cols-4">
           {/* Will it suit me: the dress on the mannequin (the tile is the render's own background). */}
           <Tile className="min-h-[600px] overflow-hidden bg-[#e5e2db] sm:col-span-2 lg:row-span-2 lg:min-h-0">
             <Image src={dress} alt={t.dressAlt} priority className="absolute -right-6 bottom-0 h-[62%] w-auto lg:-right-4 lg:top-1.5 lg:h-[570px]" />
@@ -371,14 +399,16 @@ export default function Landing() {
             </div>
           </Tile>
 
-          {/* Three languages. */}
+          {/* Four languages. */}
           <Tile className="flex min-h-[260px] flex-col justify-between bg-panel p-[22px] lg:rotate-[.8deg]">
-            <p className="font-serif text-[42px] leading-[1.02]">
+            <p className="font-serif text-[36px] leading-[1.02]">
               <span lang="fr">{t.hello[0]}</span>
               <br />
               <i lang="en">{t.hello[1]}</i>
               <br />
               <span lang="es">{t.hello[2]}</span>
+              <br />
+              <i lang="de">{t.hello[3]}</i>
             </p>
             <div>
               <h2 className="font-semibold">{t.languagesH}</h2>
@@ -423,7 +453,7 @@ export default function Landing() {
         <p className="mt-3 text-sm text-[#5c574f]">{t.endP}</p>
         <p className="mt-16 flex flex-wrap justify-between gap-3 border-t border-line pt-5 text-[13px] text-[#5c574f]">
           <span>Couture · couture.anzieu.com</span>
-          <span>Français · English · Español</span>
+          <span>Français · English · Español · Deutsch</span>
         </p>
       </footer>
     </div>

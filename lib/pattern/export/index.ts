@@ -42,6 +42,15 @@ const W = messages({
     order: "Orden de montaje",
     divided: (k: string) => `dimensiones ÷${k}`,
   },
+  de: {
+    mini: (k: string) => `(Mini ÷${k})`,
+    miniNote: (k: string, least: string) => `Mini-Schnittmuster: Maße ÷${k}, Zugaben ebenso verschmälert (${least} mindestens)`,
+    onFold: " (im Bruch)",
+    pieces: (list: string) => `Teile: ${list}`,
+    scale: "Maßstab 1:1 — mit 100 % drucken",
+    order: "Nähreihenfolge",
+    divided: (k: string) => `Maße ÷${k}`,
+  },
 });
 const num = (k: number) => k.toLocaleString(LOCALE[currentLanguage()]);
 

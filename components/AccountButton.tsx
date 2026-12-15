@@ -9,6 +9,7 @@ const T = messages({
   fr: { library: "Ma bibliothèque", signIn: "Se connecter", signOut: "Se déconnecter", unavailable: "La connexion n'est pas encore configurée.", saved: "Votre atelier est enregistré sur ce compte." },
   en: { library: "My library", signIn: "Sign in", signOut: "Sign out", unavailable: "Signing in is not set up yet.", saved: "Your workshop is saved to this account." },
   es: { library: "Mi biblioteca", signIn: "Iniciar sesión", signOut: "Cerrar sesión", unavailable: "El inicio de sesión aún no está configurado.", saved: "Tu taller se guarda en esta cuenta." },
+  de: { library: "Meine Bibliothek", signIn: "Anmelden", signOut: "Abmelden", unavailable: "Die Anmeldung ist noch nicht eingerichtet.", saved: "Ihr Atelier wird in diesem Konto gespeichert." },
 });
 
 /** Signed out: the one call to sign in, in ink, at the top right of the workshop — never more insistent than that. */

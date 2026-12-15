@@ -107,5 +107,5 @@ fn fitColor(value: f32, fp: FitParams) -> vec3f {
 `;
 
 // In the language of the page (lib/i18n).
-localized(FIT_SCALES.tension, { en: { label: "Tension" }, es: { label: "Tensión" } });
-localized(FIT_SCALES.stretch, { en: { label: "Stretch" }, es: { label: "Estiramiento" } });
+localized(FIT_SCALES.tension, { en: { label: "Tension" }, es: { label: "Tensión" }, de: { label: "Spannung" } });
+localized(FIT_SCALES.stretch, { en: { label: "Stretch" }, es: { label: "Estiramiento" }, de: { label: "Dehnung" } });

@@ -17,6 +17,11 @@ const W = messages({
     allowances: (seam: string, hem: string) => `Márgenes ${seam} · dobladillos ${hem} incluidos`,
     cut: (n: number, how: "fold" | "mirror" | null) => `Cortar ×${n}${how === "fold" ? " al doblez" : how === "mirror" ? " en espejo" : ""}`,
   },
+  de: {
+    none: "Ohne Nahtzugaben",
+    allowances: (seam: string, hem: string) => `Zugaben ${seam} · Säume ${hem} inbegriffen`,
+    cut: (n: number, how: "fold" | "mirror" | null) => `Zuschneiden ×${n}${how === "fold" ? " im Bruch" : how === "mirror" ? " als gespiegeltes Paar" : ""}`,
+  },
 });
 import { distanceToPolyline, polylineLength, type P2 } from "./curves";
 import { seamKinds, type Edge, type EdgeAllowance, type Pattern, type Piece } from "./types";

@@ -19,6 +19,12 @@ const ERRORS = messages({
     degenerate: "Los contornos del archivo son demasiado pequeños o degenerados para hacer piezas con ellos.",
     piece: "Pieza",
   },
+  de: {
+    binary: "Diese Datei ist keine Text-DXF (ASCII). Binäre DXF-Dateien werden nicht gelesen.",
+    none: "Kein Teil gefunden: Die Datei hat keinen geschlossenen Umriss (Ebene 1 oder 14 einer AAMA-/ASTM-DXF).",
+    degenerate: "Die Umrisse der Datei sind zu klein oder entartet, um daraus Teile zu machen.",
+    piece: "Teil",
+  },
 });
 import type { P2 } from "../curves";
 import { shapeOf, type FreePattern, type FreePiece } from "../free";

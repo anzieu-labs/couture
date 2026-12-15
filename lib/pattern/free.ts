@@ -559,5 +559,6 @@ export function copyFree(pattern: Pattern, m: BodyMeasures): FreePattern {
   localized(ZONES, {
     en: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "en")])) as Record<Zone, string>,
     es: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "es")])) as Record<Zone, string>,
+    de: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "de")])) as Record<Zone, string>,
   });
 }

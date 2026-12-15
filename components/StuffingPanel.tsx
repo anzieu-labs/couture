@@ -24,6 +24,11 @@ const T = messages({
     amount: "Cantidad",
     note: "Al 100 %, las caras están llenas sin que la tela se estire; por encima, se tensa (mapa «Tensión» en la vista 3D). El peso es el del relleno que hay que comprar.",
   },
+  de: {
+    filling: "Füllung",
+    amount: "Menge",
+    note: "Bei 100 % sind die Flächen voll, ohne dass sich der Stoff dehnt; darüber wird er straff (die Karte „Spannung“ in der 3D-Ansicht). Das Gewicht ist das der zu kaufenden Füllung.",
+  },
 });
 
 interface Props {

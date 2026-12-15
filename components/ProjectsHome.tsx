@@ -21,6 +21,11 @@ const T = messages({
     fileFormats: "DXF (AAMA / ASTM)",
     unreadable: "Ce fichier ne peut pas être lu.",
     rename: "Renommer",
+    share: "Partager",
+    shared: "Lien copié",
+    copyLink: "Copiez ce lien :",
+    shareFailed: "Le lien n'a pas pu être créé.",
+    shareTitle: "Copier un lien : la personne qui l'ouvre reçoit une copie de ce projet, l'original reste le vôtre.",
     remove: "Supprimer",
     confirm: (name: string) => `Supprimer le projet « ${name} » ? Ce n'est pas réversible.`,
     title: "Mes projets",
@@ -41,6 +46,11 @@ const T = messages({
     fileFormats: "DXF (AAMA / ASTM)",
     unreadable: "This file cannot be read.",
     rename: "Rename",
+    share: "Share",
+    shared: "Link copied",
+    copyLink: "Copy this link:",
+    shareFailed: "The link could not be made.",
+    shareTitle: "Copy a link: whoever opens it gets a copy of this project; the original stays yours.",
     remove: "Delete",
     confirm: (name: string) => `Delete the project “${name}”? This cannot be undone.`,
     title: "My projects",
@@ -61,6 +71,11 @@ const T = messages({
     fileFormats: "DXF (AAMA / ASTM)",
     unreadable: "No se puede leer este archivo.",
     rename: "Renombrar",
+    share: "Compartir",
+    shared: "Enlace copiado",
+    copyLink: "Copia este enlace:",
+    shareFailed: "No se ha podido crear el enlace.",
+    shareTitle: "Copiar un enlace: quien lo abra recibe una copia de este proyecto; el original sigue siendo tuyo.",
     remove: "Eliminar",
     confirm: (name: string) => `¿Eliminar el proyecto «${name}»? No se puede deshacer.`,
     title: "Mis proyectos",
@@ -73,6 +88,31 @@ const T = messages({
     fromAssistant: "Describiéndolo al asistente",
     empty: "Ningún proyecto por ahora.",
     guest: "Inicia sesión para guardar tus proyectos de una visita a otra.",
+  },
+  de: {
+    close: "Schließen",
+    settings: "Einstellungen",
+    fromFile: "Durch Import einer Schnittmusterdatei",
+    fileFormats: "DXF (AAMA / ASTM)",
+    unreadable: "Diese Datei kann nicht gelesen werden.",
+    rename: "Umbenennen",
+    share: "Teilen",
+    shared: "Link kopiert",
+    copyLink: "Kopieren Sie diesen Link:",
+    shareFailed: "Der Link konnte nicht erstellt werden.",
+    shareTitle: "Einen Link kopieren: Wer ihn öffnet, erhält eine Kopie dieses Projekts; das Original bleibt Ihres.",
+    remove: "Löschen",
+    confirm: (name: string) => `Projekt „${name}“ löschen? Das kann nicht rückgängig gemacht werden.`,
+    title: "Meine Projekte",
+    worn: "In Arbeit",
+    updated: (d: string) => `Geändert am ${d}`,
+    drawn: "Gezeichnetes Schnittmuster",
+    start: "Beginnen",
+    startNote: "Ein Projekt vereint Figur, Schnittmuster, Stoff und Stickerei dessen, was Sie nähen, unter einem Namen.",
+    fromCatalogue: "Aus einem Kleidungsstück des Katalogs",
+    fromAssistant: "Durch Beschreibung für den Assistenten",
+    empty: "Noch kein Projekt.",
+    guest: "Melden Sie sich an, um Ihre Projekte von einem Besuch zum nächsten zu behalten.",
   },
 });
 
@@ -91,6 +131,8 @@ interface Props {
   onImport: (text: string) => void;
   onRename: (id: string, name: string) => void;
   onRemove: (id: string) => void;
+  /** A copy of the project kept to be shared: answers its link (Studio.tsx). */
+  onShare: (project: MyProject) => Promise<string>;
   /** Back to the workshop as it is (its close button, Escape, a click beside it). */
   onResume: () => void;
 }
@@ -100,7 +142,10 @@ interface Props {
  * new one to start, from the catalogue, a drawing or the assistant. The workshop opens on a
  * project; its "Mes projets" button in the island comes back here (Studio.tsx).
  */
-export function ProjectsHome({ account, open, projects, current, onOpen, onStart, onImport, onRename, onRemove, onResume }: Props) {
+/** A round icon button on a project card. */
+const ICON = "grid size-8 place-items-center rounded-full bg-white/95 shadow-sm transition-colors hover:bg-ink hover:text-white disabled:opacity-60";
+
+export function ProjectsHome({ account, open, projects, current, onOpen, onStart, onImport, onRename, onRemove, onShare, onResume }: Props) {
   const language = useLanguage();
   const t = T[language];
   const { saving, status } = useAccount();
@@ -113,6 +158,19 @@ export function ProjectsHome({ account, open, projects, current, onOpen, onStart
   const commitRename = () => {
     if (renaming && renaming.name.trim()) onRename(renaming.id, renaming.name);
     setRenaming(null);
+  };
+  // A project shared: its link being made, then copied (or not made), told on its button a moment.
+  const [sharing, setSharing] = useState<{ id: string; state: "busy" | "done" | "failed"; url?: string } | null>(null);
+  const share = async (p: MyProject) => {
+    setSharing({ id: p.id, state: "busy" });
+    try {
+      const url = await onShare(p);
+      await navigator.clipboard.writeText(url).catch(() => window.prompt(t.copyLink, url));
+      setSharing({ id: p.id, state: "done", url });
+    } catch {
+      setSharing({ id: p.id, state: "failed" });
+    }
+    setTimeout(() => setSharing((s) => (s?.id === p.id && s.state !== "busy" ? null : s)), 2500);
   };
   const date = (ms: number) => new Date(ms).toLocaleDateString(LOCALE[language], { day: "numeric", month: "long" });
 
@@ -284,16 +342,39 @@ export function ProjectsHome({ account, open, projects, current, onOpen, onStart
                 )}
                 {/* On hover (or keyboard focus): rename it, or delete it, after asking. */}
                 {renaming?.id !== p.id && (
-                  <div className="absolute right-3 top-3 flex gap-1 opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100">
-                    <button type="button" onClick={() => setRenaming({ id: p.id, name: p.name })} className="rounded-full bg-white/95 px-3 py-1 text-xs font-medium shadow-sm transition-colors hover:bg-ink hover:text-white">
-                      {t.rename}
+                  <div className={`absolute right-3 top-3 flex gap-1 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 ${sharing?.id === p.id ? "opacity-100" : "opacity-0"}`}>
+                    {sharing?.id === p.id && sharing.state !== "busy" && (
+                      <span role="status" className={`self-center rounded-full bg-white/95 px-2.5 py-1 text-xs font-medium shadow-sm ${sharing.state === "failed" ? "text-[#b2442f]" : ""}`}>
+                        {sharing.state === "done" ? t.shared : t.shareFailed}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void share(p)}
+                      disabled={sharing?.id === p.id && sharing.state === "busy"}
+                      title={t.shareTitle}
+                      aria-label={t.share}
+                      className={ICON}
+                    >
+                      <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M10 12.5V3M6.5 6.5 10 3l3.5 3.5M5 10H4v7h12v-7h-1" />
+                      </svg>
+                    </button>
+                    <button type="button" onClick={() => setRenaming({ id: p.id, name: p.name })} title={t.rename} aria-label={t.rename} className={ICON}>
+                      <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M13.5 3.5 16.5 6.5 7 16H4v-3z M11.5 5.5l3 3" />
+                      </svg>
                     </button>
                     <button
                       type="button"
                       onClick={() => window.confirm(t.confirm(p.name)) && onRemove(p.id)}
-                      className="rounded-full bg-white/95 px-3 py-1 text-xs font-medium text-[#b2442f] shadow-sm transition-colors hover:bg-[#b2442f] hover:text-white"
+                      title={t.remove}
+                      aria-label={t.remove}
+                      className={`${ICON} text-[#b2442f] hover:!bg-[#b2442f]`}
                     >
-                      {t.remove}
+                      <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M3.5 5.5h13M8 5.5V3.5h4v2M5.5 5.5l.8 11h7.4l.8-11M8.5 8.5v5.5M11.5 8.5v5.5" />
+                      </svg>
                     </button>
                   </div>
                 )}

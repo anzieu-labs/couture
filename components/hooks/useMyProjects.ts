@@ -52,6 +52,8 @@ export interface ProjectEmbroidery {
   chosen: Record<number, ThreadColor>;
   placement: EmbroideryPlacement | null;
   onGarment: boolean;
+  /** Where its image is read when it is not one of the account's: a project shared (app/api/share). */
+  imageUrl?: string;
 }
 
 /** Everything of a project but its name: what the workshop shows, and is compared with what was saved. */

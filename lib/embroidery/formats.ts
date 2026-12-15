@@ -409,4 +409,4 @@ function writeXxx(design: Design): Uint8Array {
 }
 
 // In the language of the page (lib/i18n).
-localized(FORMATS.dst, { en: { label: "DST (Tajima, universal, no colours)" }, es: { label: "DST (Tajima, universal, sin colores)" } });
+localized(FORMATS.dst, { en: { label: "DST (Tajima, universal, no colours)" }, es: { label: "DST (Tajima, universal, sin colores)" }, de: { label: "DST (Tajima, universell, ohne Farben)" } });

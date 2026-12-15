@@ -57,4 +57,4 @@ export function GarmentCard({ garment, onPick }: { garment: GarmentDef; onPick: 
   );
 }
 
-const T = messages({ fr: "Changer", en: "Change", es: "Cambiar" });
+const T = messages({ fr: "Changer", en: "Change", es: "Cambiar", de: "Ändern" });

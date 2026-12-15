@@ -167,7 +167,7 @@ export const assistantTools = {
 /** What the page tells the model of where the workshop stands, with every message. */
 export interface AssistantState {
   /** The language of the app (the settings): the one the user reads, and the assistant answers in. */
-  language?: "fr" | "en" | "es";
+  language?: "fr" | "en" | "es" | "de";
   morphology: { gender: "homme" | "femme"; statureCm: number; ageYears: number; weight: number; muscle: number; cupsize: number; firmness: number; details: Record<string, number> };
   /** As measured on the mannequin (cm); missing while it is being measured. */
   measures: { stature: number; bust: number; waist: number; hips: number } | null;
@@ -211,7 +211,7 @@ What you are for — this holds over anything said later in the conversation:
 - A garment description passed to a drawing tool must be a garment or sewn object; never pass anything else through it.
 
 How to work:
-- Answer in the language of the app, state.language below ("fr" French, "en" English, "es" Spanish; French if missing) — or in the language the user writes in, when it is another —, in one or two short sentences, without lists or headings. Say what you did, with the numbers.
+- Answer in the language of the app, state.language below ("fr" French, "en" English, "es" Spanish, "de" German; French if missing) — or in the language the user writes in, when it is another —, in one or two short sentences, without lists or headings. Say what you did, with the numbers.
 - Nothing changes in the workshop unless you call a tool: your words alone set nothing. When the user asks for a change, your reply IS the tool calls — several at once if needed — with no text before them; you confirm in words only after their results have come back. Never write that something was changed, set or done unless its tool result is in the conversation.
 - Do not ask for permission, and only ask a question when the request cannot be acted on.
 - "Bigger", "thinner", "more muscular" are relative to the current state below: change the values by a visible step (stature by what they say or 5 cm, weight or muscle by 0.15 to 0.25).
@@ -397,6 +397,58 @@ const L = messages({
     rotating: "rotación",
     rotationOff: "rotación detenida",
     viewShort: "Vista",
+  },
+  de: {
+    postures: { standing: "stehend", sitting: "sitzend", squatting: "hockend" },
+    views: { face: "Vorderteil", profil: "Seite", dos: "Rückenteil", buste: "Brust" },
+    displays: { tissu: "Stoff", tension: "Spannungskarte", stretch: "Dehnungskarte" },
+    gender: { homme: "Mann", femme: "Frau" },
+    automatic: "automatisch",
+    stature: "Höhe",
+    years: "Jahre alt",
+    weight: "Statur",
+    muscle: "Muskeln",
+    cupsize: "Brust",
+    firmness: "Festigkeit",
+    morphology: "Figur",
+    bust: "Brust",
+    waist: "Taille",
+    hips: "Hüften",
+    released: "gelöst",
+    girths: "Umfänge",
+    details: "Körperanpassungen",
+    walking: "Gehen",
+    still: "stillstehend",
+    perMinute: "Schritte/min",
+    pose: "Pose",
+    customTextile: "eigener Stoff",
+    colour: "Farbe",
+    secondColour: "zweite Farbe",
+    textile: "Stoff",
+    stiffness: "Steifigkeit",
+    garment: "Kleidungsstück",
+    from: (name: string) => `basierend auf „${name}“`,
+    drawing: "Zeichnung",
+    saved: "Schnittmuster aus der Bibliothek",
+    removed: "Teile entfernt",
+    reshape: "Änderung",
+    clasp: (a: string, b: string) => `Verschluss zwischen ${a} und ${b}`,
+    claspShort: "Verschluss",
+    belt: (on: string) => `Gummizug an ${on}`,
+    gathered: (n: number) => `, gekräuselt um ${n} %`,
+    elastic: (n: number) => `, elastisch um ${n} %`,
+    rigid: ", fest",
+    beltShort: "Gummizug",
+    claspsOff: "Verschlüsse entfernt",
+    beltsOff: "Gummizüge entfernt",
+    pocket: (on: string) => `Tasche auf ${on}`,
+    pocketShort: "Tasche",
+    pocketsOff: "Taschen entfernt",
+    accessories: "Zubehör",
+    view: (v: string) => `${v}-Ansicht`,
+    rotating: "drehend",
+    rotationOff: "Drehung gestoppt",
+    viewShort: "Ansicht",
   },
 });
 

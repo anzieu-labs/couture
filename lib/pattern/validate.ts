@@ -5,6 +5,7 @@ const ISSUES = messages({
   fr: { issue: (piece: string, what: string) => `${piece} : ${what}`, crosses: "le contour se recoupe.", reversed: "le contour est retourné.", short: "un bord est réduit à moins de 5 mm." },
   en: { issue: (piece: string, what: string) => `${piece}: ${what}`, crosses: "the outline crosses itself.", reversed: "the outline is turned inside out.", short: "an edge is shorter than 5 mm." },
   es: { issue: (piece: string, what: string) => `${piece}: ${what}`, crosses: "el contorno se cruza consigo mismo.", reversed: "el contorno está invertido.", short: "un borde mide menos de 5 mm." },
+  de: { issue: (piece: string, what: string) => `${piece}: ${what}`, crosses: "der Umriss kreuzt sich selbst.", reversed: "der Umriss ist nach innen gestülpt.", short: "eine Kante ist kürzer als 5 mm." },
 });
 import { polylineLength, type P2 } from "./curves";
 import type { Pattern, Piece } from "./types";

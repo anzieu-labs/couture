@@ -1,6 +1,6 @@
 import { messages, tr } from "../../i18n";
 
-const W = messages({ fr: "Ordre de montage :", en: "Sewing order:", es: "Orden de montaje:" });
+const W = messages({ fr: "Ordre de montage :", en: "Sewing order:", es: "Orden de montaje:", de: "Nähreihenfolge:" });
 import type { P2 } from "../curves";
 import { pieceBounds, type CutPiece } from "../markings";
 

@@ -73,6 +73,7 @@ const W = messages({
   fr: { fold: "PLI", foldTitle: (name: string) => `PLI · MILIEU ${name}`, grain: "DROIT-FIL", square: "carré test" },
   en: { fold: "FOLD", foldTitle: (name: string) => `FOLD · CENTRE ${name}`, grain: "STRAIGHT GRAIN", square: "test square" },
   es: { fold: "DOBLEZ", foldTitle: (name: string) => `DOBLEZ · CENTRO ${name}`, grain: "HILO RECTO", square: "cuadrado de prueba" },
+  de: { fold: "BRUCH", foldTitle: (name: string) => `BRUCH · MITTE ${name}`, grain: "FADENLAUF", square: "Testquadrat" },
 });
 const foldTitle = (name: string) => tr(W).foldTitle(name.toUpperCase());
 

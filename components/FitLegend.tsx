@@ -4,7 +4,7 @@ import { LOCALE, messages } from "@/lib/i18n";
 import { FIT_RAMP, FIT_SCALES, type FitMode } from "@/lib/viewer/fitMap";
 import { useLanguage } from "./hooks/useT";
 
-const T = messages({ fr: { loose: "libre", tight: "serré" }, en: { loose: "loose", tight: "tight" }, es: { loose: "holgado", tight: "ajustado" } });
+const T = messages({ fr: { loose: "libre", tight: "serré" }, en: { loose: "loose", tight: "tight" }, es: { loose: "holgado", tight: "ajustado" }, de: { loose: "weit", tight: "eng" } });
 
 const format = (mode: FitMode, v: number, locale: string) =>
   mode === "stretch" ? `${(v * 100).toLocaleString(locale, { maximumFractionDigits: 1 })}` : String(v);

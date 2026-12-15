@@ -194,6 +194,27 @@ const T = messages({
     notDone: "No se ha podido hacer.",
     conversation: "Conversación",
   },
+  de: {
+    errors: {
+      budget: "Das Monatsbudget des Assistenten ist aufgebraucht: Er ist nächsten Monat wieder da.",
+      busy: "Zu viele Anfragen auf einmal. Versuchen Sie es in einer Minute erneut.",
+      signin: "Melden Sie sich an, um mit dem Assistenten zu sprechen.",
+      quota: "Sie haben das heutige KI-Limit erreicht. Morgen geht es weiter.",
+      closed: "Die KI des Ateliers hat ihr Limit für heute erreicht. Morgen geht es weiter.",
+      toolong: "Diese Nachricht ist zu lang: Fassen Sie sie in weniger als 2.000 Zeichen.",
+      toolarge: "Die Unterhaltung ist zu lang: Beginnen Sie eine neue.",
+      unreadable: "Diese Nachricht konnte nicht gelesen werden. Beginnen Sie eine neue Unterhaltung.",
+      toomanyimages: "Höchstens drei Bilder pro Nachricht.",
+      imagetoolarge: "Dieses Bild ist selbst verkleinert noch zu schwer: Versuchen Sie ein einfacheres.",
+      imagetype: "Senden Sie ein PNG-, JPEG- oder WebP-Bild.",
+      imageupload: "Das Bild konnte nicht gesendet werden. Versuchen Sie es gleich noch einmal.",
+    },
+    failed: "Der Assistent hat nicht geantwortet. Versuchen Sie es gleich noch einmal.",
+    silent: "Der Assistent hat keine Antwort gegeben. Senden Sie Ihre Nachricht erneut oder formulieren Sie sie anders.",
+    unreadableCall: "Diese Anfrage konnte nicht gelesen werden.",
+    notDone: "Das ließ sich nicht ausführen.",
+    conversation: "Unterhaltung",
+  },
 });
 
 /**

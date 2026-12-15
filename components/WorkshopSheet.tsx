@@ -67,6 +67,24 @@ const T = messages({
     embroidery: "Bordado",
     auto: "auto",
   },
+  de: {
+    title: "Was gewählt ist",
+    fabric: "Stoff",
+    filling: "Füllung",
+    body: "Figur",
+    bwh: "Brust, Taille, Hüfte",
+    cut: "Schnitt",
+    pattern: "Schnittmuster",
+    pieces: (n: number) => `${n} ${plural(n, "Teil", "Teile")}`,
+    moved: (n: number) => `${n} ${plural(n, "Punkt verschoben", "Punkte verschoben")}`,
+    extras: "Hinzugefügt",
+    pockets: (n: number) => `${n} ${plural(n, "Tasche", "Taschen")}`,
+    clasps: (n: number) => `${n} ${plural(n, "Verschluss", "Verschlüsse")}`,
+    belts: (n: number) => `${n} ${plural(n, "Gummizug", "Gummizüge")}`,
+    width: "Stoffbreite",
+    embroidery: "Stickerei",
+    auto: "auto",
+  },
 });
 
 interface Props {

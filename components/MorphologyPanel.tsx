@@ -69,6 +69,18 @@ const T = messages({
     driven: " · controlado por la medida",
     reset: "Restablecer los ajustes",
   },
+  de: {
+    measurements: "Maße",
+    silhouette: "Silhouette",
+    morphotype: "Figurtyp",
+    mine: "Meine Figuren",
+    local: "Feinanpassungen",
+    hide: "Ausblenden",
+    show: "Anzeigen",
+    localHelp: (symbol: string) => `Körpermaße in ${symbol} (zeigen Sie auf einen Wert, um zu sehen, wo er gemessen wird). Die Körpergröße bleibt gleich: Wird ein Körperteil verlängert, werden die anderen etwas kürzer.`,
+    driven: " · vom Maß gesteuert",
+    reset: "Anpassungen zurücksetzen",
+  },
 });
 
 /** Sliders shown for a woman only. */

@@ -16,6 +16,11 @@ const PROBLEMS = messages({
     tooLarge: (design: string, hoop: string) => `El motivo (${design} mm) supera el bastidor de ${hoop} mm.`,
     colours: "Demasiados cambios de color.",
   },
+  de: {
+    empty: "Kein Stich: Das Bild ist leer, sobald der Hintergrund entfernt ist.",
+    tooLarge: (design: string, hoop: string) => `Das Motiv (${design} mm) ist größer als der Rahmen von ${hoop} mm.`,
+    colours: "Zu viele Farbwechsel.",
+  },
 });
 /**
  * A digitized plan (digitize.ts) as the machine will sew it: in 0.1 mm, centred on the hoop,

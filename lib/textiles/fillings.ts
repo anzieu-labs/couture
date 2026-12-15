@@ -37,13 +37,13 @@ export const fillingMechanics = (f: Filling): Pick<ClothParams, "stuffingStiffne
 });
 
 // In the language of the page (lib/i18n).
-const FILLING_TEXT: Record<string, { en: [string, string]; es: [string, string] }> = {
-  fibre: { en: ["Polyester wadding", "Loose fibre: springy and light, it gets its shape back."], es: ["Guata de poliéster", "Fibra suelta: esponjosa y ligera, recupera su forma."] },
-  down: { en: ["Feathers and down", "Soft and heavier: the cushion sags and hollows."], es: ["Plumas y plumón", "Suave y más pesado: el cojín se hunde y se ahueca."] },
-  foam: { en: ["Foam flakes", "Firm: the cushion stays domed and settles little."], es: ["Copos de espuma", "Firme: el cojín sigue abombado y se asienta poco."] },
-  hulls: { en: ["Spelt hulls", "Heavy grains that flow: the cushion spreads and lies flat."], es: ["Cascarilla de espelta", "Granos pesados que fluyen: el cojín se extiende y queda plano."] },
+const FILLING_TEXT: Record<string, { en: [string, string]; es: [string, string]; de: [string, string] }> = {
+  fibre: { en: ["Polyester wadding", "Loose fibre: springy and light, it gets its shape back."], es: ["Guata de poliéster", "Fibra suelta: esponjosa y ligera, recupera su forma."], de: ["Polyester-Füllwatte", "Lose Faser: federnd und leicht, findet in ihre Form zurück."] },
+  down: { en: ["Feathers and down", "Soft and heavier: the cushion sags and hollows."], es: ["Plumas y plumón", "Suave y más pesado: el cojín se hunde y se ahueca."], de: ["Federn und Daunen", "Weich und schwerer: Das Kissen sackt ein und bekommt Mulden."] },
+  foam: { en: ["Foam flakes", "Firm: the cushion stays domed and settles little."], es: ["Copos de espuma", "Firme: el cojín sigue abombado y se asienta poco."], de: ["Schaumstoffflocken", "Fest: Das Kissen bleibt gewölbt und setzt sich kaum."] },
+  hulls: { en: ["Spelt hulls", "Heavy grains that flow: the cushion spreads and lies flat."], es: ["Cascarilla de espelta", "Granos pesados que fluyen: el cojín se extiende y queda plano."], de: ["Dinkelspelz", "Schwere, fließende Körner: Das Kissen breitet sich aus und liegt flach."] },
 };
 for (const f of FILLINGS) {
   const t = FILLING_TEXT[f.id];
-  if (t) localized(f, { en: { name: t.en[0], description: t.en[1] }, es: { name: t.es[0], description: t.es[1] } });
+  if (t) localized(f, { en: { name: t.en[0], description: t.en[1] }, es: { name: t.es[0], description: t.es[1] }, de: { name: t.de[0], description: t.de[1] } });
 }

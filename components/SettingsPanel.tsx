@@ -3,10 +3,11 @@
 import { useEffect } from "react";
 import { testSquareLabel } from "@/lib/pattern/sheet";
 import { useAccount } from "@/lib/account/client";
-import { LANGUAGES, messages, type Language } from "@/lib/i18n";
+import { messages } from "@/lib/i18n";
 import { formatLength, UNIT_NAME, UNITS } from "@/lib/units";
 import { setSettings, useSettings } from "./hooks/useSettings";
 import { useT } from "./hooks/useT";
+import { LanguageSelect } from "./LanguageSelect";
 import { Section } from "./Section";
 
 const T = messages({
@@ -49,6 +50,19 @@ const T = messages({
     guest: "No has iniciado sesión: tus ajustes y tu taller duran lo que dura esta visita. Inicia sesión para recuperarlos la próxima vez.",
     unsaved: "Sesión iniciada, pero el guardado no está disponible en este servidor: los ajustes duran lo que dura esta visita.",
   },
+  de: {
+    title: "Einstellungen",
+    close: "Einstellungen schließen",
+    closeShort: "Schließen",
+    language: "Sprache",
+    languageNote: "Die Sprache des Ateliers, seiner Exporte (Anleitungen, Nähreihenfolge) und der Antworten des Assistenten.",
+    unit: "Längeneinheit",
+    unitNote: (cm: string, inch: string, square: string) =>
+      `Maße, Schnittmustermaße, Nahtzugaben und Stoffverbrauch werden in dieser Einheit angezeigt und eingegeben (${cm} = ${inch}). Exportierte Dateien bleiben in Originalgröße: Was darauf steht (Größe, Zugaben, ${square}-Testquadrat) folgt der Einheit, die DXF wird weiterhin in Millimetern gezeichnet; der Assistent spricht in Zentimetern.`,
+    saved: "Ihre Einstellungen und Ihr Atelier werden automatisch in Ihrem Konto gespeichert.",
+    guest: "Sie sind nicht angemeldet: Ihre Einstellungen und Ihr Atelier gelten nur für diesen Besuch. Melden Sie sich an, um sie beim nächsten Mal wiederzufinden.",
+    unsaved: "Angemeldet, aber Speichern ist auf diesem Server nicht verfügbar: Ihre Einstellungen gelten nur für diesen Besuch.",
+  },
 });
 
 /**
@@ -88,20 +102,7 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
 
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pb-5 pt-4">
         <Section title={t.language}>
-          <div className="inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label={t.language}>
-            {(Object.keys(LANGUAGES) as Language[]).map((l) => (
-              <button
-                key={l}
-                type="button"
-                lang={l}
-                onClick={() => setSettings({ language: l })}
-                aria-pressed={settings.language === l}
-                className="rounded-full px-3 py-1 text-xs font-medium text-muted transition-colors hover:text-ink aria-pressed:bg-ink aria-pressed:text-white"
-              >
-                {LANGUAGES[l]}
-              </button>
-            ))}
-          </div>
+          <LanguageSelect label={t.language} />
           <p className="mt-2 text-[11px] leading-relaxed text-muted">{t.languageNote}</p>
         </Section>
 

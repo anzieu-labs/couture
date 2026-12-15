@@ -56,24 +56,24 @@ export function seamLegend(pattern: Pattern): { color: string; label: string }[]
 }
 
 // In the language of the page (lib/i18n).
-const LABELS: Record<string, { en: string; es: string }> = {
-  Épaules: { en: "Shoulders", es: "Hombros" },
-  Côtés: { en: "Sides", es: "Costados" },
-  Emmanchures: { en: "Armholes", es: "Sisas" },
-  "Dessous de bras": { en: "Underarms", es: "Bajo del brazo" },
-  Encolure: { en: "Neckline", es: "Escote" },
-  "Milieu de capuche": { en: "Hood centre", es: "Centro de la capucha" },
-  Entrejambes: { en: "Inseams", es: "Entrepiernas" },
-  Fourche: { en: "Crotch", es: "Tiro" },
-  Pinces: { en: "Darts", es: "Pinzas" },
-  Haut: { en: "Top", es: "Arriba" },
-  Bas: { en: "Bottom", es: "Abajo" },
-  Soufflet: { en: "Gusset", es: "Fuelle" },
-  "Bande de fermeture": { en: "Zip band", es: "Banda de cierre" },
-  "Fermeture à glissière": { en: "Zip", es: "Cremallera" },
-  "Bouts (sangle prise dedans)": { en: "Ends (strap caught in)", es: "Extremos (correa incluida)" },
+const LABELS: Record<string, { en: string; es: string; de: string }> = {
+  Épaules: { en: "Shoulders", es: "Hombros", de: "Schultern" },
+  Côtés: { en: "Sides", es: "Costados", de: "Seiten" },
+  Emmanchures: { en: "Armholes", es: "Sisas", de: "Armlöcher" },
+  "Dessous de bras": { en: "Underarms", es: "Bajo del brazo", de: "Unterarme" },
+  Encolure: { en: "Neckline", es: "Escote", de: "Halsausschnitt" },
+  "Milieu de capuche": { en: "Hood centre", es: "Centro de la capucha", de: "Kapuzenmitte" },
+  Entrejambes: { en: "Inseams", es: "Entrepiernas", de: "Innere Beinnähte" },
+  Fourche: { en: "Crotch", es: "Tiro", de: "Schritt" },
+  Pinces: { en: "Darts", es: "Pinzas", de: "Abnäher" },
+  Haut: { en: "Top", es: "Arriba", de: "Oben" },
+  Bas: { en: "Bottom", es: "Abajo", de: "Unten" },
+  Soufflet: { en: "Gusset", es: "Fuelle", de: "Seitenstreifen" },
+  "Bande de fermeture": { en: "Zip band", es: "Banda de cierre", de: "Reißverschlussblende" },
+  "Fermeture à glissière": { en: "Zip", es: "Cremallera", de: "Reißverschluss" },
+  "Bouts (sangle prise dedans)": { en: "Ends (strap caught in)", es: "Extremos (correa incluida)", de: "Enden (Gurt mitgefasst)" },
 };
 for (const style of Object.values(SEAM_STYLES)) {
   const t = LABELS[style.label];
-  if (t) localized(style, { en: { label: t.en }, es: { label: t.es } });
+  if (t) localized(style, { en: { label: t.en }, es: { label: t.es }, de: { label: t.de } });
 }

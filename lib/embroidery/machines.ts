@@ -165,20 +165,20 @@ export function maxSize(hoop: Hoop, aspect: number) {
 }
 
 // In the language of the page (lib/i18n).
-const WORDS: Record<string, { en: string; es: string }> = {
-  "Wi-Fi (Design Database Transfer, Artspira) ou USB vers l'ordinateur.": { en: "Wi-Fi (Design Database Transfer, Artspira) or USB to the computer.", es: "Wi-Fi (Design Database Transfer, Artspira) o USB al ordenador." },
-  "Clé USB, ou câble USB vers l'ordinateur.": { en: "USB stick, or USB cable to the computer.", es: "Memoria USB, o cable USB al ordenador." },
-  "Clé USB.": { en: "USB stick.", es: "Memoria USB." },
-  "Wi-Fi (Design Database Transfer, Artspira) ou clé USB.": { en: "Wi-Fi (Design Database Transfer, Artspira) or USB stick.", es: "Wi-Fi (Design Database Transfer, Artspira) o memoria USB." },
-  "Clé USB (les couleurs ne voyagent pas avec un EXP : la machine les demande à chaque arrêt).": { en: "USB stick (colours do not travel with an EXP: the machine asks for them at each stop).", es: "Memoria USB (los colores no viajan con un EXP: la máquina los pide en cada parada)." },
-  "Clé USB (fournie).": { en: "USB stick (supplied).", es: "Memoria USB (incluida)." },
+const WORDS: Record<string, { en: string; es: string; de: string }> = {
+  "Wi-Fi (Design Database Transfer, Artspira) ou USB vers l'ordinateur.": { en: "Wi-Fi (Design Database Transfer, Artspira) or USB to the computer.", es: "Wi-Fi (Design Database Transfer, Artspira) o USB al ordenador.", de: "WLAN (Design Database Transfer, Artspira) oder USB zum Computer." },
+  "Clé USB, ou câble USB vers l'ordinateur.": { en: "USB stick, or USB cable to the computer.", es: "Memoria USB, o cable USB al ordenador.", de: "USB-Stick oder USB-Kabel zum Computer." },
+  "Clé USB.": { en: "USB stick.", es: "Memoria USB.", de: "USB-Stick." },
+  "Wi-Fi (Design Database Transfer, Artspira) ou clé USB.": { en: "Wi-Fi (Design Database Transfer, Artspira) or USB stick.", es: "Wi-Fi (Design Database Transfer, Artspira) o memoria USB.", de: "WLAN (Design Database Transfer, Artspira) oder USB-Stick." },
+  "Clé USB (les couleurs ne voyagent pas avec un EXP : la machine les demande à chaque arrêt).": { en: "USB stick (colours do not travel with an EXP: the machine asks for them at each stop).", es: "Memoria USB (los colores no viajan con un EXP: la máquina los pide en cada parada).", de: "USB-Stick (die Farben reisen mit einer EXP nicht mit: Die Maschine fragt bei jedem Stopp danach)." },
+  "Clé USB (fournie).": { en: "USB stick (supplied).", es: "Memoria USB (incluida).", de: "USB-Stick (mitgeliefert)." },
 };
 /** How a design gets to the machine, in the language of the page. */
 export const transferOf = (machine: Machine) => lookup(machine.transfer, WORDS);
-const HOOP_WORDS: [RegExp, { en: string; es: string }][] = [
-  [/ po\)/g, { en: " in)", es: " pulg)" }],
-  [/^Moyen/, { en: "Medium", es: "Mediano" }],
-  [/^Grand ovale/, { en: "Large oval", es: "Ovalado grande" }],
+const HOOP_WORDS: [RegExp, { en: string; es: string; de: string }][] = [
+  [/ po\)/g, { en: " in)", es: " pulg)", de: " Zoll)" }],
+  [/^Moyen/, { en: "Medium", es: "Mediano", de: "Mittel" }],
+  [/^Grand ovale/, { en: "Large oval", es: "Ovalado grande", de: "Groß oval" }],
 ];
 /** A hoop's name, in the language of the page. */
 export const hoopName = (hoop: Hoop) => {

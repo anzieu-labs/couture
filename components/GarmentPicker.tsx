@@ -121,6 +121,28 @@ const T = messages({
     catalogue: "Catálogo",
     none: (q: string) => `Ninguna prenda corresponde a «${q}». Pídesela al asistente: la dibujará y se guardará aquí.`,
   },
+  de: {
+    current: "Aktuell",
+    currentIn: (cut: string) => `Aktuell in ${cut}`,
+    remove: (name: string) => `Schnittmuster löschen: „${name}“`,
+    removeTitle: "Dieses Schnittmuster aus Ihren Schnittmustern löschen",
+    back: "Zurück zum Atelier",
+    backShort: "Zurück",
+    models: "Modelle",
+    cut: "Schnitt",
+    otherTitle: "Was nicht getragen wird: für sich genäht, ohne die Puppe",
+    search: "Kleidungsstück suchen…",
+    searchLabel: "Kleidungsstück suchen",
+    unitsLabel: "Einheiten der DXF-Datei",
+    unitsTitle: "Einheiten der Datei: geschätzt, oder erzwungen, wenn die Teile in falscher Größe ankommen",
+    restart: "Ein Neuanfang ersetzt das bereits gezeichnete Schnittmuster.",
+    pieces: (n: number) => `${n} ${plural(n, "Teil", "Teile")}`,
+    mine: "Meine Schnittmuster",
+    mineNote: "· Varianten und Änderungen, in Ihrem Konto gespeichert",
+    mineGuest: "· Varianten und Änderungen dieses Besuchs (melden Sie sich an, um sie zu behalten)",
+    catalogue: "Katalog",
+    none: (q: string) => `Kein Kleidungsstück passt zu „${q}“. Fragen Sie den Assistenten: Er zeichnet es, und es wird hier aufbewahrt.`,
+  },
 });
 
 /** A row of the list: its picture, then what it is. */

@@ -1,5 +1,5 @@
 /** The languages of the app (lib/i18n), each named in itself. */
-export const LANGUAGES = { fr: "Français", en: "English", es: "Español" } as const;
+export const LANGUAGES = { fr: "Français", en: "English", es: "Español", de: "Deutsch" } as const;
 
 export type Language = keyof typeof LANGUAGES;
 

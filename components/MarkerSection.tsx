@@ -79,6 +79,23 @@ const T = messages({
     turned: (names: string) => `${names}: más ancho que la tela al hilo, colocado al través.`,
     grain: (step: string, spare: number) => `Hilo recto paralelo a los orillos; metraje redondeado a ${step}, un ${spare} % más para el encogimiento al lavar.`,
   },
+  de: {
+    plan: "Zuschnittplan",
+    yardage: "Stoffverbrauch",
+    width: "Stoffbreite",
+    oneWay: "Alle Teile in dieselbe Richtung",
+    oneWayNote: "(Strick, Samt, Richtungsdruck)",
+    buy: "Zu kaufen",
+    foldedCaption: "Stoffbruch oben, Webkanten unten",
+    flatCaption: "Webkanten oben und unten",
+    missing: (names: string) => `${names}: zu groß für diese Breite, selbst quer. Schneiden Sie es in mehreren Teilen zu; der Zuschnittplan zählt es nicht mit.`,
+    folded: "Stoff der Länge nach halb gefaltet, Webkante auf Webkante: Jedes Teil wird durch beide Lagen geschnitten, Bruchteile an den Bruch.",
+    flatFold: "Offener Stoff: Um ein Teil im Bruch zu schneiden, falten Sie den Stoff in der Mitte (gestrichelte Linie).",
+    flat: "Offener Stoff, einlagig.",
+    simplyFolded: (length: string) => `Einfach halb gefaltet, Webkante auf Webkante, bräuchte er ${length}.`,
+    turned: (names: string) => `${names}: auf dem Fadenlauf breiter als der Stoff, quer gelegt.`,
+    grain: (step: string, spare: number) => `Fadenlauf parallel zu den Webkanten; Stoffverbrauch aufgerundet auf ${step}, plus ${spare} % für das Einlaufen beim Waschen.`,
+  },
 });
 
 /** The layout, fabric lying along the page: its length runs to the right, its width down (the fold, when folded, at the top). */

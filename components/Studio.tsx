@@ -265,6 +265,50 @@ const T = messages({
     noWebgl: "No se pudo iniciar la vista 3D en este navegador.",
     credits: "Cuerpo: modelo Anny (NAVER LABS Europe, Apache 2.0) basado en MakeHuman (CC0).",
   },
+  de: {
+    tabs: { patron: "Schnittmuster", tissu: "Stoff", morpho: "Figur", garniture: "Füllung", broderie: "Stickerei" },
+    poses: { standing: "Stehend", walking: "Gehend", sitting: "Sitzend", squatting: "Hocken" },
+    run: "Laufend",
+    gait: { course: "Laufen", trot: "Joggen", marche: "Gehen" },
+    displays: {
+      fabric: { label: "Stoff", title: "Stoffdarstellung" },
+      tension: { label: "Spannung", title: "Spannungskarte (N/m): wo das Kleidungsstück eng ist" },
+      stretch: { label: "Dehnung", title: "Dehnungskarte (%) des Stoffs" },
+    },
+    pick: "Kleidungsstück oder Objekt wählen",
+    save: "Speichern",
+    unsaved: "Ungespeicherte Änderungen",
+    saveName: "Projektname",
+    patternName: "Name des Schnittmusters",
+    patternNote: "Das geänderte Schnittmuster wird zu Meine Schnittmuster hinzugefügt.",
+    bodyName: "Name der Figur",
+    bodyNote: "Die Figur wird zu Meine Figuren hinzugefügt.",
+    newBody: "Meine Figur",
+    saveTitleNew: "Speichern",
+    saveTitle: "Projekt speichern",
+    projects: "Meine Projekte",
+    revert: "Abbrechen",
+    revertTitle: "Zurück zum gespeicherten Stand",
+    woman: "Damen",
+    man: "Herren",
+    noEmbroidery: "Keine",
+    workshop: "Atelier",
+    settings: "Einstellungen",
+    preview: "3D-Vorschau",
+    cut: (cut: string) => `${cut}schnitt`,
+    cadence: "Kadenz",
+    perMinute: "Schritte/min",
+    slowWalk: "Langsames Gehen",
+    display: "Darstellung des Kleidungsstücks",
+    pose: "Pose",
+    poseLabel: "Pose der Puppe",
+    resewTitle: "Neu nähen: Das Kleidungsstück wird der Puppe wieder angezogen, genäht und drapiert",
+    resew: "Neu nähen",
+    assistant: "Assistent",
+    loading: "Puppe wird geladen…",
+    noWebgl: "3D-Darstellung konnte in diesem Browser nicht gestartet werden.",
+    credits: "Körper: Modell Anny (NAVER LABS Europe, Apache 2.0) auf Basis von MakeHuman (CC0).",
+  },
 });
 
 const defaultColors = (t: Textile): TextileColors => ({ primary: t.defaultColor, secondary: t.secondary?.default });
@@ -509,6 +553,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   };
   const openProject = (p: MyProject) => {
     applyParts(p);
+    setSharedName(null);
     myProjects.setCurrent(p.id);
   };
   /** The workshop as the account kept it, taken up again. */
@@ -537,6 +582,31 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     // The saved morphology it was dressed in, still in the library: updating it again changes that one.
     if (typeof kept.body === "string") setCurrentMorphology(kept.body);
   };
+  // The name of a project shared with them, offered when they save their copy.
+  const [sharedName, setSharedName] = useState<string | null>(null);
+  // The link of a project shared with them, to open once the workshop was taken up (below).
+  const [sharedToOpen, setSharedToOpen] = useState<string | null>(null);
+  /** A project shared with them, opened as a new project of their own: every part put on, nothing of it saved yet. */
+  const openShared = async (id: string, before: { keys: Record<Part, string>; parts: ProjectParts }) => {
+    const r = await fetch(`/api/share/${encodeURIComponent(id)}`);
+    const p = (await r.json().catch(() => null)) as (ProjectParts & { name?: string }) | null;
+    if (!r.ok || !p?.pattern || !p.fabric || !p.body) throw new Error("gone");
+    setBase((b) => b ?? before);
+    myProjects.setCurrent(null);
+    applyParts({ ...p, embroidery: p.embroidery ? { ...p.embroidery, imageUrl: `/api/share/${encodeURIComponent(id)}/embroidery` } : null });
+    setSharedName(typeof p.name === "string" ? p.name : null);
+  };
+  /** A project of theirs shared: a copy of it kept as it is now; answers its link. */
+  const shareProject = async (p: MyProject): Promise<string> => {
+    const { id: _id, updatedAt: _at, preview: _picture, ...parts } = p;
+    void [_id, _at, _picture];
+    // A textile of their own goes as a copy: not one of the other person's.
+    const fabric = parts.fabric.custom ? { ...parts.fabric, custom: { ...parts.fabric.custom, savedId: undefined } } : parts.fabric;
+    const r = await fetch("/api/share", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...parts, fabric }) });
+    const answer = (await r.json().catch(() => null)) as { id?: string } | null;
+    if (!r.ok || !answer?.id) throw new Error("share");
+    return `${window.location.origin}/atelier?projet=${answer.id}`;
+  };
   const recall = useEffectEvent(() => {
     remembered.current = true;
     try {
@@ -544,6 +614,16 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       if (kept && typeof kept === "object") recallWorkshop(kept);
     } catch {
       // Unreadable: the workshop as it starts.
+    }
+    // A project shared with them (its link: /atelier?projet=<id>): a copy of it, theirs to work on and save.
+    const shared = new URLSearchParams(window.location.search).get("projet");
+    if (shared) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("projet");
+      window.history.replaceState(null, "", url);
+      setHome(false);
+      setSharedToOpen(shared);
+      return;
     }
     // The project being worked on, as this browser's cookie tells it, still there: the workshop opens on it,
     // as it was saved. None: the projects' modal, to take one up or start one.
@@ -594,6 +674,15 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const changedParts = (Object.keys(PART_TAB) as Part[]).filter((k) => savedKeys && keys[k] !== savedKeys[k] && (k !== "filling" || isFilled(garment.garment)));
   const changedTabs = new Set(changedParts.map((k) => PART_TAB[k]));
   const dirty = changedParts.length > 0;
+  // A project shared with them: told changed from the workshop as it was, so that the copy is offered to save at once.
+  const takeShared = useEffectEvent((id: string) => {
+    openShared(id, { keys, parts }).catch(() => setHome(true));
+  });
+  useEffect(() => {
+    if (!sharedToOpen) return;
+    const timer = setTimeout(() => takeShared(sharedToOpen));
+    return () => clearTimeout(timer);
+  }, [sharedToOpen]);
   // The workshop as it was found, once the account was read and what it held taken up (a moment later).
   const takeBase = useEffectEvent(() => setBase((b) => b ?? { keys, parts }));
   // Not before the embroidery left on the garment is back (its image is fetched): it would be told a change.
@@ -606,6 +695,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   /** A new project, from the workshop as it is: nothing of it saved yet. */
   const newProject = () => {
     myProjects.setCurrent(null);
+    setSharedName(null);
     setBase({ keys, parts });
   };
   // What saving keeps in Ma bibliothèque besides the project: the pattern when it was edited, the body when it changed
@@ -662,7 +752,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     if (!dirty || sending) return;
     const morphName = myMorphologies.morphologies.find((m) => m.id === myMorphologies.current)?.name;
     const names: Names = {
-      ...(!currentProject && { project: parts.pattern.name ?? garment.garment.name }),
+      ...(!currentProject && { project: sharedName ?? parts.pattern.name ?? garment.garment.name }),
       ...(patternEdited && { pattern: garment.saveName }),
       ...(bodyNew && { body: morphName ? `${morphName} 2` : t.newBody }),
     };
@@ -1074,7 +1164,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
           {/* The garment, as a magazine would title it: beside the mannequin, where the view is wide enough. */}
           {ready && !editing && !assistantOpen && (
             <div className="pointer-events-none absolute right-10 top-1/2 hidden w-72 -translate-y-1/2 @4xl:block">
-              {def.cut && <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{t.cut(language === "en" ? CUT_LABELS[def.cut] : CUT_LABELS[def.cut].toLowerCase())}</p>}
+              {def.cut && <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{t.cut(language === "en" || language === "de" ? CUT_LABELS[def.cut] : CUT_LABELS[def.cut].toLowerCase())}</p>}
               <h2 className="mt-3 font-serif text-[72px] leading-[0.92] tracking-tight">{def.name}</h2>
               {def.description && <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-[#4a443d]">{def.description}</p>}
               <WorkshopSheet
@@ -1407,6 +1497,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
         }}
         onRename={myProjects.rename}
         onRemove={myProjects.remove}
+        onShare={shareProject}
         onOpen={(p) => {
           openProject(p);
           setImported(null);

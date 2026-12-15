@@ -13,8 +13,8 @@ export const isUnits = (v: unknown): v is Units => v === "cm" || v === "in";
 
 const CM_PER_INCH = 2.54;
 
-const SYMBOLS = messages<Record<Units, string>>({ fr: { cm: "cm", in: "po" }, en: { cm: "cm", in: "in" }, es: { cm: "cm", in: "pulg" } });
-const NAMES = messages<Record<Units, string>>({ fr: { cm: "Centimètres", in: "Pouces" }, en: { cm: "Centimetres", in: "Inches" }, es: { cm: "Centímetros", in: "Pulgadas" } });
+const SYMBOLS = messages<Record<Units, string>>({ fr: { cm: "cm", in: "po" }, en: { cm: "cm", in: "in" }, es: { cm: "cm", in: "pulg" }, de: { cm: "cm", in: "Zoll" } });
+const NAMES = messages<Record<Units, string>>({ fr: { cm: "Centimètres", in: "Pouces" }, en: { cm: "Centimetres", in: "Inches" }, es: { cm: "Centímetros", in: "Pulgadas" }, de: { cm: "Zentimeter", in: "Zoll" } });
 /** Symbols as written in the language of the page: « po » for the inch in French. */
 export const UNIT_SYMBOL: Record<Units, string> = {
   get cm() {

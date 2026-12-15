@@ -13,6 +13,8 @@ import type { EmbroideryPlacement } from "@/lib/viewer/EmbroideryDecal";
 import type { GarmentViewer } from "@/lib/viewer/GarmentViewer";
 import { LOCALE, messages, plural, tr, currentLanguage } from "@/lib/i18n";
 import { EMBROIDERY, shrinkImage } from "@/lib/images/shrink";
+import { contentBox, cropImage, crops, type CropBox } from "@/lib/images/crop";
+import { EmbroideryCrop } from "./EmbroideryCrop";
 import { embroideryImageUrl, onEmbroideryRequest, useMyEmbroideries, type MyEmbroidery } from "./hooks/useMyEmbroideries";
 import type { ProjectEmbroidery } from "./hooks/useMyProjects";
 import { useLanguage } from "./hooks/useT";
@@ -36,6 +38,7 @@ const T = messages({
     hoopNote: (several: boolean, size: string, ext: string, transfer: string) => `Cadre ${several ? "choisi" : "de la machine"} : ${size} mm · fichier ${ext} · ${transfer}`,
     image: "Image",
     chooseImage: "Choisir une image",
+    crop: "Recadrer l'image",
     imageNote: "PNG, JPEG, WebP… Un logo ou un dessin aux couleurs franches donne le meilleur résultat.",
     preview: "Aperçu",
     computing: "Calcul…",
@@ -94,6 +97,7 @@ const T = messages({
     hoopNote: (several: boolean, size: string, ext: string, transfer: string) => `${several ? "Chosen hoop" : "Machine's hoop"}: ${size} mm · ${ext} file · ${transfer}`,
     image: "Image",
     chooseImage: "Choose an image",
+    crop: "Crop the image",
     imageNote: "PNG, JPEG, WebP… A logo or a drawing in bold colours gives the best result.",
     preview: "Preview",
     computing: "Computing…",
@@ -152,6 +156,7 @@ const T = messages({
     hoopNote: (several: boolean, size: string, ext: string, transfer: string) => `Bastidor ${several ? "elegido" : "de la máquina"}: ${size} mm · archivo ${ext} · ${transfer}`,
     image: "Imagen",
     chooseImage: "Elegir una imagen",
+    crop: "Recortar la imagen",
     imageNote: "PNG, JPEG, WebP… Un logotipo o un dibujo de colores francos da el mejor resultado.",
     preview: "Vista previa",
     computing: "Calculando…",
@@ -198,6 +203,65 @@ const T = messages({
     trial: "Es una digitalización automática, no el trabajo de un digitalizador: haz una prueba en un retal de la misma tela, con entretela de bordado.",
     previewLabel: "Vista previa del bordado",
     defaultName: "bordado",
+  },
+  de: {
+    unreadable: "Dieses Bild kann nicht gelesen werden. Versuchen Sie ein PNG oder JPEG.",
+    notKept: "Das Bild konnte nicht in Ihrem Konto gespeichert werden: Es bleibt nur für diesen Besuch.",
+    mine: "Meine Stickereien",
+    forget: (name: string) => `„${name}“ aus meinen Stickereien löschen`,
+    machine: "Maschine",
+    machineLabel: "Stickmaschine",
+    hoop: "Rahmen",
+    hoopNote: (several: boolean, size: string, ext: string, transfer: string) => `${several ? "Gewählter Rahmen" : "Rahmen der Maschine"}: ${size} mm · ${ext}-Datei · ${transfer}`,
+    image: "Bild",
+    chooseImage: "Bild auswählen",
+    crop: "Bild zuschneiden",
+    imageNote: "PNG, JPEG, WebP… Ein Logo oder eine Zeichnung in kräftigen Farben ergibt das beste Ergebnis.",
+    preview: "Vorschau",
+    computing: "Wird berechnet…",
+    enlarge: "Vergrößern",
+    overlay: "Originalbild überlagern",
+    onGarment: "Auf dem Kleidungsstück",
+    embroider: "Auf das Kleidungsstück sticken",
+    embroiderNote: "Ziehen Sie das Motiv auf dem 3D-Kleidungsstück an seinen Platz; die Größe wird unten eingestellt.",
+    rotation: "Drehung",
+    centre: "In die Mitte der Ansicht zurückholen",
+    rotationNote: "Die Drehung gilt nur für die Vorschau: Die Datei bleibt gerade, gedreht wird der Stoff im Rahmen.",
+    sizeAndStitches: "Größe und Stiche",
+    size: "Größe (längste Seite)",
+    hoopEnd: (cm: string, hoop: string) => `${cm} cm (Rahmen ${hoop} mm)`,
+    colours: "Farben",
+    threadsAtMost: (n: number) => `${n} ${plural(n, "Garn", "Garne")} höchstens`,
+    density: "Dichte",
+    spacing: (mm: string) => `${mm} mm zwischen den Reihen`,
+    dense: "Dicht",
+    light: "Locker",
+    stitchLength: "Stichlänge",
+    direction: "Stichrichtung",
+    noBackground: "Hintergrund nicht sticken",
+    noBackgroundNote: "Die Farbe rund um das Bild bleibt Stoff. Transparente Bereiche werden nie gestickt.",
+    underlay: "Unterlage",
+    underlayNote: "Lockere Querreihen unter der Füllung: Sie halten den Stoff besser und decken besser.",
+    threads: "Garne",
+    inOrder: "in Stickreihenfolge",
+    threadColour: "Bildfarbe / Garnfarbe",
+    thread: (n: number) => `Garn ${n}`,
+    paletteNote: (palette: string) => `Nummern der Palette ${palette}: Die Maschine zeigt bei jedem Garnwechsel dieselben an.`,
+    noColours: "Dieses Format speichert keine Farben: Die Maschine hält bei jedem Garnwechsel an, in dieser Reihenfolge.",
+    keepsColours: "Die Datei behält diese Farben unverändert: Wählen Sie das ähnlichste Garn aus Ihrer Box.",
+    file: "Datei",
+    stitches: "Stiche",
+    changes: "Garnwechsel",
+    jumps: "Sprünge (Fäden abschneiden)",
+    duration: "Geschätzte Dauer",
+    format: "Format",
+    download: (ext: string) => `.${ext}-Datei herunterladen`,
+    forMachine: (machine: string, hoop: string) =>
+      `Für die ${machine}: Motiv innerhalb des Rahmens von ${hoop} mm, Stiche von 0,3 bis 7 mm, Faden am Anfang und Ende jedes Durchgangs vernäht. Die Datei wird mit pyembroidery geprüft, der freien Referenz für diese Formate.`,
+    send: (transfer: string) => `So kommt sie an die Maschine: ${transfer}`,
+    trial: "Das ist automatisches Punchen, keine Arbeit eines Punchers: Machen Sie einen Test auf einem Rest desselben Stoffs, mit Stickvlies.",
+    previewLabel: "Stickvorschau",
+    defaultName: "Stickerei",
   },
 });
 
@@ -349,23 +413,53 @@ export function EmbroideryPanel({
     setError(null);
     try {
       // Made light first, kept large enough to embroider the largest hoop (lib/images/shrink.ts): what is shown, digitized and kept is the same.
-      const image = await shrinkImage(file, EMBROIDERY);
-      const bitmap = await createImageBitmap(image);
+      let image = await shrinkImage(file, EMBROIDERY);
+      let bitmap = await createImageBitmap(image);
+      // Cut to what is drawn (lib/images/crop.ts): the motif fills the size asked for, not its empty margins.
+      const box = contentBox(bitmap);
+      const cropped = crops(box) ? await cropImage(bitmap, box) : null;
+      if (cropped) {
+        bitmap.close();
+        image = cropped;
+        bitmap = await createImageBitmap(image);
+      }
+      await take(image, bitmap, file.name, null);
+    } catch {
+      setError(tr(T).unreadable);
+    }
+  };
+  // Cropped by hand (EmbroideryCrop.tsx): the image cut, in the place it had on the garment.
+  const [cropping, setCropping] = useState(false);
+  const recrop = async (box: CropBox) => {
+    setCropping(false);
+    if (!picture) return;
+    setError(null);
+    try {
+      const image = await cropImage(picture.bitmap, box);
+      if (!image) return;
+      // Added as a new one: the image it was cut from stays among Mes broderies, as projects saved with it still show it.
+      await take(image, await createImageBitmap(image), picture.name, placement);
+    } catch {
+      setError(tr(T).unreadable);
+    }
+  };
+  /** An image shown and embroidered, and kept on the account (signed in). */
+  const take = async (image: Blob, bitmap: ImageBitmap, name: string, at: EmbroideryPlacement | null) => {
+    {
       const url = URL.createObjectURL(image);
-      show({ name: file.name, bitmap, url });
-      setPlacement(null);
+      const file = { name };
+      show({ name, bitmap, url });
+      setPlacement(at);
       // Signed in, the image is kept on the account at once: the embroidered garment is saved with the workshop.
       if (saving)
         mine
-          .add(image, file.name, { settings, chosen: {}, placement: null, onGarment })
+          .add(image, file.name, { settings, chosen: {}, placement: at, onGarment })
           .then((entry) => {
             // Another image may be shown by now: only the one still shown becomes the workshop's.
             if (shownUrl.current === url) keep({ current: entry.id });
             setPicture((p) => (p && p.url === url ? { ...p, id: entry.id } : p));
           })
           .catch(() => setError(tr(T).notKept));
-    } catch {
-      setError(tr(T).unreadable);
     }
   };
   const shownUrl = useRef<string | null>(null);
@@ -382,13 +476,25 @@ export function EmbroideryPanel({
   /** An embroidery of the account taken up again: its image, its settings, its threads, where it sits. */
   // Each embroidery asked for (or taken off) counts one: an image still loading for an earlier one is dropped.
   const opening = useRef(0);
-  const reopen = async (entry: MyEmbroidery) => {
+  const reopen = async (asked: MyEmbroidery & { imageUrl?: string }) => {
     const seq = ++opening.current;
     setError(null);
     try {
-      const r = await fetch(embroideryImageUrl(entry.id));
+      const r = await fetch(asked.imageUrl ?? embroideryImageUrl(asked.id));
       if (!r.ok) throw new Error();
       const blob = await r.blob();
+      // The image of a project shared with them: kept among the person's own embroideries, theirs from then on
+      // (not signed in, it cannot be: it is shown as it is).
+      const { imageUrl, ...plain } = asked;
+      if (seq !== opening.current) return;
+      // Not copied (signed out, or the copy failed): shown without an id, the owner's being of no use to them.
+      const entry: MyEmbroidery | (Omit<MyEmbroidery, "id"> & { id?: undefined }) = imageUrl
+        ? saving
+          ? await mine
+              .add(blob, asked.name, { settings: asked.settings, chosen: asked.chosen, placement: asked.placement, onGarment: asked.onGarment })
+              .catch(() => ({ ...plain, id: undefined }))
+          : { ...plain, id: undefined }
+        : plain;
       const bitmap = await createImageBitmap(blob);
       if (seq !== opening.current) return bitmap.close();
       // Its threads at once, as saved — not only once digitized again: the project sees it as it was saved.
@@ -594,6 +700,12 @@ export function EmbroideryPanel({
           </span>
           <input type="file" accept="image/*" className="sr-only" onChange={(e) => void open(e.target.files?.[0])} />
         </label>
+        {picture && (
+          <button type="button" onClick={() => setCropping(true)} className="mt-2 rounded-full border border-line px-3.5 py-1.5 text-xs font-medium transition-colors hover:border-ink">
+            {t.crop}
+          </button>
+        )}
+        {cropping && picture && <EmbroideryCrop bitmap={picture.bitmap} url={picture.url} onApply={(box) => void recrop(box)} onClose={() => setCropping(false)} />}
       </Section>
 
       {picture && dims && (

@@ -92,6 +92,29 @@ const T = messages({
     variant: "variante",
     mine: "mi versión",
   },
+  de: {
+    free: "Freies Schnittmuster",
+    freeShort: "Frei",
+    freeNote: "Von Hand gezeichnet: Teile, Punkte, Nähte.",
+    notReady: "Die Puppe ist noch nicht bereit.",
+    cut: "Die Verbindung wurde unterbrochen, bevor der Zeichendienst antwortete (Seite oder Server neu geladen, Netzwerk verloren). Das Kleidungsstück hat sich nicht geändert: Senden Sie die Anfrage erneut.",
+    unreachable: "Der Zeichendienst hat nicht geantwortet. Versuchen Sie es gleich noch einmal.",
+    codes: {
+      signin: "Melden Sie sich an, um ein Schnittmuster mit der KI zu zeichnen.",
+      busy: "Zu viele Anfragen auf einmal. Versuchen Sie es in einer Minute erneut.",
+      quota: "Sie haben das heutige KI-Limit erreicht. Morgen geht es weiter.",
+      closed: "Die KI des Ateliers hat ihr Limit für heute erreicht. Morgen geht es weiter.",
+      toolarge: "Die Anfrage ist zu lang.",
+      budget: "Das Monatsbudget für das KI-Zeichnen ist aufgebraucht: Es ist nächsten Monat wieder da. Die anderen Wege, ein Schnittmuster zu zeichnen, bleiben.",
+      unreachable: "Der Zeichendienst hat nicht geantwortet. Versuchen Sie es gleich noch einmal.",
+      unsewable: "Das gezeichnete Schnittmuster ließ sich nicht nähen. Fragen Sie erneut — die Zeichnung ändert sich jedes Mal —, formulieren Sie die Beschreibung um oder beginnen Sie mit einfachen Formen.",
+      offtopic: "Beschreiben Sie ein Kleidungsstück, ein Accessoire oder ein Objekt zum Nähen: Nur das zeichnet das Atelier.",
+    },
+    gone: "Dieses Schnittmuster ist nicht mehr in der Bibliothek.",
+    garmentNotReady: "Das Kleidungsstück ist noch nicht bereit.",
+    variant: "Variante",
+    mine: "meine Version",
+  },
 });
 
 const DRESS_DELAY = 250;

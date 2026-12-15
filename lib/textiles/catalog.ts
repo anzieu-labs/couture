@@ -312,59 +312,59 @@ export const PALETTE: { name: string; hex: string }[] = [
 // The library is written in French (what the assistant is told, and what is kept); shown, it
 // follows the language of the page.
 
-const TEXT: Record<string, { en: [string, string, string]; es: [string, string, string] }> = {
-  jersey: { en: ["Cotton jersey", "Single jersey", "100 % combed cotton"], es: ["Punto de algodón", "Punto liso", "100 % algodón peinado"] },
-  breton: { en: ["Breton stripe", "Yarn-dyed striped jersey", "100 % cotton"], es: ["Marinera", "Punto de rayas teñido en hilo", "100 % algodón"] },
-  pique: { en: ["Piqué", "Honeycomb piqué", "100 % cotton"], es: ["Piqué", "Piqué nido de abeja", "100 % algodón"] },
-  rib: { en: ["2×2 rib", "2×2 rib knit", "95 % cotton, 5 % elastane"], es: ["Canalé 2×2", "Punto canalé 2×2", "95 % algodón, 5 % elastano"] },
-  wool: { en: ["Chunky knit", "Gauge 5 jersey", "100 % merino wool"], es: ["Punto grueso", "Punto liso galga 5", "100 % lana merino"] },
-  linen: { en: ["Washed linen", "Plain weave", "100 % linen"], es: ["Lino lavado", "Tafetán", "100 % lino"] },
-  denim: { en: ["Denim", "3/1 twill", "100 % cotton"], es: ["Denim", "Sarga 3/1", "100 % algodón"] },
-  gingham: { en: ["Gingham", "Woven check plain weave", "100 % cotton"], es: ["Vichy", "Tafetán de cuadros tejidos", "100 % algodón"] },
-  satin: { en: ["Silk satin", "5-harness satin", "100 % silk"], es: ["Raso de seda", "Raso de 5 lizos", "100 % seda"] },
-  velvet: { en: ["Velvet", "Short-pile velvet", "82 % cotton, 18 % modal"], es: ["Terciopelo", "Terciopelo de pelo corto", "82 % algodón, 18 % modal"] },
+const TEXT: Record<string, { en: [string, string, string]; es: [string, string, string]; de: [string, string, string] }> = {
+  jersey: { en: ["Cotton jersey", "Single jersey", "100 % combed cotton"], es: ["Punto de algodón", "Punto liso", "100 % algodón peinado"], de: ["Baumwolljersey", "Single Jersey", "100 % gekämmte Baumwolle"] },
+  breton: { en: ["Breton stripe", "Yarn-dyed striped jersey", "100 % cotton"], es: ["Marinera", "Punto de rayas teñido en hilo", "100 % algodón"], de: ["Bretonischer Streifen", "Garngefärbter Streifenjersey", "100 % Baumwolle"] },
+  pique: { en: ["Piqué", "Honeycomb piqué", "100 % cotton"], es: ["Piqué", "Piqué nido de abeja", "100 % algodón"], de: ["Piqué", "Waben-Piqué", "100 % Baumwolle"] },
+  rib: { en: ["2×2 rib", "2×2 rib knit", "95 % cotton, 5 % elastane"], es: ["Canalé 2×2", "Punto canalé 2×2", "95 % algodón, 5 % elastano"], de: ["Rippe 2×2", "Rippstrick 2×2", "95 % Baumwolle, 5 % Elasthan"] },
+  wool: { en: ["Chunky knit", "Gauge 5 jersey", "100 % merino wool"], es: ["Punto grueso", "Punto liso galga 5", "100 % lana merino"], de: ["Grobstrick", "Jersey Feinheit 5", "100 % Merinowolle"] },
+  linen: { en: ["Washed linen", "Plain weave", "100 % linen"], es: ["Lino lavado", "Tafetán", "100 % lino"], de: ["Gewaschenes Leinen", "Leinwandbindung", "100 % Leinen"] },
+  denim: { en: ["Denim", "3/1 twill", "100 % cotton"], es: ["Denim", "Sarga 3/1", "100 % algodón"], de: ["Denim", "Köper 3/1", "100 % Baumwolle"] },
+  gingham: { en: ["Gingham", "Woven check plain weave", "100 % cotton"], es: ["Vichy", "Tafetán de cuadros tejidos", "100 % algodón"], de: ["Vichy-Karo", "Garngefärbte Karo-Leinwand", "100 % Baumwolle"] },
+  satin: { en: ["Silk satin", "5-harness satin", "100 % silk"], es: ["Raso de seda", "Raso de 5 lizos", "100 % seda"], de: ["Seidensatin", "5-bindiger Satin", "100 % Seide"] },
+  velvet: { en: ["Velvet", "Short-pile velvet", "82 % cotton, 18 % modal"], es: ["Terciopelo", "Terciopelo de pelo corto", "82 % algodón, 18 % modal"], de: ["Samt", "Kurzflorsamt", "82 % Baumwolle, 18 % Modal"] },
 };
-const SECONDARY: Record<string, { en: string; es: string }> = { Fond: { en: "Background", es: "Fondo" }, Trame: { en: "Weft", es: "Trama" } };
+const SECONDARY: Record<string, { en: string; es: string; de: string }> = { Fond: { en: "Background", es: "Fondo", de: "Grund" }, Trame: { en: "Weft", es: "Trama", de: "Schuss" } };
 for (const t of TEXTILES) {
   const x = TEXT[t.id];
   if (!x) continue;
-  localized(t, { en: { name: x.en[0], structure: x.en[1], composition: x.en[2] }, es: { name: x.es[0], structure: x.es[1], composition: x.es[2] } });
-  if (t.secondary && SECONDARY[t.secondary.label]) localized(t.secondary, { en: { label: SECONDARY[t.secondary.label].en }, es: { label: SECONDARY[t.secondary.label].es } });
+  localized(t, { en: { name: x.en[0], structure: x.en[1], composition: x.en[2] }, es: { name: x.es[0], structure: x.es[1], composition: x.es[2] }, de: { name: x.de[0], structure: x.de[1], composition: x.de[2] } });
+  if (t.secondary && SECONDARY[t.secondary.label]) localized(t.secondary, { en: { label: SECONDARY[t.secondary.label].en }, es: { label: SECONDARY[t.secondary.label].es }, de: { label: SECONDARY[t.secondary.label].de } });
 }
 
-const FIELD_TEXT: Record<keyof typeof TEXTILE_FIELDS, { en: string; es: string }> = {
-  weight: { en: "Weight", es: "Gramaje" },
-  thickness: { en: "Thickness", es: "Grosor" },
-  bending: { en: "Bending rigidity", es: "Rigidez a la flexión" },
-  warp: { en: "Warp stretch (wale)", es: "Elasticidad de urdimbre (columna)" },
-  weft: { en: "Weft stretch (course)", es: "Elasticidad de trama (pasada)" },
-  friction: { en: "Friction on the body", es: "Fricción sobre el cuerpo" },
+const FIELD_TEXT: Record<keyof typeof TEXTILE_FIELDS, { en: string; es: string; de: string }> = {
+  weight: { en: "Weight", es: "Gramaje", de: "Gewicht" },
+  thickness: { en: "Thickness", es: "Grosor", de: "Dicke" },
+  bending: { en: "Bending rigidity", es: "Rigidez a la flexión", de: "Biegesteifigkeit" },
+  warp: { en: "Warp stretch (wale)", es: "Elasticidad de urdimbre (columna)", de: "Dehnung Kette (Stäbchen)" },
+  weft: { en: "Weft stretch (course)", es: "Elasticidad de trama (pasada)", de: "Dehnung Schuss (Reihe)" },
+  friction: { en: "Friction on the body", es: "Fricción sobre el cuerpo", de: "Reibung am Körper" },
 };
-for (const [key, text] of Object.entries(FIELD_TEXT)) localized(TEXTILE_FIELDS[key as keyof typeof TEXTILE_FIELDS] as { label: string }, { en: { label: text.en }, es: { label: text.es } });
+for (const [key, text] of Object.entries(FIELD_TEXT)) localized(TEXTILE_FIELDS[key as keyof typeof TEXTILE_FIELDS] as { label: string }, { en: { label: text.en }, es: { label: text.es }, de: { label: text.de } });
 
-const COLOURS: Record<string, { en: string; es: string }> = {
-  "Blanc cassé": { en: "Off-white", es: "Blanco roto" },
-  "Gris chiné": { en: "Heather grey", es: "Gris jaspeado" },
-  Noir: { en: "Black", es: "Negro" },
-  Marine: { en: "Navy", es: "Azul marino" },
-  "Bleu ciel": { en: "Sky blue", es: "Azul cielo" },
-  Sauge: { en: "Sage", es: "Salvia" },
-  Moutarde: { en: "Mustard", es: "Mostaza" },
-  Terracotta: { en: "Terracotta", es: "Terracota" },
-  Bordeaux: { en: "Burgundy", es: "Burdeos" },
-  "Rose poudré": { en: "Dusty pink", es: "Rosa empolvado" },
+const COLOURS: Record<string, { en: string; es: string; de: string }> = {
+  "Blanc cassé": { en: "Off-white", es: "Blanco roto", de: "Naturweiß" },
+  "Gris chiné": { en: "Heather grey", es: "Gris jaspeado", de: "Grau meliert" },
+  Noir: { en: "Black", es: "Negro", de: "Schwarz" },
+  Marine: { en: "Navy", es: "Azul marino", de: "Marine" },
+  "Bleu ciel": { en: "Sky blue", es: "Azul cielo", de: "Himmelblau" },
+  Sauge: { en: "Sage", es: "Salvia", de: "Salbei" },
+  Moutarde: { en: "Mustard", es: "Mostaza", de: "Senf" },
+  Terracotta: { en: "Terracotta", es: "Terracota", de: "Terrakotta" },
+  Bordeaux: { en: "Burgundy", es: "Burdeos", de: "Bordeaux" },
+  "Rose poudré": { en: "Dusty pink", es: "Rosa empolvado", de: "Altrosa" },
 };
-for (const p of PALETTE) if (COLOURS[p.name]) localized(p, { en: { name: COLOURS[p.name].en }, es: { name: COLOURS[p.name].es } });
+for (const p of PALETTE) if (COLOURS[p.name]) localized(p, { en: { name: COLOURS[p.name].en }, es: { name: COLOURS[p.name].es }, de: { name: COLOURS[p.name].de } });
 
-const WORDS: Record<string, { en: string; es: string }> = {
-  Maille: { en: "Knit", es: "Punto" },
-  "Chaîne et trame": { en: "Woven", es: "Tejido plano" },
-  Velours: { en: "Velvet", es: "Terciopelo" },
-  fluide: { en: "fluid", es: "fluida" },
-  souple: { en: "supple", es: "flexible" },
-  structuré: { en: "structured", es: "estructurada" },
-  rigide: { en: "stiff", es: "rígida" },
-  "Tissu sur mesure": { en: "Custom fabric", es: "Tela a medida" },
+const WORDS: Record<string, { en: string; es: string; de: string }> = {
+  Maille: { en: "Knit", es: "Punto", de: "Strick" },
+  "Chaîne et trame": { en: "Woven", es: "Tejido plano", de: "Webware" },
+  Velours: { en: "Velvet", es: "Terciopelo", de: "Samt" },
+  fluide: { en: "fluid", es: "fluida", de: "fließend" },
+  souple: { en: "supple", es: "flexible", de: "geschmeidig" },
+  structuré: { en: "structured", es: "estructurada", de: "strukturiert" },
+  rigide: { en: "stiff", es: "rígida", de: "steif" },
+  "Tissu sur mesure": { en: "Custom fabric", es: "Tela a medida", de: "Eigener Stoff" },
 };
 /** A family, a drape (the library's own words, in French) or the custom textile's name, in the language of the page. */
 export const textileWord = (french: string) => lookup(french, WORDS);
