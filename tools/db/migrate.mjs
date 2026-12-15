@@ -9,8 +9,7 @@ const client = new pg.Client({ connectionString: url });
 await client.connect();
 try {
   await client.query(readFileSync(new URL("../../db/schema.sql", import.meta.url), "utf8"));
-  const { rows } = await client.query("select count(*)::int as patterns from patterns");
-  console.log(`schema applied on branch ${process.env.NEON_BRANCH ?? "?"}: ${rows[0].patterns} pattern(s) in the library`);
+  console.log(`schema applied on branch ${process.env.NEON_BRANCH ?? "?"}`);
 } finally {
   await client.end();
 }

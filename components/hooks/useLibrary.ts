@@ -32,6 +32,8 @@ export interface SavedPattern {
   pockets?: Pocket[];
   /** Where the model picker files it (lib/pattern/garments.ts Filing); on both the men's shelf and the women's when left out (kept before there were shelves). */
   shelf?: Filing;
+  /** The garment as the 3D view showed it when it was saved (a small JPEG data URL); none for one kept before. */
+  preview?: string;
 }
 
 /** Patterns kept: the oldest left unchanged is forgotten first. */
@@ -52,7 +54,8 @@ const store = (() => {
       kept = stored.filter(
         (p): p is SavedPattern => !!p && typeof p.id === "string" && typeof p.name === "string" && Array.isArray(p.free?.pieces) && p.free.pieces.length > 0 && Array.isArray(p.free.seams) && Array.isArray(p.clasps) && Array.isArray(p.belts),
       );
-    return (patterns = kept);
+    // A picture that is not a small JPEG is not kept (what the account holds is not trusted to be one).
+    return (patterns = kept.map((p) => (p.preview === undefined || (typeof p.preview === "string" && p.preview.startsWith("data:image/jpeg;base64,") && p.preview.length < 40_000) ? p : { ...p, preview: undefined })));
   };
   const write = (next: readonly SavedPattern[]) => {
     patterns = [...next].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, KEPT);
@@ -74,7 +77,7 @@ const store = (() => {
     },
     read,
     /** A pattern more; its name is made its own when another has it already ("Robe" → "Robe 2"). Returns its id. */
-    add(pattern: Pick<SavedPattern, "name" | "note" | "free" | "clasps" | "belts" | "pockets" | "shelf">): string {
+    add(pattern: Pick<SavedPattern, "name" | "note" | "free" | "clasps" | "belts" | "pockets" | "shelf" | "preview">): string {
       const taken = new Set(read().map((p) => p.name.toLowerCase()));
       const base = pattern.name.trim() || "Patron";
       let name = base;
@@ -84,7 +87,7 @@ const store = (() => {
       return id;
     },
     /** The drawing of a pattern brought up to date. */
-    update(id: string, drawing: Pick<SavedPattern, "free" | "clasps" | "belts" | "pockets">) {
+    update(id: string, drawing: Pick<SavedPattern, "free" | "clasps" | "belts" | "pockets" | "preview">) {
       if (!read().some((p) => p.id === id)) return;
       write(read().map((p) => (p.id === id ? { ...p, ...drawing, updatedAt: Date.now() } : p)));
     },

@@ -128,7 +128,7 @@ export const assistantTools = {
   },
   wearSaved: {
     description:
-      "Wear one of the patterns already drawn (state.library: the user's own and the shared library's, by id). A copy of it is worn; the pattern itself stays as it was, and what is changed on the copy is kept only if the user saves it (then as a new pattern of theirs).",
+      "Wear one of the patterns already drawn (state.library: the user's own, by id). A copy of it is worn; the pattern itself stays as it was, and what is changed on the copy is kept only if the user saves it (then as a new pattern of theirs).",
     inputSchema: assistantInputs.wearSaved,
   },
   removePieces: {
@@ -188,7 +188,7 @@ export interface AssistantState {
     /** Patch pockets: the piece each is on, the middle of its opening there (cm), its size. */
     pockets?: { piece: string; at: [number, number]; width: number; height: number }[];
   };
-  /** The patterns already drawn: the visitor's own (variants, retouches), then the shared library's latest (drawn for any visitor). */
+  /** The patterns already drawn: the person's own (variants, retouches), on their account. */
   library: { id: string; name: string; note: string; worn?: boolean }[];
   /** Whether the garment is still being sewn and draped. */
   draping: boolean;

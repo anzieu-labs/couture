@@ -3,7 +3,6 @@
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { useAccount } from "@/lib/account/client";
-import type { SharedPattern } from "@/lib/library/store";
 import { thumbOf, type PatternThumb as Thumb } from "@/lib/pattern/thumb";
 import { CUT_LABELS, garmentDef, garmentId, garmentsOf, OBJECTS, filedOn, filingOf, SHELF_LABELS, SHELVES, type Filing, type GarmentDef, type Shelf } from "@/lib/pattern/garments";
 import { messages, plural } from "@/lib/i18n";
@@ -20,10 +19,7 @@ interface Props {
   /** Id of the garment worn (lib/pattern/garments.ts). */
   current: string;
   onSelect: (id: string) => void;
-  /** The shared library (lib/library/store.ts: what the assistant drew, for everyone) and how to wear one of its patterns. */
-  shared: readonly SharedPattern[];
-  onWearShared: (id: string) => void;
-  /** The visitor's own patterns (hooks/useLibrary.ts: their variants and retouches, on their account), the pattern being worn (of either library), and how to wear or forget one of theirs. */
+  /** The visitor's own patterns (hooks/useLibrary.ts: their variants and retouches, on their account), the pattern being worn, and how to wear or forget one of theirs. */
   saved: readonly SavedPattern[];
   savedId: string | null;
   onWearSaved: (id: string) => void;
@@ -43,9 +39,9 @@ const DRAWING = "free";
 /**
  * The garment picker: it takes the place of the workshop's side panel while a garment is
  * chosen (Studio.tsx). A search, the shelf (the men's or the women's cut of
- * each garment of the catalogue, or what is not worn), a pattern of one's own to start, then small cards — the
- * shared library, the visitor's own patterns, the catalogue (meant to grow to dozens of
- * garments), each with a picture and its name. Escape goes back.
+ * each garment of the catalogue, or what is not worn), a pattern of one's own to start, then a list — the
+ * person's own patterns, then the catalogue (meant to grow to dozens of
+ * garments), each a row with a picture, its name and what it is. Escape goes back.
  */
 /** A pattern as its card shows it: its pieces side by side, as they are drawn. */
 function PatternThumb({ thumb }: { thumb: Thumb }) {
@@ -74,8 +70,6 @@ const T = messages({
     unitsLabel: "Unités du fichier DXF",
     unitsTitle: "Unités du fichier : devinées, ou imposées si les pièces arrivent à la mauvaise taille",
     restart: "Un nouveau départ remplace le patron déjà dessiné.",
-    shared: "Bibliothèque commune",
-    sharedNote: "· dessinés par l'assistant, disponibles pour tous",
     pieces: (n: number) => `${n} ${plural(n, "pièce", "pièces")}`,
     mine: "Mes patrons",
     mineNote: "· variantes et retouches, enregistrées sur votre compte",
@@ -98,8 +92,6 @@ const T = messages({
     unitsLabel: "Units of the DXF file",
     unitsTitle: "Units of the file: guessed, or forced if the pieces come in at the wrong size",
     restart: "A fresh start replaces the pattern already drawn.",
-    shared: "Shared library",
-    sharedNote: "· drawn by the assistant, available to everyone",
     pieces: (n: number) => `${n} ${plural(n, "piece", "pieces")}`,
     mine: "My patterns",
     mineNote: "· variants and alterations, saved to your account",
@@ -122,8 +114,6 @@ const T = messages({
     unitsLabel: "Unidades del archivo DXF",
     unitsTitle: "Unidades del archivo: adivinadas, o impuestas si las piezas llegan con un tamaño equivocado",
     restart: "Empezar de nuevo sustituye el patrón ya dibujado.",
-    shared: "Biblioteca común",
-    sharedNote: "· dibujados por el asistente, disponibles para todos",
     pieces: (n: number) => `${n} ${plural(n, "pieza", "piezas")}`,
     mine: "Mis patrones",
     mineNote: "· variantes y retoques, guardados en tu cuenta",
@@ -133,52 +123,57 @@ const T = messages({
   },
 });
 
-/** The card of a pattern of a library — the shared one or the visitor's own. */
-function PatternCard({ name, note, thumb, worn, onWear, onForget }: { name: string; note: string; thumb: Thumb; worn: boolean; onWear: () => void; onForget?: () => void }) {
+/** A row of the list: its picture, then what it is. */
+const ROW =
+  "group flex w-full items-center gap-3 rounded-xl border border-line bg-panel py-2 pl-2 text-left transition hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:border-ink aria-pressed:ring-1 aria-pressed:ring-ink";
+/** A row's picture: as tall as a garment's. */
+const PICTURE = "relative h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-canvas ring-1 ring-line";
+
+/** The row of one of the person's own patterns. */
+function PatternRow({ name, note, detail, thumb, preview, worn, onWear, onForget }: { name: string; note: string; detail: string; thumb: Thumb; preview?: string; worn: boolean; onWear: () => void; onForget: () => void }) {
   const t = useT(T);
   return (
     <li className="relative">
+      <button type="button" onClick={onWear} aria-pressed={worn} title={note} className={`${ROW} pr-10`}>
+        {/* The garment as it was when saved; the pieces drawn, for one kept before there were pictures. */}
+        <span className={PICTURE}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a data URL */}
+          {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <PatternThumb thumb={thumb} />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 text-[13px] font-semibold leading-tight">
+            <span className="truncate">{name}</span>
+            {worn && <span className="shrink-0 rounded-full bg-ink px-2 py-0.5 text-[10px] font-medium text-white">{t.current}</span>}
+          </span>
+          {note && (
+            <span className="mt-0.5 line-clamp-2 block text-[11px] leading-snug text-muted">
+              <Gloss passive>{note}</Gloss>
+            </span>
+          )}
+          <span className="mt-0.5 block truncate text-[10.5px] leading-snug text-muted">{detail}</span>
+        </span>
+      </button>
       <button
         type="button"
-        onClick={onWear}
-        aria-pressed={worn}
-        title={note}
-        className="group flex h-full w-full flex-col overflow-hidden rounded-xl border border-line bg-panel text-left shadow-sm transition hover:-translate-y-0.5 hover:border-ink hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:border-ink aria-pressed:ring-1 aria-pressed:ring-ink"
+        onClick={onForget}
+        aria-label={t.remove(name)}
+        title={t.removeTitle}
+        className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full border border-line bg-white/90 text-xs text-muted transition-colors hover:border-[#b2442f] hover:text-[#b2442f]"
       >
-        <div className="relative aspect-[3/4] w-full overflow-hidden bg-canvas">
-          <PatternThumb thumb={thumb} />
-          {worn && <span className="absolute left-2 top-2 rounded-full bg-ink px-2 py-0.5 text-[10px] font-medium text-white">{t.current}</span>}
-        </div>
-        <div className="px-2.5 py-2">
-          <p className="truncate text-[13px] font-semibold leading-tight">{name}</p>
-          <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted">
-            <Gloss passive>{note}</Gloss>
-          </p>
-        </div>
+        ×
       </button>
-      {onForget && (
-        <button
-          type="button"
-          onClick={onForget}
-          aria-label={t.remove(name)}
-          title={t.removeTitle}
-          className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full border border-line bg-white/90 text-xs text-muted transition-colors hover:border-[#b2442f] hover:text-[#b2442f]"
-        >
-          ×
-        </button>
-      )}
     </li>
   );
 }
 
-export function GarmentPicker({ open, current, onSelect, shared, onWearShared, saved, savedId, onWearSaved, onForgetSaved, onClose }: Props) {
+export function GarmentPicker({ open, current, onSelect, saved, savedId, onWearSaved, onForgetSaved, onClose }: Props) {
   const search = useRef<HTMLInputElement>(null);
   const t = useT(T);
   const account = useAccount();
   // The garment worn, when it is one of the catalogue's (not the user's own drawing).
   const worn = garmentDef(current) as ReturnType<typeof garmentDef> | undefined;
   // The shelf shown — a cut, or what is not worn: the worn garment's each time the picker opens, then as switched.
-  const wornPattern = current === DRAWING && savedId ? (saved.find((p) => p.id === savedId) ?? shared.find((p) => p.id === savedId)) : undefined;
+  const wornPattern = current === DRAWING && savedId ? saved.find((p) => p.id === savedId) : undefined;
   // A pattern filed on both the men's shelf and the women's opens the one last shown.
   const wornFiling = wornPattern && filingOf(wornPattern.shelf);
   const wornShelf: Shelf | undefined = worn ? (worn.cut ?? OTHER) : wornFiling && wornFiling !== "tous" ? wornFiling : undefined;
@@ -195,7 +190,6 @@ export function GarmentPicker({ open, current, onSelect, shared, onWearShared, s
   // Drawn patterns are on the shelves they were filed on — a garment on the men's, the women's or both, never with what is not worn (lib/pattern/garments.ts Filing); a search finds them on any.
   const shelved = (p: { shelf?: Filing }) => words.length > 0 || filedOn(filingOf(p.shelf), shelf);
   const mine = saved.filter((p) => shelved(p) && matches(p.name, p.note));
-  const common = shared.filter((p) => shelved(p) && matches(p.name, p.note));
 
   // Opened: the search is where one types; Escape goes back to the panel.
   useEffect(() => {
@@ -206,7 +200,6 @@ export function GarmentPicker({ open, current, onSelect, shared, onWearShared, s
     return () => window.removeEventListener("keydown", key);
   }, [open, onClose]);
 
-  const GRID = "grid grid-cols-2 gap-2.5 @xl:grid-cols-3 @3xl:grid-cols-4";
   return (
     <div className="@container flex h-full min-h-0 flex-col bg-panel" role="region" aria-labelledby="garment-picker-title">
       <header className="space-y-2.5 border-b border-line px-5 pb-3 pt-3 md:pt-4">
@@ -252,20 +245,21 @@ export function GarmentPicker({ open, current, onSelect, shared, onWearShared, s
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-
-        {/* The visitor's own: variants and retouches, kept on their account. */}
+        {/* The person's own: variants and retouches, kept on their account. */}
         {mine.length > 0 && (
           <section className="mb-5" aria-labelledby="garment-picker-saved">
             <h3 id="garment-picker-saved" className="mb-2 text-sm font-semibold">
               {t.mine} <span className="font-normal text-muted">{account.saving ? t.mineNote : t.mineGuest}</span>
             </h3>
-            <ul className={GRID}>
+            <ul className="flex flex-col gap-1.5">
               {mine.map((p) => (
-                <PatternCard
+                <PatternRow
                   key={p.id}
                   name={p.name}
-                  note={p.note || t.pieces(p.free.pieces.length)}
+                  note={p.note}
+                  detail={t.pieces(p.free.pieces.length)}
                   thumb={thumbOf(p.free)}
+                  preview={p.preview}
                   worn={p.id === savedId && current === DRAWING}
                   onWear={() => onWearSaved(p.id)}
                   onForget={() => onForgetSaved(p.id)}
@@ -275,68 +269,43 @@ export function GarmentPicker({ open, current, onSelect, shared, onWearShared, s
           </section>
         )}
 
-        {(mine.length > 0 || common.length > 0) && catalogue.length > 0 && <h3 className="mb-2 text-sm font-semibold">{t.catalogue}</h3>}
-        {words.length > 0 && !mine.length && !common.length && !catalogue.length && (
+        {mine.length > 0 && catalogue.length > 0 && <h3 className="mb-2 text-sm font-semibold">{t.catalogue}</h3>}
+        {words.length > 0 && !mine.length && !catalogue.length && (
           <p className="rounded-xl border border-line bg-panel p-4 text-xs text-muted">{t.none(query.trim())}</p>
         )}
-        <ul className={GRID}>
+        <ul className="flex flex-col gap-1.5">
           {catalogue.map((g: GarmentDef) => {
             const selected = g.id === current;
-            // The same style in the other cut is worn: this card switches the cut.
+            // The same style in the other cut is worn: this row switches the cut.
             const twin = !selected && !!worn?.cut && shelf !== OTHER && g.id === garmentId(worn.style, shelf);
             return (
               <li key={g.id}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(g.id)}
-                  aria-pressed={selected}
-                  title={g.description}
-                  className="group flex h-full w-full flex-col overflow-hidden rounded-xl border border-line bg-panel text-left shadow-sm transition hover:-translate-y-0.5 hover:border-ink hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:border-ink aria-pressed:ring-1 aria-pressed:ring-ink"
-                >
-                  <div className="relative aspect-[3/4] w-full overflow-hidden bg-canvas">
+                <button type="button" onClick={() => onSelect(g.id)} aria-pressed={selected} title={g.description} className={`${ROW} pr-3`}>
+                  <span className={PICTURE}>
                     {g.image ? (
-                      <Image
-                        src={g.image}
-                        alt=""
-                        width={THUMB.w}
-                        height={THUMB.h}
-                        sizes="(min-width: 768px) 160px, 46vw"
-                        className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
+                      <Image src={g.image} alt="" width={THUMB.w} height={THUMB.h} sizes="48px" className="size-full object-cover" />
                     ) : (
-                      <GarmentGlyph garment={g} className="size-full p-9 text-muted" />
+                      <GarmentGlyph garment={g} className="size-full p-2 text-muted" />
                     )}
-                    {(selected || twin) && (
-                      <span className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-medium ${selected ? "bg-ink text-white" : "bg-white/90 text-ink"}`}>
-                        {selected ? t.current : t.currentIn(CUT_LABELS[worn!.cut!].toLowerCase())}
-                      </span>
-                    )}
-                  </div>
-                  <div className="px-2.5 py-2">
-                    <p className="truncate text-[13px] font-semibold leading-tight">{g.name}</p>
-                    <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-muted">
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2 text-[13px] font-semibold leading-tight">
+                      <span className="truncate">{g.name}</span>
+                      {(selected || twin) && (
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${selected ? "bg-ink text-white" : "border border-line text-ink"}`}>
+                          {selected ? t.current : t.currentIn(CUT_LABELS[worn!.cut!].toLowerCase())}
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-0.5 line-clamp-2 block text-[11px] leading-snug text-muted">
                       <Gloss passive>{g.description}</Gloss>
-                    </p>
-                  </div>
+                    </span>
+                  </span>
                 </button>
               </li>
             );
           })}
         </ul>
-
-        {/* The shared library, below the catalogue: what the assistant drew, for every visitor. */}
-        {common.length > 0 && (
-          <section className="mt-5" aria-labelledby="garment-picker-shared">
-            <h3 id="garment-picker-shared" className="mb-2 text-sm font-semibold">
-              {t.shared} <span className="font-normal text-muted">{t.sharedNote}</span>
-            </h3>
-            <ul className={GRID}>
-              {common.map((p) => (
-                <PatternCard key={p.id} name={p.name} note={p.note || t.pieces(p.pieces)} thumb={p.thumb} worn={p.id === savedId && current === DRAWING} onWear={() => onWearShared(p.id)} />
-              ))}
-            </ul>
-          </section>
-        )}
       </div>
     </div>
   );

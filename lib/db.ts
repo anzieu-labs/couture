@@ -5,7 +5,7 @@ import { Pool } from "pg";
 /**
  * The app's database: Lakebase Postgres on Neon (neon.ts, db/schema.sql), through the pooled
  * DATABASE_URL, the pool kept across requests on Vercel's Fluid compute (attachDatabasePool).
- * It holds the shared library (lib/library/store.ts), the signed-in people's own workshop
+ * It holds the signed-in people's own workshop
  * (lib/account/store.ts) and what each spends of the AI (lib/ai/guard.ts).
  */
 let pool: Pool | null = null;

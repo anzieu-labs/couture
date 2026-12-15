@@ -4,7 +4,7 @@ export default defineConfig({
   // Declare your Neon services here
   auth: false,
   buckets: {
-    // The shared library's patterns (app/api/library): one JSON document each, read and written by the server only.
+    // The signed-in people's images (lib/embroidery/store.ts) where R2 is not set up: read and written by the server only.
     patterns: { access: "private" },
   },
   // Branch policy: per-branch tuning

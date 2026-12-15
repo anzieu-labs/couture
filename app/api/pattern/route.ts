@@ -3,8 +3,6 @@ import { z } from "zod";
 import { changePrompt, DESCRIPTION_MAX, describePrompt, readSketch, retryPrompt, unchangedPieces, ZONE_IDS, type Sketch } from "@/lib/pattern/describe";
 import { admit, type AiRefusal } from "@/lib/ai/guard";
 import { imageIdOf, IMAGES_PER_MESSAGE, readImage } from "@/lib/ai/images";
-import { addShared, libraryConfigured } from "@/lib/library/store";
-import { filingOf } from "@/lib/pattern/garments";
 import type { FreePattern } from "@/lib/pattern/free";
 import type { Belt, BodyMeasures, Clasp } from "@/lib/pattern/types";
 
@@ -79,8 +77,6 @@ export interface DescribedPattern {
   issues: string[];
   /** When a pattern was changed (`base`): the ids of its pieces that came back as they were. */
   unchanged?: string[];
-  /** The pattern as it was added to the shared library (lib/library/store.ts): a new model, drawn without a fault. */
-  shared?: { id: string; name: string };
 }
 
 /** How much of a pattern to change the route reads (characters of JSON): a garment's pieces, not a file. */
@@ -210,11 +206,8 @@ export async function POST(request: Request) {
     return refuse(status, error);
   };
   const body = admitted.body;
-  // `asNew`: the change made to `base` is a garment of its own (drawn from a model of the same kind), not a retouch of the one worn.
-  // `shelf`: where the model picker files the pattern (lib/pattern/garments.ts Filing), as the assistant tells it.
   // `images`: the sketches the user sent the assistant with their request (app/api/assistant/images), to draw from.
-  const { description, measures, base: told, asNew, shelf: filed, images: sent } = (body ?? {}) as { description?: unknown; measures?: unknown; base?: unknown; asNew?: unknown; shelf?: unknown; images?: unknown };
-  const shelf = filingOf(filed);
+  const { description, measures, base: told, images: sent } = (body ?? {}) as { description?: unknown; measures?: unknown; base?: unknown; images?: unknown };
   const m = readMeasures(measures);
   if (typeof description !== "string" || !description.trim() || description.length > DESCRIPTION_MAX || !m)
     return unread(400, `Décrivez le vêtement en quelques mots (${DESCRIPTION_MAX} caractères au plus).`);
@@ -284,19 +277,8 @@ Before answering, check every feature above against your pattern: a feature you 
       return refuse(422, `Le patron dessiné n'a pas pu être cousu (${why}). Redemandez-le — le dessin change d'une fois à l'autre —, reformulez la description, ou partez de formes simples.`, "unsewable");
     }
     const { sketch, read } = answer;
-    // A new model, drawn without a fault, is kept for everyone in the shared library; a retouch
-    // of the garment worn, or a pattern left with something to put right, stays the visitor's.
-    let shared: DescribedPattern["shared"];
-    if ((!base || asNew === true) && !read.issues.length && libraryConfigured()) {
-      try {
-        const kept = await addShared(sketch.name, sketch.note, { free: read.free, clasps: read.clasps, belts: read.belts }, shelf);
-        shared = { id: kept.id, name: kept.name };
-      } catch (e) {
-        console.error("pattern from description: not added to the shared library:", e);
-      }
-    }
     console.info(`pattern from description: ${MODEL}, ${attempts} answer(s), ${tokens} tokens, ${((Date.now() - started) / 1000).toFixed(0)} s, ${read.issues.length} issue(s) left`);
-    return Response.json({ name: sketch.name.trim(), note: sketch.note.trim(), free: read.free, belts: read.belts, clasps: read.clasps, issues: read.issues, ...(base && { unchanged: unchangedPieces(base.data, sketch) }), ...(shared && { shared }) } satisfies DescribedPattern);
+    return Response.json({ name: sketch.name.trim(), note: sketch.note.trim(), free: read.free, belts: read.belts, clasps: read.clasps, issues: read.issues, ...(base && { unchanged: unchangedPieces(base.data, sketch) }) } satisfies DescribedPattern);
   } catch (e) {
     console.error("pattern from description:", e);
     // What the gateway refuses for a reason the user can do something about (or wait for).

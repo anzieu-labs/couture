@@ -93,7 +93,6 @@ const T = messages({
     mine: "mi versión",
   },
 });
-import { fetchShared, useSharedLibrary } from "./useSharedLibrary";
 
 const DRESS_DELAY = 250;
 const HISTORY = 100;
@@ -223,12 +222,9 @@ export function useGarment(
   // The saved pattern (hooks/useLibrary.ts) the drawing is: `own`, the one it is saved to as it
   // changes; else a copy of it being worn, whose first change is saved as a variant.
   const library = useLibrary();
-  // `shared`: the pattern is of the shared library (lib/library/store.ts, the same for every visitor and never
-  // changed from here) — worn as a copy, as it was drawn.
   type Kept = { name: string; note: string; free: FreePattern; clasps: readonly Clasp[]; belts: readonly Belt[]; pockets?: readonly Pocket[]; shelf?: Filing };
-  const [entry, setEntry] = useState<{ id: string; own: boolean; shared?: Kept } | null>(null);
-  const saved: Kept | undefined = entry?.shared ?? (entry ? library.patterns.find((p) => p.id === entry.id) : undefined);
-  const sharedLibrary = useSharedLibrary();
+  const [entry, setEntry] = useState<{ id: string; own: boolean } | null>(null);
+  const saved: Kept | undefined = entry ? library.patterns.find((p) => p.id === entry.id) : undefined;
   const { drawingClasps, drawingBelts, drawingPockets } = history;
   const { add: saveNew, update: saveOver } = library;
   // A drawing not kept yet (drawn by the assistant, retouched from the catalogue, imported): its name and note until it is saved.
@@ -373,30 +369,14 @@ export function useGarment(
     const drawn = await askPattern({ description, measures, shelf });
     const clasps = drawn.clasps ?? [], belts = drawn.belts ?? [];
     history.restart(FREE, { edits: NO_EDITS, clasps, belts, free: drawn.free });
-    keep(drawn, { name: drawn.name, note: drawn.note, free: drawn.free, clasps, belts, shelf });
+    keep({ name: drawn.name, note: drawn.note, free: drawn.free, clasps, belts, shelf });
     setKind(FREE);
     return drawn;
   };
-  /**
-   * A model just drawn, kept to be worn again: in the shared library when the server put it
-   * there (for everyone; a copy of it is worn), else in the visitor's own.
-   */
-  const keep = (drawn: DescribedPattern, kept: Kept) => {
-    // Kept in the visitor's own library only when they save it.
-    if (!drawn.shared) {
-      setEntry(null);
-      return setUnsaved({ name: kept.name, note: kept.note, shelf: kept.shelf });
-    }
-    setEntry({ id: drawn.shared.id, own: false, shared: { ...kept, name: drawn.shared.name } });
-    void sharedLibrary.refresh();
-  };
-  /** A pattern of the shared library worn: a copy of it, fetched from the server. */
-  const wearShared = async (id: string) => {
-    const kept = await fetchShared(id);
-    history.restart(FREE, { edits: NO_EDITS, clasps: kept.clasps, belts: kept.belts, free: kept.free });
-    setEntry({ id, own: false, shared: kept });
-    setKind(FREE);
-    return { name: kept.name, note: kept.note, pieces: kept.free.pieces.map((p) => p.name) };
+  /** A model just drawn: worn, not kept yet — kept in the person's own patterns when they save it. */
+  const keep = (kept: Kept) => {
+    setEntry(null);
+    setUnsaved({ name: kept.name, note: kept.note, shelf: kept.shelf });
   };
   /** A pattern of the library worn: a copy of it (`own`: the pattern itself, taken up where it was left). */
   const wearSaved = (id: string, own = false) => {
@@ -419,8 +399,8 @@ export function useGarment(
   /** A model to start from, told by its id: a saved pattern of the library, or a garment of the catalogue as it is set — as a drawing, whatever is being worn. */
   const modelDrawing = async (id: string): Promise<Worn | null> => {
     if (!measures) throw new Error(tr(T).notReady);
-    const kept = library.patterns.find((p) => p.id === id) ?? (sharedLibrary.patterns.some((p) => p.id === id) ? await fetchShared(id) : undefined);
-    if (kept) return { free: kept.free, clasps: kept.clasps, belts: kept.belts, pockets: (kept as { pockets?: readonly Pocket[] }).pockets, own: false, name: `${kept.name} · variante`, shelf: filingOf(kept.shelf ?? sharedLibrary.patterns.find((p) => p.id === id)?.shelf) };
+    const kept = library.patterns.find((p) => p.id === id);
+    if (kept) return { free: kept.free, clasps: kept.clasps, belts: kept.belts, pockets: kept.pockets, own: false, name: `${kept.name} · variante`, shelf: filingOf(kept.shelf) };
     const def = GARMENTS.find((g) => g.id === id);
     if (!def) return null;
     if (!isWorn(def)) throw new Error(NOT_DRAWN);
@@ -453,14 +433,15 @@ export function useGarment(
   /**
    * The garment worn kept in the user's library, as they asked: the pattern it is brought up to date,
    * or a new one under `name` (a copy of a pattern, a drawing not kept yet, a garment of the catalogue retouched — a drawing from then on).
+   * `asNew`: a new pattern even when the one worn is one's own (an edited pattern, kept under another name); `preview`: its picture.
    */
-  const save = (name?: string) => {
+  const save = (name?: string, asNew = false, preview?: string) => {
     const named = name?.trim() || saveName;
     if (kind !== FREE) {
       const worn = wornDrawing();
       const own = { clasps: [...worn.clasps], belts: [...worn.belts], pockets: [...(worn.pockets ?? NO_POCKETS)] };
       history.restart(FREE, { edits: NO_EDITS, ...own, free: worn.free });
-      setEntry({ id: saveNew({ name: named, note: garment.description, free: worn.free, shelf: worn.shelf, ...own }), own: true });
+      setEntry({ id: saveNew({ name: named, note: garment.description, free: worn.free, shelf: worn.shelf, preview, ...own }), own: true });
       setUnsaved(null);
       // The garment of the catalogue is as it comes again: what was made of it is the pattern saved, worn now.
       history.restart(kind, INITIAL[kind].present);
@@ -470,8 +451,8 @@ export function useGarment(
     }
     if (!drawing) return;
     const now = { free: drawing, clasps: drawingClasps as Clasp[], belts: drawingBelts as Belt[], pockets: drawingPockets as Pocket[] };
-    if (!savesNew && entry) return saveOver(entry.id, now);
-    setEntry({ id: saveNew({ name: named, note: saved?.note ?? unsaved?.note ?? "", shelf: saved?.shelf ?? unsaved?.shelf, ...now }), own: true });
+    if (!savesNew && entry && !asNew) return saveOver(entry.id, { ...now, ...(preview && { preview }) });
+    setEntry({ id: saveNew({ name: named, note: saved?.note ?? unsaved?.note ?? "", shelf: saved?.shelf ?? unsaved?.shelf, preview, ...now }), own: true });
     setUnsaved(null);
   };
   /** Pieces taken off the garment worn, told by their id or their name, with their seams and what was fastened to them. */
@@ -538,8 +519,8 @@ export function useGarment(
   const reshape = async (change: string, from?: string, filed?: Filing): Promise<DescribedPattern> => {
     // `from`: another model than the garment worn to start from (modelDrawing) — the result is then a new pattern of the library.
     const worn = (from !== undefined && (await modelDrawing(from))) || wornDrawing();
-    // Drawn from another model or from a garment of the catalogue, it is a garment of its own (`asNew`: the
-    // server keeps it in the shared library); a drawing being worked on is retouched as it is.
+    // Drawn from another model or from a garment of the catalogue, it is a garment of its own (`asNew`), not
+    // kept until saved; a drawing being worked on is retouched as it is.
     const fresh = from !== undefined || !worn.own;
     // A garment of its own is filed where the assistant says; a retouch stays on the shelf of what it retouches.
     const shelf = (fresh && filed) || worn.shelf;
@@ -552,14 +533,6 @@ export function useGarment(
       pieces: drawn.free.pieces.map((p) => (kept.has(p.id) && worn.free.pieces.find((w) => w.id === p.id)) || p),
       seams: drawn.free.seams.map((s) => (kept.has(s.a.piece) && kept.has(s.b.piece) && sewn.has(sides(s)) ? { ...s, reverse: sewn.get(sides(s))! } : s)),
     };
-    if (fresh && drawn.shared) {
-      // A new model in the shared library: worn as such.
-      const clasps = drawn.clasps ?? [], belts = drawn.belts ?? [];
-      history.restart(FREE, { edits: NO_EDITS, clasps, belts, free });
-      keep(drawn, { name: drawn.name, note: drawn.note, free, clasps, belts, shelf });
-      setKind(FREE);
-      return { ...drawn, free };
-    }
     // Started from another model: a garment of its own, under the name the pattern maker gave it.
     putOn(fresh && drawn.name ? { ...worn, name: drawn.name, shelf } : worn, free, drawn.clasps ?? NO_CLASPS, drawn.belts ?? NO_BELTS, drawn.note);
     return { ...drawn, free };
@@ -641,10 +614,8 @@ export function useGarment(
       setAllParams((a) => ({ ...a, ...kept }));
     }
     if (GARMENTS.some((g) => g.id === id)) setKind(id as string);
-    // The saved pattern that was being worn, taken up where it was left; one of the shared library, as it is there.
-    if (typeof savedId !== "string") return;
-    if (library.patterns.some((p) => p.id === savedId)) wearSaved(savedId, true);
-    else void wearShared(savedId).catch(() => {});
+    // The saved pattern that was being worn, taken up where it was left.
+    if (typeof savedId === "string" && library.patterns.some((p) => p.id === savedId)) wearSaved(savedId, true);
   };
   const { commit: commitEdits, commitFree } = history;
   // A drawn pattern has no edits: the points moved are moved in the drawing.
@@ -686,11 +657,8 @@ export function useGarment(
     save,
     savesNew,
     saveName,
-    /** The shared library (the same for every visitor), and how to wear one of its patterns. */
-    shared: sharedLibrary.patterns,
-    wearShared,
-    /** Whether an id is a model one can start from: a pattern of either library or a garment of the catalogue. */
-    isModel: (id: string) => library.patterns.some((p) => p.id === id) || sharedLibrary.patterns.some((p) => p.id === id) || GARMENTS.some((g) => g.id === id),
+    /** Whether an id is a model one can start from: one of the person's patterns or a garment of the catalogue. */
+    isModel: (id: string) => library.patterns.some((p) => p.id === id) || GARMENTS.some((g) => g.id === id),
     addClasp,
     addBelt,
     addPocket,

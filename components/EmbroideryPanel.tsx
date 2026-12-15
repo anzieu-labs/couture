@@ -241,6 +241,7 @@ export function EmbroideryPanel({
   onShown,
   onPending,
   onState,
+  onRestored,
 }: {
   viewerRef: RefObject<GarmentViewer | null>;
   ready: boolean;
@@ -248,6 +249,8 @@ export function EmbroideryPanel({
   onPending?: (pending: EmbroideryPending | null) => void;
   /** The embroidery as a project keeps it (hooks/useMyProjects.ts): null when there is none, or its image is not on the account. */
   onState?: (state: ProjectEmbroidery | null) => void;
+  /** The embroidery left on the garment taken up again (or none to take up), once the account was read. */
+  onRestored?: () => void;
 }) {
   const [picture, setPicture] = useState<Picture | null>(null);
   const [settings, setSettings] = useState<Settings>({ ...DEFAULT_OPTIONS, size: 80 });
@@ -377,13 +380,19 @@ export function EmbroideryPanel({
     });
   };
   /** An embroidery of the account taken up again: its image, its settings, its threads, where it sits. */
+  // Each embroidery asked for (or taken off) counts one: an image still loading for an earlier one is dropped.
+  const opening = useRef(0);
   const reopen = async (entry: MyEmbroidery) => {
+    const seq = ++opening.current;
     setError(null);
     try {
       const r = await fetch(embroideryImageUrl(entry.id));
       if (!r.ok) throw new Error();
       const blob = await r.blob();
       const bitmap = await createImageBitmap(blob);
+      if (seq !== opening.current) return bitmap.close();
+      // Its threads at once, as saved — not only once digitized again: the project sees it as it was saved.
+      setChosen(entry.chosen ?? {});
       show({ name: entry.name, bitmap, url: URL.createObjectURL(blob), id: entry.id });
       setSettings((s) => ({ ...s, ...(entry.settings as Partial<Settings>) }));
       restoringThreads.current = entry.chosen;
@@ -391,7 +400,7 @@ export function EmbroideryPanel({
       setOnGarment(entry.onGarment);
       keep({ current: entry.id });
     } catch {
-      setError(tr(T).unreadable);
+      if (seq === opening.current) setError(tr(T).unreadable);
     }
   };
   const forget = (entry: MyEmbroidery) => {
@@ -423,8 +432,10 @@ export function EmbroideryPanel({
     kept.current = { ...(machineKept && { machine: machineKept }), ...(typeof doc?.current === "string" && { current: doc.current }) };
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read once the account is there
     if (machineKept) setMachineId(machineKept);
-    const entry = typeof doc?.current === "string" ? mine.read().find((e) => e.id === doc.current) : undefined;
-    if (entry) void reopen(entry);
+    // Not when a project already asked for its own (Studio.tsx).
+    const entry = typeof doc?.current === "string" && opening.current === 0 ? mine.read().find((e) => e.id === doc.current) : undefined;
+    if (entry) void reopen(entry).finally(() => onRestored?.());
+    else onRestored?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the account has come
   }, [accountStatus]);
   useEffect(() => {
@@ -453,6 +464,7 @@ export function EmbroideryPanel({
     () =>
       onEmbroideryRequest((asked) => {
         if (asked === null) {
+          opening.current++;
           shownUrl.current = null;
           setPicture((old) => {
             if (old) {

@@ -7,7 +7,7 @@ import { r2 } from "files-sdk/r2";
  * Where the signed-in people's images are kept — their embroideries (app/api/embroidery) and
  * the pictures they send the assistant (app/api/assistant/images): Cloudflare R2
  * once it is told (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET), else the
- * Neon bucket the shared library already uses (neon.ts), under `embroidery/`. Each image is
+ * Neon bucket of the app (neon.ts), under `embroidery/`. Each image is
  * `embroidery/<sub>/<id>`: a person reads and deletes only their own. What each embroidery is
  * — its name, its settings, where it sits on the garment — is kept with the account's other
  * parts (lib/account, key "embroideries"), not here.

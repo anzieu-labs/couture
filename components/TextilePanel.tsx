@@ -13,7 +13,6 @@ import { textileName, textileSummary } from "./TextilePicker";
 
 const T = messages({
   fr: {
-    textile: "Tissu",
     change: "Changer",
     mainColour: "Couleur principale",
     colour: "Couleur",
@@ -43,7 +42,6 @@ const T = messages({
     friction: "Frottement",
   },
   en: {
-    textile: "Fabric",
     change: "Change",
     mainColour: "Main colour",
     colour: "Colour",
@@ -73,7 +71,6 @@ const T = messages({
     friction: "Friction",
   },
   es: {
-    textile: "Tela",
     change: "Cambiar",
     mainColour: "Color principal",
     colour: "Color",
@@ -121,7 +118,8 @@ export function TextilePanel({ textile, onPick, onCustom, colors, onColor }: Pro
   const t = useT(T);
   return (
     <>
-      <Section title={t.textile}>
+      {/* The textile worn: the panel is titled with it already (Studio.tsx), no heading of its own. */}
+      <div>
         <div className="flex items-center gap-3 rounded-xl border border-line bg-white/60 p-2 pr-3">
           <Swatch textile={textile} colors={colors} className="size-14 shrink-0 rounded-lg ring-1 ring-line" />
           <div className="min-w-0 flex-1">
@@ -138,7 +136,7 @@ export function TextilePanel({ textile, onPick, onCustom, colors, onColor }: Pro
             {t.change}
           </button>
         </div>
-      </Section>
+      </div>
 
       {textile.id === CUSTOM_TEXTILE && <CustomFields textile={textile as Custom} onChange={onCustom} />}
 

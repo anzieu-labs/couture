@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useAccount } from "@/lib/account/client";
 import { LOCALE, messages } from "@/lib/i18n";
 import { garmentDef } from "@/lib/pattern/garments";
@@ -10,11 +10,13 @@ import { CUSTOM_TEXTILE, TEXTILES } from "@/lib/textiles/catalog";
 import { GarmentGlyph } from "./GarmentCard";
 import type { MyProject } from "./hooks/useMyProjects";
 import { useLanguage } from "./hooks/useT";
+import { SettingsPanel } from "./SettingsPanel";
 import { textileName } from "./TextilePicker";
 
 const T = messages({
   fr: {
     close: "Fermer",
+    settings: "Réglages",
     fromFile: "En important un fichier de patron",
     fileFormats: "DXF (AAMA / ASTM)",
     unreadable: "Ce fichier ne peut pas être lu.",
@@ -34,6 +36,7 @@ const T = messages({
   },
   en: {
     close: "Close",
+    settings: "Settings",
     fromFile: "By importing a pattern file",
     fileFormats: "DXF (AAMA / ASTM)",
     unreadable: "This file cannot be read.",
@@ -53,6 +56,7 @@ const T = messages({
   },
   es: {
     close: "Cerrar",
+    settings: "Ajustes",
     fromFile: "Importando un archivo de patrón",
     fileFormats: "DXF (AAMA / ASTM)",
     unreadable: "No se puede leer este archivo.",
@@ -75,6 +79,8 @@ const T = messages({
 export type ProjectStart = "catalogue" | "assistant";
 
 interface Props {
+  /** The account button (sign in, or the person and their menu), as at the top right of the workshop. */
+  account?: ReactNode;
   open: boolean;
   projects: readonly MyProject[];
   /** The project worn in the workshop behind (null: none saved). */
@@ -94,10 +100,12 @@ interface Props {
  * new one to start, from the catalogue, a drawing or the assistant. The workshop opens on a
  * project; its "Mes projets" button in the island comes back here (Studio.tsx).
  */
-export function ProjectsHome({ open, projects, current, onOpen, onStart, onImport, onRename, onRemove, onResume }: Props) {
+export function ProjectsHome({ account, open, projects, current, onOpen, onStart, onImport, onRename, onRemove, onResume }: Props) {
   const language = useLanguage();
   const t = T[language];
   const { saving, status } = useAccount();
+  // The settings' menu, under its button, as in the workshop.
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // What a pattern file that could not be read was told.
   const [importError, setImportError] = useState<string | null>(null);
   // The project being renamed, and its name as typed.
@@ -112,10 +120,10 @@ export function ProjectsHome({ open, projects, current, onOpen, onStart, onImpor
   const locked = projects.length === 0;
   useEffect(() => {
     if (!open || locked) return;
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onResume();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !settingsOpen && onResume();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [open, locked, onResume]);
+  }, [open, locked, onResume, settingsOpen]);
   if (!open) return null;
 
   const start = (from: ProjectStart, label: string, n: string) => (
@@ -143,6 +151,26 @@ export function ProjectsHome({ open, projects, current, onOpen, onStart, onImpor
             {t.title}
           </h1>
           <div className="flex items-center gap-2">
+            {/* The settings and the account, as at the top right of the workshop: reachable before a project is open. */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(!settingsOpen)}
+                aria-expanded={settingsOpen}
+                aria-haspopup="dialog"
+                className="h-11 rounded-full px-4 text-[13px] font-medium text-[#4a443d] transition-colors hover:text-ink aria-expanded:text-ink aria-expanded:underline aria-expanded:underline-offset-4"
+              >
+                {t.settings}
+              </button>
+              {settingsOpen && <div className="fixed inset-0 z-30" onClick={() => setSettingsOpen(false)} aria-hidden />}
+              {settingsOpen && (
+                // Fixed, over the modal (whose scroll would clip it), at the top right of the window.
+                <div className="fixed right-4 top-20 z-40 max-h-[calc(100dvh-6rem)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-line bg-white shadow-lg">
+                  <SettingsPanel open onClose={() => setSettingsOpen(false)} />
+                </div>
+              )}
+            </div>
+            {account}
             {!locked && (
               <button type="button" onClick={onResume} aria-label={t.close} title={t.close} className="grid size-9 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink">
                 <svg viewBox="0 0 20 20" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
