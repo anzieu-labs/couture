@@ -589,7 +589,7 @@ function routeInside(ids: Int32Array, id: number, w: number, h: number, pxMm: nu
  * out. With each pixel of the patch, how far it is from the edge (`depth`, in pixels).
  */
 /** The middle line of a stroke (mm), whether it closes on itself, and which of its ends stop free (not where strokes meet). */
-type Stroke = { line: Pt[]; closed: boolean; free: [boolean, boolean] };
+type Stroke = { line: Pt[]; closed: boolean; free: [boolean, boolean]; width: number };
 
 function strokesOf(
   ids: Int32Array,
@@ -624,7 +624,7 @@ function strokesOf(
   pass([...ys].reverse(), [...xs].reverse(), [[1, 0, 3], [0, 1, 3], [1, 1, 4], [-1, 1, 4]]);
   let deepest = 0;
   for (let i = 0; i < depth.length; i++) deepest = Math.max(deepest, (depth[i] /= 3));
-  // Wider than a satin column anywhere: a fill, and no need to thin it (a large patch would take long).
+  // A broad patch (a block, a band wider than any column): a fill, and no need to thin it (it would take long).
   if (deepest * 2 * pxMm > widest) return null;
   /** How far a point (mm) is from the patch's edge (mm). */
   const depthAt = (x: number, y: number) => {
@@ -731,21 +731,44 @@ function strokesOf(
     const xi = i % bw, xj = j % bw;
     return Math.max(Math.abs(xi - xj), Math.abs((i - xi) / bw - (j - xj) / bw)) <= 1;
   };
-  for (const chain of chains) {
+  // The strokes kept: not a spur — a branch from a corner, ending free, that stays within the round the patch makes
+  // where it starts (a serif is longer than that, and is kept) —, not a step between two branch points side by side.
+  const kept = chains.filter((chain) => {
     const ends = [chain[0], chain[chain.length - 1]];
     const free = ends.filter((e) => around(e).length === 1).length;
-    // A spur: a short stroke from a corner, ending free, no longer than the patch is deep where it starts.
-    const reach = Math.max(...ends.map((e) => depth[e]));
-    if (free === 1 && chain.length < reach * 1.6 && chains.length > 1) continue;
+    if (free === 1 && chains.length > 1) {
+      const root = around(ends[0]).length === 1 ? ends[1] : ends[0];
+      if (chain.length <= depth[root] * 1.25 + 1) return false;
+    }
+    return chain.length > 3 || free > 0;
+  });
+  // An end is free (carried on to the patch's edge) when no other stroke kept starts there: a stem whose serifs
+  // were spurs runs to the top of the letter.
+  // Whether another kept stroke passes within 2 pixels of an end: anywhere along it, not only at its ends (a "T").
+  const owner = new Map<number, number>();
+  kept.forEach((c, j) => c.forEach((i) => owner.set(i, j)));
+  const meets = (e: number, self: number) => {
+    const x = e % bw, y = (e - x) / bw;
+    for (let dy = -2; dy <= 2; dy++)
+      for (let dx = -2; dx <= 2; dx++) {
+        const j = owner.get((y + dy) * bw + x + dx);
+        if (j !== undefined && j !== self) return true;
+      }
+    return false;
+  };
+  kept.forEach((chain, k) => {
+    const ends = [chain[0], chain[chain.length - 1]];
     // A ring (an "o"): its ends touch, and nothing else hangs on them.
     const closed = chain.length > 4 && !ends.some(isNode) && touch(ends[0], ends[1]);
-    // Only an end that stops free is carried on to the patch's edge: one where strokes meet is sewn over by the others.
-    strokes.push({ line: chain.map(toMm), closed, free: ends.map((e) => around(e).length === 1) as [boolean, boolean] });
-  }
+    // Its width, as most of it is (a wider meeting point or serif on it does not count).
+    const widths = chain.map((i) => depth[i] * 2 * pxMm).sort((a, b) => a - b);
+    const width = widths[Math.floor(widths.length * 0.85)];
+    strokes.push({ line: chain.map(toMm), closed, free: ends.map((e) => around(e).length === 1 || !meets(e, k)) as [boolean, boolean], width });
+  });
   // Every stroke a spur (a small "+" or "*"): the longest one kept, the others are sewn over by its rows.
   if (!strokes.length && chains.length) {
     const longest = chains.reduce((a, b) => (b.length > a.length ? b : a));
-    strokes.push({ line: longest.map(toMm), closed: false, free: [true, true] });
+    strokes.push({ line: longest.map(toMm), closed: false, free: [true, true], width: [...longest.map((i) => depth[i] * 2 * pxMm)].sort((a, b) => a - b)[Math.floor(longest.length * 0.85)] });
   }
   return { strokes, depthAt };
 }
@@ -783,10 +806,10 @@ function across(inside: (x: number, y: number) => boolean, p: Pt, n: Pt, reach: 
   ];
 }
 
-/** How much of a patch its satin rows cover (0–1): each row drawn as wide as a thread, on its pixels. */
-function covered(ids: Int32Array, w: number, h: number, region: Region, pxMm: number, rows: [Pt, Pt][]): number {
+/** The pixels of a patch its satin rows cover: each row drawn `radius` (mm) to either side of its line. */
+function covered(ids: Int32Array, w: number, h: number, region: Region, pxMm: number, rows: [Pt, Pt][], radius: number): Set<number> {
   const hit = new Set<number>();
-  const r = Math.max(1, Math.round(0.25 / pxMm));
+  const r = Math.round(radius / pxMm);
   for (const [a, b] of rows) {
     const n = Math.ceil(len(a, b) / (pxMm / 2)) + 1;
     for (let i = 0; i <= n; i++) {
@@ -798,7 +821,7 @@ function covered(ids: Int32Array, w: number, h: number, region: Region, pxMm: nu
         }
     }
   }
-  return hit.size / region.size;
+  return hit;
 }
 
 /**
@@ -819,8 +842,9 @@ function satinStroke(
     const near = all.slice(Math.max(0, i - 3), i + 4);
     return [near.reduce((s, q) => s + q[0], 0) / near.length, near.reduce((s, q) => s + q[1], 0) / near.length] as Pt;
   });
-  // Where strokes meet, the middle line bends towards the meeting point and the rows would fan out: it stops
-  // short of it, by about the stroke's half width — the other strokes cover the crossing.
+  // Where strokes meet, the middle line bends towards the meeting point and the rows would fan out: its last
+  // stretch, about the stroke's half width, is laid straight again, on in the stroke's own direction.
+  const straightened = [0, 0];
   if (!stroke.closed)
     for (const end of [0, 1] as const) {
       if (stroke.free[end] || smooth.length < 4) continue;
@@ -830,13 +854,14 @@ function satinStroke(
         if (end) smooth.pop();
         else smooth.shift();
       }
+      straightened[end] = len(end ? smooth[smooth.length - 1] : smooth[0], tip);
     }
   if (smooth.length < 2) return null;
-  const extend = (end: Pt, before: Pt): Pt[] => {
+  const extend = (end: Pt, before: Pt, most = o.reach): Pt[] => {
     const l = len(before, end) || 1;
     const t: Pt = [(end[0] - before[0]) / l, (end[1] - before[1]) / l];
     const out: Pt[] = [];
-    for (let d = 0.2; d < o.reach; d += 0.2) {
+    for (let d = 0.2; d < most; d += 0.2) {
       const p: Pt = [end[0] + t[0] * d, end[1] + t[1] * d];
       if (!inside(p[0], p[1])) break;
       out.push(p);
@@ -848,9 +873,9 @@ function satinStroke(
   const full = stroke.closed
     ? smooth
     : [
-        ...(stroke.free[0] ? extend(smooth[0], smooth[k]).reverse() : []),
+        ...extend(smooth[0], smooth[k], stroke.free[0] ? o.reach : straightened[0]).reverse(),
         ...smooth,
-        ...(stroke.free[1] ? extend(smooth[smooth.length - 1], smooth[smooth.length - 1 - k]) : []),
+        ...extend(smooth[smooth.length - 1], smooth[smooth.length - 1 - k], stroke.free[1] ? o.reach : straightened[1]),
       ];
   const tangentAt = (pts: Pt[], i: number): Pt => {
     const a = pts[Math.max(0, i - 2)], b = pts[Math.min(pts.length - 1, i + 2)];
@@ -899,6 +924,7 @@ function satinStroke(
   const run = resample(full, 2);
   const pad = o.relief ? rows(1, 0.4, 0) : null;
   return {
+    satin: true as const,
     /** The top stitches, edge to edge (mm). */
     rows: top,
     ends: [full[0], full[full.length - 1]] as Pt[],
@@ -979,37 +1005,55 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
       const box: [number, number, number, number] = [region.x0 * pxMm, region.y0 * pxMm, (region.x1 + 1) * pxMm, (region.y1 + 1) * pxMm];
       const areaMm = region.size * pxMm * pxMm;
 
-      // A narrow patch (the strokes of a letter): each stroke in satin, its stitches at right angles to it.
-      let strokes: NonNullable<ReturnType<typeof satinStroke>>[] | null = null;
-      const found = satinMax > 0 ? strokesOf(ids, w, region, pxMm, satinMax * 1.25) : null;
+      // The strokes of a patch narrow enough (the strokes of letters, even joined to a band or to one another):
+      // each in satin, its stitches at right angles to it. What they leave (serifs, square corners, a wide band)
+      // is filled first, under them.
+      let strokes: NonNullable<ReturnType<typeof satinStroke>>[] = [];
+      let rest: ((x: number, y: number) => boolean) | null = null;
+      let restMm = 0;
+      const found = satinMax > 0 ? strokesOf(ids, w, region, pxMm, satinMax * 4) : null;
       if (found?.strokes.length) {
-        const sewn = found.strokes
+        strokes = found.strokes
+          .filter((stroke) => stroke.width <= satinMax * 1.15)
           .map((stroke) => satinStroke(inside, found.depthAt, stroke, { spacing: satinRows, pull, reach: satinMax, underlay: o.underlay && areaMm > 3, relief: o.relief && areaMm > 3, du: du / 2 }))
           .filter((x): x is NonNullable<typeof x> => x !== null);
-        // Sewn in satin only if its rows cover the patch: a corner they leave bare (a square one) and it is a fill.
-        if (sewn.length && covered(ids, w, h, region, pxMm, sewn.flatMap((s) => s.rows)) > 0.97) strokes = sewn;
+        if (strokes.length) {
+          const rows = strokes.flatMap((s) => s.rows);
+          // Almost all of it covered (a thread's width around each row): nothing more. Otherwise, what the rows
+          // themselves leave, as a fill — so that no strip of fabric is left bare between the two.
+          if (covered(ids, w, h, region, pxMm, rows, 0.25).size < region.size * 0.97) {
+            const hit = covered(ids, w, h, region, pxMm, rows, 0);
+            restMm = (region.size - hit.size) * pxMm * pxMm;
+            rest = (x, y) => {
+              const px = Math.floor(x / pxMm), py = Math.floor(y / pxMm);
+              return inside(x, y) && !hit.has(py * w + px);
+            };
+          }
+        }
       }
 
       // What is sewn, in pieces each entered from its end nearest the needle.
       type Piece = { ends: Pt[]; stitch: (from: Pt | null) => Pt[] };
       const passes: Piece[][] = [];
-      const fill = (sections: Section[], a: number, length: number): Piece[] =>
+      const fill = (sections: Section[], a: number, length: number, rows: number, slivers: boolean): Piece[] =>
         sections
-          .filter((sec) => sec.length)
+          // A sliver (left between satin strokes) is not worth its tie stitches and jumps.
+          .filter((sec) => sec.length && (slivers || sec.reduce((m, r) => m + r.b - r.a, 0) * rows >= 0.6))
           .map((sec) => {
             const c = Math.cos(a), sn = Math.sin(a);
             const ends = [sec[0], sec[sec.length - 1]].flatMap((r) => [r.a, r.b].map((u) => [u * c - r.v * sn, u * sn + r.v * c] as Pt));
             return { ends, stitch: (from: Pt | null) => stitchSection(sec, a, length, from) };
           });
-      if (strokes) passes.push(strokes);
-      else {
+      const filled = strokes.length ? rest : inside;
+      if (filled) {
         // Underlay: light rows across the fill's, holding the fabric flat.
-        if (o.underlay && areaMm > 12) {
-          const ua = angle + Math.PI / 2;
-          passes.push(fill(sectionsOf(inside, box, ua, Math.max(1.6, o.spacing * 4), du, 0.5), ua, 3));
+        if (o.underlay && (strokes.length ? restMm : areaMm) > 12) {
+          const ua = angle + Math.PI / 2, apart = Math.max(1.6, o.spacing * 4);
+          passes.push(fill(sectionsOf(filled, box, ua, apart, du, 0.5), ua, 3, apart, !strokes.length));
         }
-        passes.push(fill(sectionsOf(inside, box, angle, o.spacing, du, -pull), angle, o.stitchLength));
+        passes.push(fill(sectionsOf(filled, box, angle, o.spacing, du, -pull), angle, o.stitchLength, o.spacing, !strokes.length));
       }
+      if (strokes.length) passes.push(strokes);
 
       let fresh = true; // a new patch: never sewn to from the last one, unless next to it
       for (const pass of passes) {
@@ -1029,10 +1073,12 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
               }
             });
           }
-          const pts = pending.splice(si, 1)[0].stitch(at);
+          const piece = pending.splice(si, 1)[0];
+          const pts = piece.stitch(at);
           if (!pts.length) continue;
           const start = pts[0];
-          const route = at && path.length && len(at, start) >= 1 && !fresh ? routeInside(ids, region.id, w, h, pxMm, inside, at, start) : null;
+          // Between satin strokes the needle jumps (the thread is trimmed): a run would lie on top of the satin sewn before.
+          const route = at && path.length && len(at, start) >= 1 && !fresh && !("satin" in piece) ? routeInside(ids, region.id, w, h, pxMm, inside, at, start) : null;
           if (at && path.length && (len(at, start) < 1 || route)) {
             // Running stitches inside the patch, to where the next rows start: the fill covers them.
             let from = at;
