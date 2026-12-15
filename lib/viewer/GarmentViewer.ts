@@ -5,6 +5,7 @@ import type { AnnyModel, BodyShape, LocalChanges, Phenotype } from "../avatar/an
 import { measureForPattern, type TorsoFrame } from "../avatar/bodyMeasures";
 import { loadAnnyModel } from "../avatar/loadAnny";
 import { measureBody, type BodyMeasurement } from "../avatar/measure";
+import { garmentEase, type Ease } from "../garment/ease";
 import { Animator, CADENCE, MOTION_DELAY, standingBody, type Posture, type Side } from "../avatar/motion";
 import { BONE_STRIDE, Skeleton, skinVertices, type Vec3 } from "../avatar/skeleton";
 import { GarmentSimulator } from "../garment/GarmentSimulator";
@@ -451,6 +452,22 @@ export class GarmentViewer {
   patternInputs(body: BodyMeasurement): { measures: BodyMeasures; torso: TorsoFrame } | null {
     const c = this.current();
     return c && measureForPattern(c.shape, this.anny.indices, body, c.slicer);
+  }
+
+  /**
+   * The garment's ease at the chest, the waist and the hips (lib/garment/ease.ts), on the
+   * garment as it is now (GPU mode: its positions read back first). null while the body moves
+   * or holds a posture — ease is taken standing —, before the garment is there, or for a thing
+   * that is not worn.
+   */
+  async ease(): Promise<Ease[] | null> {
+    const c = this.current(), g = this.garment, pieces = this.garmentPieces;
+    // Posed: CPU mode, the worker says so with the frame (cpuBones); GPU mode, the animator.
+    const posed = g?.cpu ? !!this.cpuBones : this.animator.sample(this.clock, this.bones);
+    if (!c || !g || !pieces || !this.body.visible || posed) return null;
+    const positions = g.gpu ? await (g.gpu.solver.readPositions() ?? Promise.resolve(g.positions)) : g.positions;
+    if (!positions || this.garment !== g) return null;
+    return garmentEase(c.slicer, c.shape.joints, { positions, triangles: g.triangles, piece: pieces.piece, pieceIds: pieces.ids });
   }
 
   // --- Garment --------------------------------------------------------------

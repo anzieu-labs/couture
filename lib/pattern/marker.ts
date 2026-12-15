@@ -254,11 +254,13 @@ function plan(pieces: CutPiece[], layout: Marker["layout"], o: MarkerOptions, mi
  * it; or the fabric is simply folded in two, selvage on selvage, when that takes no more of it.
  */
 export function planMarker(pattern: Pattern, allowances: Allowances, o: MarkerOptions): Marker {
-  const halves = o.fold ? cutPieces(pattern, allowances, { fold: true }).filter((p) => p.onFold) : [];
+  // Rib bands and bias strips are not laid out on this fabric (markings.ts CutPiece.apart).
+  const cut = (fold: boolean) => cutPieces(pattern, allowances, { fold }).filter((p) => !p.apart);
+  const halves = o.fold ? cut(true).filter((p) => p.onFold) : [];
   const middles = new Map(halves.flatMap((p) => (p.fold ? [[p.id, p.fold] as [string, [P2, P2]]] : [])));
-  const flat = plan(cutPieces(pattern, allowances, { fold: false }), "flat", o, middles)!;
+  const flat = plan(cut(false), "flat", o, middles)!;
   if (!halves.length) return flat;
-  const folded = plan(cutPieces(pattern, allowances, { fold: true }), "folded", o);
+  const folded = plan(cut(true), "folded", o);
   if (!folded || folded.missing.length) return flat;
   if (!flat.missing.length && purchaseLength(flat.length) < purchaseLength(folded.length)) return { ...flat, foldedLength: folded.length };
   return folded;

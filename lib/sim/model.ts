@@ -155,7 +155,7 @@ export function stuffingPressure(p: ClothParams, fill: number, volume: number, l
 }
 
 /** Light load used to turn "elongation under light load" into a tensile modulus (N/m). */
-const REFERENCE_LOAD = 20;
+export const REFERENCE_LOAD = 20;
 const MAX_TENSILE = 2e4;
 
 /** Tensile moduli (N/m) along the warp (pattern y) and the weft (pattern x). */

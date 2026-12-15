@@ -1,4 +1,5 @@
 import { localized } from "../i18n";
+import { REFERENCE_LOAD } from "../sim/model";
 /**
  * Fit map: colours the garment by how much the fabric works.
  *
@@ -6,16 +7,23 @@ import { localized } from "../i18n";
  * (warp = pattern y, weft = pattern x) to the draped cloth:
  *  - "tension" (N/m): elongation along warp / weft × the fabric's tensile
  *    modulus in that direction — what the fabric "feels", comparable across fabrics;
- *  - "stretch" (%): largest principal elongation, whatever the direction.
+ *  - "stretch" (%): largest principal elongation, whatever the direction;
+ *  - "snug" (serrage, %): elongation along warp / weft over what that fabric gives under a
+ *    light load (Textile.stretch: the jersey 25 % across, the linen 2 %) — the tension over
+ *    the load that defines the modulus (sim/model.ts tensileModuli). 100 %: the fabric is as
+ *    stretched as it comfortably goes; past it, too tight for that fabric. Same caveat as the
+ *    tension for stiff wovens: the solver's residual stretch (~0.5–1 %) is a large share of
+ *    what they give.
  * Vertices average their incident triangles; compression counts as zero.
  * Shared by the CPU shell (ClothShell) and the GPU shell (GpuClothShell).
  */
 
-export type FitMode = "tension" | "stretch";
+export type FitMode = "tension" | "stretch" | "snug";
 
 export const FIT_SCALES: Record<FitMode, { max: number; unit: string; ticks: number[]; label: string }> = {
   tension: { max: 15, unit: "N/m", ticks: [0, 5, 10, 15], label: "Tension" },
   stretch: { max: 0.1, unit: "%", ticks: [0, 0.025, 0.05, 0.075, 0.1], label: "Étirement" },
+  snug: { max: 1.25, unit: "%", ticks: [0, 0.5, 1, 1.25], label: "Serrage" },
 };
 
 /** Colour ramp from "free" to "tight" (sRGB). */
@@ -28,7 +36,7 @@ export const FIT_RAMP_LINEAR: [number, number, number][] = FIT_RAMP.map((hex) =>
   return [srgbToLinear(((v >> 16) & 255) / 255), srgbToLinear(((v >> 8) & 255) / 255), srgbToLinear((v & 255) / 255)];
 });
 
-export const FIT_MODE_INDEX: Record<FitMode, number> = { tension: 0, stretch: 1 };
+export const FIT_MODE_INDEX: Record<FitMode, number> = { tension: 0, stretch: 1, snug: 2 };
 
 /** Tensile moduli of the fabric (N/m), used by the tension mode. */
 export interface Tensile {
@@ -64,8 +72,10 @@ export function triangleFit(
   const f0x = e1x * inv[o] + e2x * inv[o + 2], f0y = e1y * inv[o] + e2y * inv[o + 2], f0z = e1z * inv[o] + e2z * inv[o + 2];
   const f1x = e1x * inv[o + 1] + e2x * inv[o + 3], f1y = e1y * inv[o + 1] + e2y * inv[o + 3], f1z = e1z * inv[o + 1] + e2z * inv[o + 3];
   const a = f0x * f0x + f0y * f0y + f0z * f0z, c = f1x * f1x + f1y * f1y + f1z * f1z;
-  if (mode === "tension")
-    return Math.max(tensile.weft * Math.max(0, Math.sqrt(a) - 1), tensile.warp * Math.max(0, Math.sqrt(c) - 1));
+  if (mode === "tension" || mode === "snug") {
+    const tension = Math.max(tensile.weft * Math.max(0, Math.sqrt(a) - 1), tensile.warp * Math.max(0, Math.sqrt(c) - 1));
+    return mode === "snug" ? tension / REFERENCE_LOAD : tension;
+  }
   const b = f0x * f1x + f0y * f1y + f0z * f1z;
   const l2 = (a + c) / 2 + Math.sqrt(((a - c) / 2) ** 2 + b * b);
   return Math.max(0, Math.sqrt(l2) - 1);
@@ -88,8 +98,9 @@ fn triangleFit(e1: vec3f, e2: vec3f, inv: vec4f, fp: FitParams) -> f32 {
   let f1 = e1 * inv.y + e2 * inv.w;
   let a = dot(f0, f0);
   let c = dot(f1, f1);
-  if (fp.mode == 0u) {
-    return max(fp.weft * max(0.0, sqrt(a) - 1.0), fp.warp * max(0.0, sqrt(c) - 1.0));
+  if (fp.mode == 0u || fp.mode == 2u) {
+    let tension = max(fp.weft * max(0.0, sqrt(a) - 1.0), fp.warp * max(0.0, sqrt(c) - 1.0));
+    return select(tension, tension / ${REFERENCE_LOAD.toFixed(1)}, fp.mode == 2u);
   }
   let b = dot(f0, f1);
   let l2 = (a + c) * 0.5 + sqrt(((a - c) * 0.5) * ((a - c) * 0.5) + b * b);
@@ -109,3 +120,4 @@ fn fitColor(value: f32, fp: FitParams) -> vec3f {
 // In the language of the page (lib/i18n).
 localized(FIT_SCALES.tension, { en: { label: "Tension" }, es: { label: "Tensión" }, de: { label: "Spannung" } });
 localized(FIT_SCALES.stretch, { en: { label: "Stretch" }, es: { label: "Estiramiento" }, de: { label: "Dehnung" } });
+localized(FIT_SCALES.snug, { en: { label: "Snugness" }, es: { label: "Ajuste" }, de: { label: "Enge" } });

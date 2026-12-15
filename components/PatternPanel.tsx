@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { download, exportDxf, exportPdf, exportSvg, isPaper, MAX_REDUCE, MINI_ALLOWANCE, miniAllowances, miniature, PAPER_IDS, PAPERS, type ExportOptions } from "@/lib/pattern/export";
 import { cutPieces } from "@/lib/pattern/markings";
+import { FINISH_KINDS, finishesOf, finishLabel, ringLabel, withFinish, type FinishKind, type FreeRing } from "@/lib/pattern/finish";
 import { layoutRow, pieceBlock, type Prim } from "@/lib/pattern/sheet";
 import { messages, plural } from "@/lib/i18n";
 import { term } from "@/lib/i18n/terms";
@@ -34,6 +35,9 @@ const T = messages({
     hem: "Ourlets (bas et manches)",
     onFold: "Pièces symétriques au pli",
     halves: "(demi-pièces)",
+    finishes: "Finitions des bords",
+    finishesHelp: "Comment chaque bord libre est fini, sur tout son tour : sa marge à la coupe, et les pièces à couper en plus (bord-côte, biais, parementure).",
+    finishLength: (length: string) => `${length} de tour`,
     garment: "Vêtement",
     pieces: "Pièces",
     miniMargins: "Marges du mini patron",
@@ -94,6 +98,9 @@ const T = messages({
     hem: "Hems (bottom and sleeves)",
     onFold: "Symmetric pieces on the fold",
     halves: "(half pieces)",
+    finishes: "Edge finishes",
+    finishesHelp: "How each free edge is finished, all the way round: its allowance when cutting, and the extra pieces to cut (rib band, bias strip, facing).",
+    finishLength: (length: string) => `${length} round`,
     garment: "Garment",
     pieces: "Pieces",
     miniMargins: "Mini pattern's allowances",
@@ -154,6 +161,9 @@ const T = messages({
     hem: "Dobladillos (bajo y mangas)",
     onFold: "Piezas simétricas al doblez",
     halves: "(medias piezas)",
+    finishes: "Acabados de los bordes",
+    finishesHelp: "Cómo se acaba cada borde libre, en todo su contorno: su margen al cortar y las piezas que hay que cortar además (canalé, bies, vista).",
+    finishLength: (length: string) => `${length} de contorno`,
     garment: "Prenda",
     pieces: "Piezas",
     miniMargins: "Márgenes del minipatrón",
@@ -214,6 +224,9 @@ const T = messages({
     hem: "Säume (unten und Ärmel)",
     onFold: "Symmetrische Teile im Bruch",
     halves: "(halbe Teile)",
+    finishes: "Kantenabschlüsse",
+    finishesHelp: "Wie jede freie Kante rundherum abgeschlossen wird: ihre Zugabe beim Zuschnitt und die zusätzlich zuzuschneidenden Teile (Bündchen, Schrägband, Beleg).",
+    finishLength: (length: string) => `${length} Umfang`,
     garment: "Kleidungsstück",
     pieces: "Teile",
     miniMargins: "Zugaben des Mini-Schnittmusters",
@@ -398,6 +411,55 @@ function MarginsSection({ cutting, onCutting }: { cutting: ExportOptions; onCutt
           </span>
           <span className="text-muted">{t.halves}</span>
         </label>
+      </div>
+    </Section>
+  );
+}
+
+/**
+ * How each free edge is finished (lib/pattern/finish.ts), ring by ring: a hem, a rib band, a
+ * bias, a facing or a raw edge. Kept with the cutting settings: what the cutting line, the
+ * extra pieces and the sewing order come from.
+ */
+function FinishesSection({ pattern, cutting, onCutting }: { pattern: Pattern; cutting: ExportOptions; onCutting: (o: ExportOptions) => void }) {
+  const u = useUnits();
+  const t = useT(T);
+  const al = cutting.allowances;
+  const rings = useMemo(() => finishesOf(pattern, al.finishes), [pattern, al.finishes]);
+  if (!rings.length) return null;
+  // A pair (the two sleeves' hems, the two legs'): told once, and a choice on one is made on both.
+  const pairOf = (r: FreeRing) => `${r.name}/${Math.round(r.length)}`;
+  const shown = rings.filter((r, i) => rings.findIndex((o) => pairOf(o.ring) === pairOf(r.ring)) === i);
+  const choose = (ring: FreeRing, kind: FinishKind) => {
+    let finishes = al.finishes;
+    for (const other of rings) if (pairOf(other.ring) === pairOf(ring)) finishes = withFinish(pattern, finishes, other.ring, kind);
+    onCutting({ ...cutting, allowances: { ...al, finishes } });
+  };
+  return (
+    <Section title={t.finishes}>
+      <p className="mb-3 text-[11px] text-muted">
+        <Gloss>{t.finishesHelp}</Gloss>
+      </p>
+      <div className="space-y-2">
+        {shown.map(({ ring, kind }) => (
+          <label key={ring.key} className="flex items-center justify-between gap-3 text-xs">
+            <span>
+              <span className="font-medium">{ringLabel(ring)}</span>
+              <span className="ml-1 text-muted">· {t.finishLength(u.length(ring.length))}</span>
+            </span>
+            <select
+              value={kind}
+              onChange={(e) => choose(ring, e.target.value as FinishKind)}
+              className="rounded-md border border-line bg-white/70 px-2 py-1 text-xs outline-none focus:border-ink"
+            >
+              {FINISH_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {finishLabel(k)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
       </div>
     </Section>
   );
@@ -683,6 +745,7 @@ export function PatternPanel({
       {step === "decoupe" && (
         <>
           <MarginsSection cutting={cutting} onCutting={onCutting} />
+          {pattern && !issues.length && <FinishesSection pattern={pattern} cutting={cutting} onCutting={onCutting} />}
           <MarkerSection pattern={issues.length ? null : pattern} cutting={cutting} textile={textile} fabric={fabric} onFabric={onFabric} />
         </>
       )}

@@ -76,7 +76,7 @@ export const assistantInputs = {
   removeAccessories: z.object({ clasps: z.boolean().optional(), belts: z.boolean().optional(), pockets: z.boolean().optional() }),
   setView: z.object({
     view: z.enum(["face", "profil", "dos", "buste"]).optional(),
-    display: z.enum(["tissu", "tension", "stretch"]).optional(),
+    display: z.enum(["tissu", "snug", "tension", "stretch"]).optional(),
     autoRotate: z.boolean().optional(),
   }),
 };
@@ -159,7 +159,7 @@ export const assistantTools = {
     inputSchema: assistantInputs.removeAccessories,
   },
   setView: {
-    description: "The 3D view: camera (face, profil, dos, buste), what is shown on the garment (tissu: the fabric; tension: where it is tight; stretch: how much it is stretched), and whether the mannequin turns by itself.",
+    description: "The 3D view: camera (face, profil, dos, buste), what is shown on the garment (tissu: the fabric; snug: how tight it is for this fabric — comfortable, close-fitting or too tight; tension: where it pulls, in N/m; stretch: how much it is stretched), and whether the mannequin turns by itself.",
     inputSchema: assistantInputs.setView,
   },
 };
@@ -245,7 +245,7 @@ const L = messages({
   fr: {
     postures: { standing: "debout", sitting: "assis", squatting: "accroupi" } as Record<string, string>,
     views: { face: "de face", profil: "de profil", dos: "de dos", buste: "buste" } as Record<string, string>,
-    displays: { tissu: "tissu", tension: "carte de tension", stretch: "carte d'étirement" } as Record<string, string>,
+    displays: { tissu: "tissu", snug: "carte de serrage", tension: "carte de tension", stretch: "carte d'étirement" } as Record<string, string>,
     gender: { homme: "homme", femme: "femme" } as Record<string, string>,
     automatic: "automatique",
     stature: "stature",
@@ -297,7 +297,7 @@ const L = messages({
   en: {
     postures: { standing: "standing", sitting: "sitting", squatting: "squatting" },
     views: { face: "front", profil: "side", dos: "back", buste: "bust" },
-    displays: { tissu: "fabric", tension: "tension map", stretch: "stretch map" },
+    displays: { tissu: "fabric", snug: "snugness map", tension: "tension map", stretch: "stretch map" },
     gender: { homme: "man", femme: "woman" },
     automatic: "automatic",
     stature: "height",
@@ -349,7 +349,7 @@ const L = messages({
   es: {
     postures: { standing: "de pie", sitting: "sentado", squatting: "en cuclillas" },
     views: { face: "de frente", profil: "de perfil", dos: "de espaldas", buste: "busto" },
-    displays: { tissu: "tela", tension: "mapa de tensión", stretch: "mapa de estiramiento" },
+    displays: { tissu: "tela", snug: "mapa de ajuste", tension: "mapa de tensión", stretch: "mapa de estiramiento" },
     gender: { homme: "hombre", femme: "mujer" },
     automatic: "automático",
     stature: "estatura",
@@ -401,7 +401,7 @@ const L = messages({
   de: {
     postures: { standing: "stehend", sitting: "sitzend", squatting: "hockend" },
     views: { face: "Vorderteil", profil: "Seite", dos: "Rückenteil", buste: "Brust" },
-    displays: { tissu: "Stoff", tension: "Spannungskarte", stretch: "Dehnungskarte" },
+    displays: { tissu: "Stoff", snug: "Engekarte", tension: "Spannungskarte", stretch: "Dehnungskarte" },
     gender: { homme: "Mann", femme: "Frau" },
     automatic: "automatisch",
     stature: "Höhe",

@@ -120,7 +120,7 @@ export const MINI_ALLOWANCE = 0.5;
 export function miniAllowances(al: Allowances, k: number): Allowances {
   if (!(k > 1)) return al;
   const narrowed = (cm: number) => Math.min(cm, Math.max(MINI_ALLOWANCE, cm / k));
-  return { seam: narrowed(al.seam), hem: narrowed(al.hem) };
+  return { seam: narrowed(al.seam), hem: narrowed(al.hem), ...(al.finishes && { finishes: al.finishes }), finishScale: 1 / k };
 }
 
 /**
@@ -192,7 +192,7 @@ export function exportPdf(full: Pattern, o: ExportOptions): Blob {
     paper,
     units: o.units,
     details: [stamp(pattern, o.units), tr(W).pieces(summary(pieces)), allowanceNote(allowances, o.units), ...mini],
-    assembly: { note: assemblyNote(), steps: assemblySteps(pattern, o.units) },
+    assembly: { note: assemblyNote(), steps: assemblySteps(pattern, o.units, o.allowances.finishes) },
   });
   return new Blob([bytes as BlobPart], { type: "application/pdf" });
 }
@@ -202,7 +202,7 @@ export function exportSvg(full: Pattern, o: ExportOptions): Blob {
   const pieces = cutPieces(pattern, allowances, { fold: o.fold, units: o.units }).map(labelled);
   const blocks = [
     testSquareBlock(pattern.name, [stamp(pattern, o.units), tr(W).pieces(summary(pieces)), allowanceNote(allowances, o.units), ...mini, tr(W).scale], o.units),
-    textBlock(tr(W).order, [assemblyNote(), ...assemblySteps(pattern, o.units)]),
+    textBlock(tr(W).order, [assemblyNote(), ...assemblySteps(pattern, o.units, o.allowances.finishes)]),
     ...pieces.map((p) => pieceBlock(p, "print", text)),
   ];
   const sheet = packForTiles(blocks, tileOf(DEFAULT_PAPER));
@@ -214,7 +214,7 @@ export function exportDxf(full: Pattern, o: ExportOptions): Blob {
   const pieces = cutPieces(pattern, allowances, { fold: false, units: o.units });
   const hasAllowance = allowances.seam > 0 || allowances.hem > 0;
   const size = mini.length ? `${sizeNote(pattern, o.units)} · ${tr(W).divided(num(o.reduce!))}` : sizeNote(pattern, o.units);
-  const assembly = [assemblyNote(), ...assemblySteps(pattern, o.units)];
+  const assembly = [assemblyNote(), ...assemblySteps(pattern, o.units, o.allowances.finishes)];
   return new Blob([piecesToDxf(pieces, { style: pattern.name, sizeNote: size, hasAllowance, assembly })], { type: "application/dxf" });
 }
 

@@ -31,6 +31,17 @@ export interface TShirtParams {
   /** Sleeveless: width of the shoulder strap, and how far the armhole comes down (cm). */
   strap?: number;
   armDrop?: number;
+  /**
+   * V-neck: how far below the crew neckline the point of the front's V comes (cm); 0 or left
+   * out: a round neckline. The neck widens a little with it, as a V's does.
+   */
+  vNeck?: number;
+  /**
+   * Dropped shoulder (an oversized cut): how far beyond the shoulder point the shoulder seam
+   * runs on down the arm (cm); the armhole comes down by half as much, and the sleeve's cap,
+   * fitted to it, flattens.
+   */
+  dropShoulder?: number;
 }
 
 export const DEFAULT_TSHIRT: TShirtParams = { chestEase: 10, length: 0, sleeveLength: 21, sleeveEase: 8 };
@@ -67,6 +78,8 @@ function bodice(
     flare: number;
     /** No sleeve sewn in the armhole: a free edge. */
     sleeveless: boolean;
+    /** A V-neck (the front's): the neckline comes to a point on the centre line, nd deep. */
+    vee?: boolean;
   },
   edits: PatternEdits,
 ): { edges: Edge[]; armhole: number; handles: Handle[]; U: P2; H: P2; CH: P2; W: P2 | null } {
@@ -82,7 +95,11 @@ function bodice(
   const square: P2 = [-sd / sl, -(sw - nw) / sl];
   // Neckline: a quarter ellipse (as a cubic), square to the shoulder at the neck, horizontal at the centre.
   const n1 = P.control("n1", "Courbe d'encolure", [nw + KAPPA * nd * square[0], KAPPA * nd * square[1]], N0, N);
-  const n2 = P.control("n2", "Courbe d'encolure", [KAPPA * nw, -nd], CN0, CN, "horizontal");
+  // A V: straight from the point of the V up towards the neck, curving only near the shoulder
+  // to leave it square — the two halves meet at an angle on the centre line.
+  const n2 = m.vee
+    ? P.control("n2", "Courbe d'encolure", lerp(CN0, N0, 0.35), CN0, CN)
+    : P.control("n2", "Courbe d'encolure", [KAPPA * nw, -nd], CN0, CN, "horizontal");
   const S = P.anchor("S", "Point d'épaule", S0);
   const U = P.anchor("U", "Dessous de bras", U0);
   // Armhole: drops almost vertically from the shoulder (cross-chest / cross-back
@@ -148,12 +165,15 @@ export function draftTShirt(b: BodyMeasures, p: TShirtParams = DEFAULT_TSHIRT, e
   const wh = Math.max(wc, (b.hips + p.chestEase * 0.8) / 4);
   const len = p.length > 0 ? p.length : style.autoLength(b);
   const drop = p.neckDrop ?? 0;
-  const nw = b.neck / 6 + 1.2 + 0.35 * drop;
+  const vee = Math.max(0, p.vNeck ?? 0);
+  const nw = b.neck / 6 + 1.2 + 0.35 * drop + (vee > 0 ? 1 : 0);
   // Shoulder: out to the shoulder point, sloping 4.5 cm; a sleeveless top stops at its strap.
+  // Dropped (oversized), it runs on past the shoulder point down the arm, which slopes more.
+  const fallen = style.sleeves ? Math.max(0, p.dropShoulder ?? 0) : 0;
   const fullShoulder = b.shoulderWidth / 2 + 1, slope = 4.5 / (fullShoulder - (b.neck / 6 + 1.2));
-  const sw = style.sleeves ? fullShoulder : Math.min(fullShoulder, nw + (p.strap ?? 6));
-  const sd = style.sleeves ? 4.5 : slope * (sw - nw);
-  const ad = b.hpsToArmpit + 4.5 + (style.sleeves ? 0 : (p.armDrop ?? 0));
+  const sw = style.sleeves ? fullShoulder + fallen : Math.min(fullShoulder, nw + (p.strap ?? 6));
+  const sd = style.sleeves ? 4.5 + 0.45 * fallen : slope * (sw - nw);
+  const ad = b.hpsToArmpit + 4.5 + (style.sleeves ? 0.5 * fallen : (p.armDrop ?? 0));
   // Waist and hip the side seam goes through, when it is shaped (see TShirtParams).
   const shaped = (p.waist ?? 0) > 0 || p.flare !== undefined;
   const hipY = b.hpsToWaist + b.waistToHip;
@@ -163,7 +183,7 @@ export function draftTShirt(b: BodyMeasures, p: TShirtParams = DEFAULT_TSHIRT, e
       : null;
   const hip: P2 | null = p.flare !== undefined && len > hipY + 4 ? [wh, hipY] : null;
   const common = { nw, sw, sd, wc, wh, ad, len, waist, hip, flare: hip ? (p.flare ?? 0) : 0, sleeveless: !style.sleeves };
-  const front = bodice("front", { ...common, nd: b.neck / 6 + 3 + drop }, edits);
+  const front = bodice("front", { ...common, nd: b.neck / 6 + 3 + drop + vee, vee: vee > 0 }, edits);
   const back = bodice("back", { ...common, nd: 2 + 0.3 * drop }, edits);
 
   // Sleeve: solve the cap height so that the (drafted) cap matches the armhole, edited

@@ -25,6 +25,7 @@ const W = messages({
 });
 import { distanceToPolyline, polylineLength, type P2 } from "./curves";
 import { seamKinds, type Edge, type EdgeAllowance, type Pattern, type Piece } from "./types";
+import { finishAllowances, finishPieces, type Finish } from "./finish";
 import { noteLength, type Units } from "../units";
 
 /**
@@ -39,6 +40,14 @@ export interface Allowances {
   seam: number;
   /** Hems: body and sleeves (cm). */
   hem: number;
+  /**
+   * How the free edges are finished (finish.ts), each all the way round: what allowance they
+   * take, and the pieces they add (rib bands, bias strips, facings). The finishes not chosen
+   * are each edge's default (finish.ts defaultFinish).
+   */
+  finishes?: readonly Finish[];
+  /** A miniature's scale (export/index.ts miniAllowances): the finishes' bands and facings narrow with it. */
+  finishScale?: number;
 }
 
 export const DEFAULT_ALLOWANCES: Allowances = { seam: 1, hem: 2.5 };
@@ -74,6 +83,8 @@ export interface CutPiece {
   label: P2;
   /** Cutting notes, under the name. */
   notes: string[];
+  /** Not laid out on the main fabric (marker.ts): a rib band (rib knit), a bias strip (scraps, or bought ready-made). */
+  apart?: boolean;
 }
 
 const sub = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
@@ -393,8 +404,16 @@ export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolea
   const seen = new Set<string>();
   const out: CutPiece[] = [];
   const kinds = seamKinds(pattern);
-  for (const original of pattern.pieces) {
-    if (seen.has(original.name)) continue;
+  // The free edges take the allowance of their finish; the finishes' own pieces are cut after the pattern's.
+  const finished = finishAllowances(pattern, al.finishes);
+  const extra = new Map<string, string[]>();
+  const pieces = [
+    ...pattern.pieces.map((p) => ({ ...p, edges: p.edges.map((e) => ({ ...e, allowance: finished.get(`${p.id}/${e.id}`) ?? e.allowance })) })),
+    ...finishPieces(pattern, al.finishes, al.finishScale).map(({ piece, notes }) => (extra.set(piece.id, notes), piece)),
+  ];
+  for (const original of pieces) {
+    // A piece cut twice for the simulation (the two sleeves) is told once; a finish's piece is one already.
+    if (!extra.has(original.id) && seen.has(original.name)) continue;
     seen.add(original.name);
     const onFold = opts.fold && original.symmetric && original.quantity === 1;
     const piece = onFold ? halfPiece(original) : original;
@@ -448,7 +467,9 @@ export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolea
       fold,
       foldSegment,
       label: piece.label,
-      notes: [pattern.name, cutNote, allowanceNote(al, opts.units)],
+      notes: [pattern.name, cutNote, ...(extra.get(piece.id) ?? [allowanceNote(al, opts.units)])],
+      // A rib band is cut from rib knit; a bias strip, at 45° and as long as the edge, from the scraps or bought ready-made.
+      ...((piece.id.startsWith("rib:") || piece.id.startsWith("bias:")) && { apart: true }),
     });
   }
   return out;

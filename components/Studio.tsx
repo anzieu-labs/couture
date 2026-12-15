@@ -21,6 +21,7 @@ import { CUSTOM_TEXTILE, customTextile, drapeOf, TEXTILE_FIELDS, TEXTILES, withL
 import { FILLINGS, fillingOf } from "@/lib/textiles/fillings";
 import type { TextileColors } from "@/lib/textiles/generate";
 import type { FitMode } from "@/lib/viewer/fitMap";
+import type { Ease } from "@/lib/garment/ease";
 import type { ViewPreset } from "@/lib/viewer/GarmentViewer";
 import { AssistantPanel } from "./AssistantPanel";
 import { FitLegend } from "./FitLegend";
@@ -146,11 +147,15 @@ const PRESETS = { Homme: MALE, Femme: FEMALE };
 type Pose = Posture | "walking";
 const POSES: Pose[] = ["standing", "walking", "sitting", "squatting"];
 
-const DISPLAY_MODES: { id: FitMode | null; key: "fabric" | "tension" | "stretch" }[] = [
+const DISPLAY_MODES: { id: FitMode | null; key: "fabric" | "tension" | "stretch" | "snug" }[] = [
   { id: null, key: "fabric" },
+  { id: "snug", key: "snug" },
   { id: "tension", key: "tension" },
   { id: "stretch", key: "stretch" },
 ];
+
+/** How often the ease shown with the snugness map is taken again (ms). */
+const EASE_REFRESH = 2000;
 
 /** No store to listen to: a value read once from the browser. */
 const noSubscribe = () => () => {};
@@ -165,6 +170,7 @@ const T = messages({
       fabric: { label: "Tissu", title: "Rendu du tissu" },
       tension: { label: "Tension", title: "Carte de tension (N/m) : où le vêtement serre" },
       stretch: { label: "Étirement", title: "Carte d'étirement (%) du tissu" },
+      snug: { label: "Serrage", title: "Carte de serrage : l'étirement comparé à ce que ce tissu donne (à l'aise, près du corps, trop serré)" },
     },
     pick: "Choisir un vêtement ou un objet",
     save: "Enregistrer",
@@ -213,6 +219,7 @@ const T = messages({
       fabric: { label: "Fabric", title: "Fabric rendering" },
       tension: { label: "Tension", title: "Tension map (N/m): where the garment is tight" },
       stretch: { label: "Stretch", title: "Stretch map (%) of the fabric" },
+      snug: { label: "Snugness", title: "Snugness map: the stretch against what this fabric gives (comfortable, close-fitting, too tight)" },
     },
     pick: "Choose a garment or an object",
     save: "Save",
@@ -261,6 +268,7 @@ const T = messages({
       fabric: { label: "Tela", title: "Aspecto de la tela" },
       tension: { label: "Tensión", title: "Mapa de tensión (N/m): dónde aprieta la prenda" },
       stretch: { label: "Estiramiento", title: "Mapa de estiramiento (%) de la tela" },
+      snug: { label: "Ajuste", title: "Mapa de ajuste: el estiramiento frente a lo que da esta tela (holgado, ceñido, demasiado ajustado)" },
     },
     pick: "Elegir una prenda o un objeto",
     save: "Guardar",
@@ -309,6 +317,7 @@ const T = messages({
       fabric: { label: "Stoff", title: "Stoffdarstellung" },
       tension: { label: "Spannung", title: "Spannungskarte (N/m): wo das Kleidungsstück eng ist" },
       stretch: { label: "Dehnung", title: "Dehnungskarte (%) des Stoffs" },
+      snug: { label: "Enge", title: "Engekarte: die Dehnung im Vergleich zu dem, was dieser Stoff hergibt (bequem, körpernah, zu eng)" },
     },
     pick: "Kleidungsstück oder Objekt wählen",
     save: "Speichern",
@@ -449,6 +458,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const [cadence, setCadence] = useState(CADENCE.default);
   const [posture, setPosture] = useState<Posture>("standing");
   const [fitMode, setFitMode] = useState<FitMode | null>(null);
+  // The garment's ease (lib/garment/ease.ts), shown with the snugness map once the garment has come to rest.
+  const [ease, setEase] = useState<Ease[] | null>(null);
   const [cutting, setCutting] = useState<ExportOptions>({ allowances: DEFAULT_ALLOWANCES, fold: true });
   // The fabric the length to buy is worked out for (pattern tab).
   const [fabric, setFabric] = useState<FabricChoice>(DEFAULT_FABRIC);
@@ -693,6 +704,18 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   useEffect(() => {
     if (ready) viewerRef.current?.setFitMap(fitMode);
   }, [ready, fitMode, viewerRef]);
+  // Taken again every couple of seconds while it is shown: the body may start or stop walking, change posture, the cloth be pulled.
+  useEffect(() => {
+    if (fitMode !== "snug" || simProgress < 1) return;
+    let live = true;
+    const take = () => viewerRef.current?.ease().then((e) => live && setEase(e)).catch(() => {});
+    take();
+    const timer = setInterval(take, EASE_REFRESH);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [fitMode, simProgress, viewerRef]);
 
   useEffect(() => {
     if (ready) viewerRef.current?.setWalking(worn && walking);
@@ -1543,7 +1566,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                 />
               </div>
             )}
-            {fitMode && <FitLegend mode={fitMode} />}
+            {fitMode && <FitLegend mode={fitMode} ease={fitMode === "snug" && simProgress >= 1 ? ease : null} />}
             <div className="flex max-w-full flex-wrap items-center justify-center gap-x-6 gap-y-1 rounded-full bg-canvas/70 px-5 py-1 text-xs backdrop-blur">
               {simBackend && (
                 <div className="flex items-center gap-4" role="group" aria-label={t.display}>

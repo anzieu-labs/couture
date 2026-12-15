@@ -184,6 +184,32 @@
    "drop": [2.41, 2.42],
    "belowFloor": [0, 0]
   },
+  "catalogue: oversize femme denim, on a woman": {
+   "ms": [33.68, 36.2],
+   "strainMean": [1.021, 1.022],
+   "strainP99": [11.008, 11.01],
+   "strainP99Worst": [11.028, 11.03],
+   "crossMean": [157.33, 157.34],
+   "crossMax": [164, 164],
+   "penVerts": [0, 0],
+   "skinMax": [0, 0],
+   "limbs": [0, 0],
+   "drop": [-0.08, -0.07],
+   "belowFloor": [0, 0]
+  },
+  "catalogue: oversize homme, walk": {
+   "ms": [85.24, 91.54],
+   "strainMean": [0.977, 1.026],
+   "strainP99": [9.449, 9.701],
+   "strainP99Worst": [12.38, 13.11],
+   "crossMean": [226.53, 378.2],
+   "crossMax": [318, 566],
+   "penVerts": [0, 0],
+   "skinMax": [0, 0],
+   "limbs": [0, 0],
+   "drop": [2.21, 2.33],
+   "belowFloor": [0, 0]
+  },
   "catalogue: skirt femme, waist gathered by 10 %, walk": {
    "ms": [47.02, 47.55],
    "strainMean": [1.42, 1.571],
@@ -260,6 +286,19 @@
    "skinMax": [0, 1],
    "limbs": [0, 0],
    "drop": [2.7, 2.74],
+   "belowFloor": [0, 0]
+  },
+  "catalogue: v-neck femme, on a woman, walk": {
+   "ms": [41.09, 42.08],
+   "strainMean": [1.487, 1.492],
+   "strainP99": [12.72, 12.956],
+   "strainP99Worst": [13.258, 13.347],
+   "crossMean": [61.86, 64.74],
+   "crossMax": [89, 99],
+   "penVerts": [2, 2],
+   "skinMax": [0, 0],
+   "limbs": [0, 0],
+   "drop": [2.02, 2.03],
    "belowFloor": [0, 0]
   },
   "grab: cape wool, hem pulled away": {

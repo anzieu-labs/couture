@@ -144,6 +144,11 @@ const SLEEVE_EASE: ParamSpec = { key: "sleeveEase", label: "Aisance manche", min
 const LONG_SLEEVE: TShirtStyle = { name: "T-shirt manches longues", sleeves: true, autoLength: tshirtAutoLength };
 const TANK: TShirtStyle = { name: "Débardeur", sleeves: false, autoLength: tshirtAutoLength };
 const DRESS: TShirtStyle = { name: "Robe t-shirt", sleeves: true, autoLength: dressAutoLength };
+const VNECK: TShirtStyle = { name: "T-shirt col V", sleeves: true, autoLength: tshirtAutoLength };
+/** Oversized: longer than a t-shirt, to the top of the thigh. */
+const OVERSIZE: TShirtStyle = { name: "T-shirt oversize", sleeves: true, autoLength: (m) => tshirtAutoLength(m) + 6 };
+const V_DEPTH: ParamSpec = { key: "vNeck", label: "Profondeur du V", min: 2, max: 20, step: 0.5 };
+const DROP_SHOULDER: ParamSpec = { key: "dropShoulder", label: "Épaule tombante", min: 0, max: 14, step: 0.5 };
 
 // --- Cape and skirt blocks ----------------------------------------------------------------
 
@@ -213,6 +218,47 @@ const STYLES: Style[] = [
         description: "Manches jusqu'au poignet, près du corps, cintré à la taille.",
         defaults: { ...DEFAULT_TSHIRT, chestEase: 5, sleeveLength: 0, sleeveEase: 5, waist: 2.5, neckDrop: 2.5 },
       },
+    },
+  },
+  {
+    id: "vneck",
+    kind: "tshirt",
+    name: VNECK.name,
+    short: "Col V",
+    params: [
+      { key: "length", label: "Longueur", min: 45, max: 95, auto: tshirtAutoLength },
+      CHEST,
+      WAIST,
+      V_DEPTH,
+      SLEEVE_EASE,
+      { key: "sleeveLength", label: "Longueur de manche", min: 12, max: 40 },
+    ],
+    draft: tshirtDraft(VNECK),
+    cuts: {
+      homme: { description: "Manches courtes, coupe droite, encolure en pointe devant.", defaults: { ...DEFAULT_TSHIRT, waist: 0, neckDrop: 0, vNeck: 8 } },
+      femme: {
+        description: "Manches courtes, près du corps, cintré, V profond devant.",
+        defaults: { ...DEFAULT_TSHIRT, chestEase: 5, waist: 2.5, neckDrop: 0, vNeck: 11, sleeveLength: 16, sleeveEase: 5 },
+      },
+    },
+  },
+  {
+    id: "oversize",
+    kind: "tshirt",
+    name: OVERSIZE.name,
+    short: "Oversize",
+    params: [
+      { key: "length", label: "Longueur", min: 50, max: 100, auto: OVERSIZE.autoLength },
+      { ...CHEST, min: 10, max: 50 },
+      DROP_SHOULDER,
+      NECK,
+      { ...SLEEVE_EASE, max: 24 },
+      { key: "sleeveLength", label: "Longueur de manche", min: 12, max: 45 },
+    ],
+    draft: tshirtDraft(OVERSIZE),
+    cuts: {
+      homme: { description: "Ample et long, épaules tombantes, manches larges au coude.", defaults: { ...DEFAULT_TSHIRT, chestEase: 30, dropShoulder: 7, sleeveEase: 14, sleeveLength: 24, waist: 0, neckDrop: 0 } },
+      femme: { description: "Ample et long, épaules tombantes, manches larges, encolure un peu dégagée.", defaults: { ...DEFAULT_TSHIRT, chestEase: 26, dropShoulder: 6, sleeveEase: 12, sleeveLength: 22, waist: 0, neckDrop: 1.5 } },
     },
   },
   {
@@ -469,6 +515,10 @@ const DESCRIPTIONS: Record<string, { en: string; es: string; de: string }> = {
   "tshirt.femme": { en: "Short sleeves, close-fitting, shaped at the waist, open neckline.", es: "Manga corta, ajustada, entallada en la cintura, escote abierto.", de: "Kurze Ärmel, figurnah, tailliert, offener Ausschnitt." },
   "longsleeve.homme": { en: "Sleeves down to the wrist, narrowing towards the cuff, straight cut.", es: "Mangas hasta la muñeca, estrechas hacia abajo, corte recto.", de: "Ärmel bis zum Handgelenk, zum Bündchen schmaler werdend, gerader Schnitt." },
   "longsleeve.femme": { en: "Sleeves down to the wrist, close-fitting, shaped at the waist.", es: "Mangas hasta la muñeca, ajustada, entallada en la cintura.", de: "Ärmel bis zum Handgelenk, figurnah, tailliert." },
+  "vneck.homme": { en: "Short sleeves, straight cut, neckline coming to a point at the front.", es: "Manga corta, corte recto, escote en pico delante.", de: "Kurze Ärmel, gerader Schnitt, vorne spitz zulaufender Ausschnitt." },
+  "vneck.femme": { en: "Short sleeves, close-fitting, shaped, deep V at the front.", es: "Manga corta, ajustada, entallada, pico profundo delante.", de: "Kurze Ärmel, figurnah, tailliert, tiefer V-Ausschnitt vorne." },
+  "oversize.homme": { en: "Roomy and long, dropped shoulders, sleeves wide to the elbow.", es: "Holgada y larga, hombros caídos, mangas anchas hasta el codo.", de: "Weit und lang, überschnittene Schultern, weite Ärmel bis zum Ellbogen." },
+  "oversize.femme": { en: "Roomy and long, dropped shoulders, wide sleeves, slightly open neckline.", es: "Holgada y larga, hombros caídos, mangas anchas, escote algo abierto.", de: "Weit und lang, überschnittene Schultern, weite Ärmel, leicht offener Ausschnitt." },
   "tank.homme": { en: "Sleeveless, wide straps, low armholes. Front and back.", es: "Sin mangas, tirantes anchos, sisas bajas. Delantero y espalda.", de: "Ärmellos, breite Träger, tiefe Armlöcher. Vorderteil und Rückenteil." },
   "tank.femme": { en: "Sleeveless, thin straps, fitted, low neckline. Front and back.", es: "Sin mangas, tirantes finos, entallada, escote bajo. Delantero y espalda.", de: "Ärmellos, schmale Träger, anliegend, tiefer Ausschnitt. Vorderteil und Rückenteil." },
   "dress.homme": { en: "Long T-shirt to just above the knee, straight cut, slightly open hem.", es: "Camiseta larga hasta encima de la rodilla, corte recto, bajo ligeramente abierto.", de: "Langes T-Shirt bis knapp über das Knie, gerader Schnitt, leicht offener Saum." },

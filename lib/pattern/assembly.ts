@@ -1,3 +1,4 @@
+import { finishesOf, type Finish, type FinishKind } from "./finish";
 import { messages, tr } from "../i18n";
 import { term } from "../i18n/terms";
 import { noteLength, type Units } from "../units";
@@ -64,7 +65,10 @@ const L = messages({
     elastic: "un élastique",
     straight: "une ceinture droite",
     belt: (what: string, along: string) => `Ceinture : poser ${what} tout le long ${along}.`,
-    finish: (edges: string) => `Finitions : border ${edges} d'un biais ou d'une parementure.`,
+    rib: (edges: string) => `Bord-côte : fermer chaque bande en anneau, la plier en deux sur la longueur, puis la coudre ${edges} en l'étirant régulièrement, crans répartis en quatre.`,
+    bias: (edges: string) => `Biais : plier la bande en quatre, l'ouvrir et la coudre endroit contre endroit ${edges}, la rabattre sur l'envers et piquer.`,
+    facing: (edges: string) => `Parementure : assembler les parementures entre elles, les coudre endroit contre endroit ${edges}, cranter la marge dans les courbes, retourner sur l'envers et surpiquer.`,
+    raw: (edges: string) => `Bords francs : surfiler ou laisser brut ${edges}.`,
     hems: (edges: string) => `Ourlets : remplier deux fois la marge et piquer ${edges}.`,
     bothOf: (piece: string) => `les deux ${piece}`,
     clasp: (ends: string) => `Fermoir : coudre une agrafe ou une pression qui joint ${ends}.`,
@@ -112,7 +116,10 @@ const L = messages({
     elastic: "an elastic",
     straight: "a straight waistband",
     belt: (what: string, along: string) => `Belt: put ${what} all along ${along.replace(/^of /, "")}.`,
-    finish: (edges: string) => `Finishing: bind ${edges} with bias tape or a facing.`,
+    rib: (edges: string) => `Rib band: close each band into a ring, fold it in half lengthwise, then sew it ${edges}, stretching it evenly, matched in quarters.`,
+    bias: (edges: string) => `Bias binding: fold the strip in four, open it and sew it right sides together ${edges}, fold it over to the wrong side and stitch.`,
+    facing: (edges: string) => `Facing: join the facings together, sew them right sides together ${edges}, clip the allowance in the curves, turn to the inside and topstitch.`,
+    raw: (edges: string) => `Raw edges: overlock or leave raw ${edges}.`,
     hems: (edges: string) => `Hems: turn the allowance under twice and stitch ${edges}.`,
     bothOf: (piece: string) => `the two ${piece}`,
     clasp: (ends: string) => `Clasp: sew a hook or a snap that joins ${ends}.`,
@@ -160,7 +167,10 @@ const L = messages({
     elastic: "un elástico",
     straight: "una cinturilla recta",
     belt: (what: string, along: string) => `Cinturilla: colocar ${what} a lo largo ${along}.`,
-    finish: (edges: string) => `Acabados: ribetear ${edges} con un bies o una vista.`,
+    rib: (edges: string) => `Canalé: cerrar cada banda en anillo, doblarla por la mitad a lo largo y coserla ${edges} estirándola por igual, repartida en cuatro.`,
+    bias: (edges: string) => `Bies: doblar la tira en cuatro, abrirla y coserla derecho con derecho ${edges}, volverla al revés y pespuntear.`,
+    facing: (edges: string) => `Vista: unir las vistas entre sí, coserlas derecho con derecho ${edges}, piquetear el margen en las curvas, volver al revés y pespuntear.`,
+    raw: (edges: string) => `Bordes crudos: sobrehilar o dejar sin acabar ${edges}.`,
     hems: (edges: string) => `Dobladillos: doblar dos veces el margen y pespuntear ${edges}.`,
     bothOf: (piece: string) => `las dos ${piece}`,
     clasp: (ends: string) => `Cierre: coser un corchete o un automático que una ${ends}.`,
@@ -208,7 +218,10 @@ const L = messages({
     elastic: "ein Gummiband",
     straight: "ein gerader Bund",
     belt: (what: string, along: string) => `Bund: ${what} anbringen, entlang: ${along.replace(/^von /, "")}.`,
-    finish: (edges: string) => `Versäubern: ${edges} mit Schrägband oder Beleg einfassen.`,
+    rib: (edges: string) => `Bündchen: jeden Streifen zum Ring schließen, längs zur Hälfte falten und gleichmäßig gedehnt annähen: ${edges}, in Vierteln verteilt.`,
+    bias: (edges: string) => `Schrägband: Streifen vierfach falten, öffnen und rechts auf rechts annähen: ${edges}, nach links umschlagen und steppen.`,
+    facing: (edges: string) => `Beleg: Belege zusammennähen, rechts auf rechts annähen: ${edges}, Zugabe in den Rundungen einschneiden, nach innen wenden und absteppen.`,
+    raw: (edges: string) => `Offene Kanten: versäubern oder offen lassen: ${edges}.`,
     hems: (edges: string) => `Säume: Zugabe doppelt einschlagen und steppen: ${edges}.`,
     bothOf: (piece: string) => `die beiden ${piece}`,
     clasp: (ends: string) => `Verschluss: einen Haken oder Druckknopf annähen, der verbindet: ${ends}.`,
@@ -297,7 +310,7 @@ function edgesTold(pattern: Pattern, edges: { piece: Piece; edge: string }[], nu
  * The steps, numbered, to sew the cut pieces together and finish them. `units`: the unit the
  * opening of a thing sewn shut is told in.
  */
-export function assemblySteps(pattern: Pattern, units: Units = "cm"): string[] {
+export function assemblySteps(pattern: Pattern, units: Units = "cm", finishes?: readonly Finish[]): string[] {
   const numbers = pieceNumbers(pattern);
   const alone = standsAlone(pattern.kind);
   const groups = alone ? ALONE : WORN;
@@ -318,10 +331,13 @@ export function assemblySteps(pattern: Pattern, units: Units = "cm"): string[] {
     const what = band.stretch < 0 ? t.gathered : band.stretch > 0 ? t.elastic : t.straight;
     finishing.push(t.belt(what, t.of(edgesTold(pattern, edges, numbers))));
   }
-  const finished = free.filter((e) => e.allowance === "seam" && !banded.has(`${e.piece.id}/${e.edge}`));
-  if (finished.length) finishing.push(t.finish(edgesTold(pattern, finished, numbers)));
-  const hems = free.filter((e) => e.allowance === "hem" && !banded.has(`${e.piece.id}/${e.edge}`));
-  if (hems.length) finishing.push(t.hems(edgesTold(pattern, hems, numbers)));
+  // Each free edge as it is finished (finish.ts): a hem, a rib band, a bias, a facing, or left raw.
+  const finishKind = new Map<string, FinishKind>();
+  for (const { ring, kind } of finishesOf(pattern, finishes)) for (const e of ring.edges) finishKind.set(`${e.piece}/${e.edge}`, kind);
+  for (const kind of ["rib", "facing", "bias", "hem", "raw"] as const) {
+    const edges = free.filter((e) => !banded.has(`${e.piece.id}/${e.edge}`) && (finishKind.get(`${e.piece.id}/${e.edge}`) ?? (e.allowance === "hem" ? "hem" : "bias")) === kind);
+    if (edges.length) finishing.push((kind === "hem" ? t.hems : t[kind])(edgesTold(pattern, edges, numbers)));
+  }
   for (const c of pattern.clasps ?? []) {
     const a = pattern.pieces.find((p) => p.id === c.a.piece), b = pattern.pieces.find((p) => p.id === c.b.piece);
     if (!a || !b) continue;

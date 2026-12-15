@@ -176,6 +176,12 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
   const top = torso.hpsY + 0.02;
 
   const arms = { armL: armPath(shape, "L"), armR: armPath(shape, "R") };
+  // A dropped shoulder (an oversized t-shirt: lib/pattern/tshirt.ts dropShoulder) runs past
+  // the shoulder point, where a set-in sleeve's cap starts, 5 cm outside the shoulder joint
+  // (bodyMeasures.ts shoulderWidth): the sleeve starts as much further down the arm.
+  let shoulderX = 0;
+  for (const e of mesh.edges) if (e.piece === "front" && e.edge === "shoulder+") for (const v of e.vertices) shoulderX = Math.max(shoulderX, Math.abs(r[2 * v]));
+  const sleeveStart = Math.max(0, shoulderX - (Math.abs(shape.joints["upperarm01.L"][0]) + 0.05));
   const hoodX = torso.headHalfWidth + 0.025, faceZ = torso.headFrontZ + 0.01;
   // A cape's pieces: flat above the shoulders, and its hood from there.
   const laid = mesh.zones.some(isFlat) ? laidHeight(mesh, shape, torso, (i) => isFlat(mesh.zones[mesh.piece[i]])) : null;
@@ -205,7 +211,7 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
       // Circumference = sleeve width, unless the arm is wider (tight sleeve).
       const radius = Math.max(hw / Math.PI, torso.upperArmRadius + 0.008);
       const phi = x / radius;
-      const { center, up, fwd } = arms[zone](-0.03 - y);
+      const { center, up, fwd } = arms[zone](-0.03 - y + sleeveStart);
       const c = Math.cos(phi) * radius, sn = Math.sin(phi) * radius;
       for (let a = 0; a < 3; a++) out[o + a] = center[a] + up[a] * c + fwd[a] * sn;
     }
