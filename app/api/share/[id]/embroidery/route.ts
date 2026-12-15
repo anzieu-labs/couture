@@ -1,5 +1,4 @@
 import { accountsConfigured, projectById } from "@/lib/account/store";
-import { currentUser } from "@/lib/auth/session";
 import { getImage, getShared, isEmbroideryId } from "@/lib/embroidery/store";
 import { tooManyReads } from "../../reads";
 
@@ -13,7 +12,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     const found = accountsConfigured() ? await projectById(id) : null;
     if (found) {
-      if (found.project.shared !== true && (await currentUser())?.sub !== found.owner) return new Response(null, { status: 404 });
       const embroidery = found.project.embroidery as { id?: unknown } | null | undefined;
       const image = embroidery && typeof embroidery.id === "string" && isEmbroideryId(embroidery.id) ? await getImage(found.owner, embroidery.id) : null;
       if (!image) return new Response(null, { status: 404 });
