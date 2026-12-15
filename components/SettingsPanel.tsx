@@ -12,6 +12,9 @@ import { Section } from "./Section";
 
 const T = messages({
   fr: {
+    tips: "Infobulles",
+    tipsToggle: "Souligner les termes techniques",
+    tipsNote: "Les mots de couture et de broderie sont soulignés en pointillés : survolez-les pour une explication, souvent illustrée.",
     title: "Réglages",
     close: "Fermer les réglages",
     closeShort: "Fermer",
@@ -25,6 +28,9 @@ const T = messages({
     unsaved: "Connecté, mais l'enregistrement n'est pas disponible sur ce serveur : les réglages durent le temps de cette visite.",
   },
   en: {
+    tips: "Tooltips",
+    tipsToggle: "Underline technical terms",
+    tipsNote: "Sewing and embroidery words are underlined with dots: hover them for an explanation, often with a drawing.",
     title: "Settings",
     close: "Close the settings",
     closeShort: "Close",
@@ -38,6 +44,9 @@ const T = messages({
     unsaved: "Signed in, but saving is not available on this server: your settings last for this visit only.",
   },
   es: {
+    tips: "Información emergente",
+    tipsToggle: "Subrayar los términos técnicos",
+    tipsNote: "Las palabras de costura y bordado se subrayan con puntos: pasa el cursor por encima para ver una explicación, a menudo ilustrada.",
     title: "Ajustes",
     close: "Cerrar los ajustes",
     closeShort: "Cerrar",
@@ -51,6 +60,9 @@ const T = messages({
     unsaved: "Sesión iniciada, pero el guardado no está disponible en este servidor: los ajustes duran lo que dura esta visita.",
   },
   de: {
+    tips: "Tooltips",
+    tipsToggle: "Fachbegriffe unterstreichen",
+    tipsNote: "Näh- und Stickbegriffe sind gepunktet unterstrichen: Fahren Sie mit der Maus darüber für eine Erklärung, oft mit Zeichnung.",
     title: "Einstellungen",
     close: "Einstellungen schließen",
     closeShort: "Schließen",
@@ -121,6 +133,24 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
             ))}
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-muted">{t.unitNote(formatLength(92, "cm", 0), formatLength(92, "in", 0), testSquareLabel(settings.units))}</p>
+        </Section>
+
+        <Section title={t.tips}>
+          <label className="flex cursor-pointer items-center justify-between gap-3 text-xs font-medium">
+            {t.tipsToggle}
+            <input
+              type="checkbox"
+              role="switch"
+              checked={settings.glossary}
+              onChange={(e) => setSettings({ glossary: e.target.checked })}
+              className="peer sr-only"
+            />
+            <span
+              aria-hidden
+              className="relative h-5 w-9 shrink-0 rounded-full bg-line transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-ink peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-ink peer-focus-visible:ring-offset-1"
+            />
+          </label>
+          <p className="mt-2 text-[11px] leading-relaxed text-muted">{t.tipsNote}</p>
         </Section>
 
         <p className="text-[11px] leading-relaxed text-muted">{account.status === "signed-in" ? (account.saving ? t.saved : t.unsaved) : t.guest}</p>

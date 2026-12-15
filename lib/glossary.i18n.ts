@@ -528,4 +528,54 @@ export const GLOSSARY_TEXT: Record<string, { en: Entry; es: Entry; de: Entry }> 
     es: { title: "Contorno de cadera", match: "contornos? de caderas?", text: "El contorno de la pelvis en su parte más ancha, glúteos incluidos — unos {cm:20:0} por debajo de la cintura." },
     de: { title: "Hüfte", match: "Hüftumf(?:ang|änge)", text: "Der Umfang des Beckens an seiner stärksten Stelle, Gesäß inbegriffen — etwa {cm:20:0} unter der Taille." },
   },
+  "cadre-broderie": {
+    en: { title: "Hoop", match: "hoops?", text: "The two rings (or frames) that hold the fabric taut under the embroidery machine's needle. The design must fit inside it: its size is that of the machine's largest hoop.", note: "The fabric is taut, not stretched: fabric pulled out of shape in the hoop draws back once out of it, and the design puckers." },
+    es: { title: "Bastidor", match: "bastidor(?:es)?", text: "Los dos aros (o marcos) que sujetan la tela bien tensa bajo la aguja de la bordadora. El motivo debe caber dentro: su tamaño es el del bastidor más grande de la máquina.", note: "La tela queda tensa, no estirada: una tela deformada en el bastidor se encoge al sacarla, y el motivo se arruga." },
+    de: { title: "Stickrahmen", match: "Stickrahmens?|Rahmens?", text: "Die zwei Ringe (oder Rahmen), die den Stoff straff unter der Nadel der Stickmaschine halten. Das Motiv muss hineinpassen: seine Größe ist die des größten Rahmens der Maschine.", note: "Der Stoff ist straff, nicht gedehnt: Im Rahmen verzogener Stoff zieht sich danach zusammen, und das Motiv wirft Falten." },
+  },
+  "densite-broderie": {
+    en: { title: "Density", match: "density", text: "The spacing between two rows of stitches in an embroidered area. Close together, they cover the fabric well but stiffen it; further apart, the embroidery is softer and lets the fabric show.", note: "About 0.4 mm to cover; wider on a thin fabric, so that it does not pucker." },
+    es: { title: "Densidad", match: "densidad(?:es)?", text: "La separación entre dos pasadas de puntadas de una superficie bordada. Juntas, cubren bien la tela pero la endurecen; separadas, el bordado es más flexible y deja ver la tela.", note: "Unos 0,4 mm para cubrir; más en una tela fina, para que no se frunza." },
+    de: { title: "Dichte", match: "Dichte", text: "Der Abstand zwischen zwei Stichreihen einer gestickten Fläche. Eng gesetzt decken sie den Stoff gut, machen ihn aber steif; weiter auseinander ist die Stickerei weicher und lässt den Stoff durchscheinen.", note: "Etwa 0,4 mm zum Decken; bei dünnem Stoff weiter, damit er sich nicht kräuselt." },
+  },
+  "longueur-point": {
+    en: { title: "Stitch length", match: "stitch lengths?", text: "The length of each stitch the machine makes, from one needle hole to the next. Short, they follow curves well; long, they shine more but snag.", note: "0.3 to 7 mm: shorter, the needle pierces the same spot too often; longer, the thread floats and catches." },
+    es: { title: "Largo de puntada", match: "largos? de puntadas?", text: "La longitud de cada puntada que da la máquina, de un pinchazo de la aguja al siguiente. Cortas, siguen bien las curvas; largas, brillan más pero se enganchan.", note: "De 0,3 a 7 mm: más corta, la aguja pincha demasiado en el mismo sitio; más larga, el hilo queda suelto y se engancha." },
+    de: { title: "Stichlänge", match: "Stichlängen?", text: "Die Länge jedes Stichs der Maschine, von einem Nadeleinstich zum nächsten. Kurze folgen Kurven gut; lange glänzen mehr, bleiben aber hängen.", note: "0,3 bis 7 mm: kürzer sticht die Nadel zu oft an dieselbe Stelle; länger liegt der Faden lose und bleibt hängen." },
+  },
+  "direction-rangs": {
+    en: { title: "Row direction", match: "(?:row direction|rows?)", text: "The angle of the rows of stitches that fill an area. They reflect the light according to their direction: two areas of the same colour, embroidered in two directions, stand apart." },
+    es: { title: "Dirección de las pasadas", match: "(?:dirección de las )?pasadas?", text: "El ángulo de las pasadas de puntadas que rellenan una superficie. Reflejan la luz según su sentido: dos superficies del mismo color, bordadas en dos direcciones, se distinguen." },
+    de: { title: "Stichrichtung", match: "Stichrichtung|Reihen", text: "Der Winkel der Stichreihen, die eine Fläche füllen. Sie spiegeln das Licht je nach Richtung: Zwei gleichfarbige Flächen, in zwei Richtungen gestickt, heben sich voneinander ab." },
+  },
+  "sous-couche": {
+    en: { title: "Underlay", match: "underlays?", text: "Light stitches embroidered first, under the fill, often across it. They hold the fabric flat, stop pile or loops from poking through and give the top stitches some relief.", note: "Useful on knits, velvet, terry; useless on a small fine design." },
+    es: { title: "Capa base", match: "capas? base", text: "Puntadas ligeras bordadas primero, bajo el relleno, a menudo al través. Aplanan la tela, impiden que el pelo o las mallas asomen y dan relieve a las puntadas de encima.", note: "Útil en punto, terciopelo, rizo; inútil en un motivo pequeño y fino." },
+    de: { title: "Unterlage", match: "Unterlagen?", text: "Leichte Stiche, die zuerst unter die Füllung gestickt werden, oft quer zu ihr. Sie drücken den Stoff flach, verhindern, dass Flor oder Maschen durchkommen, und geben den oberen Stichen Relief.", note: "Nützlich bei Strick, Samt, Frottee; unnötig bei einem kleinen feinen Motiv." },
+  },
+  "changement-fil": {
+    en: { title: "Thread change", match: "thread changes?", text: "The moment the machine stops so that the next colour can be threaded. Each colour of the design needs one.", note: "Single-needle machines stop at each one: fewer colours make a faster embroidery." },
+    es: { title: "Cambio de hilo", match: "cambios? de hilo", text: "El momento en que la máquina se detiene para enhebrar el color siguiente. Cada color del motivo necesita uno.", note: "Las máquinas de una aguja se detienen en cada uno: menos colores, un bordado más rápido." },
+    de: { title: "Garnwechsel", match: "Garnwechsel", text: "Der Moment, in dem die Maschine anhält, damit die nächste Farbe eingefädelt wird. Jede Farbe des Motivs braucht einen.", note: "Einnadelmaschinen halten bei jedem an: weniger Farben ergeben eine schnellere Stickerei." },
+  },
+  saut: {
+    en: { title: "Jump", match: "jumps?", text: "A move of the needle without embroidering, from one area of the design to another: it leaves a thread stretched on the surface, to trim after embroidering.", note: "Some machines trim them by themselves; otherwise, embroidery scissors." },
+    es: { title: "Salto", match: "saltos?", text: "Un desplazamiento de la aguja sin bordar, de una zona del motivo a otra: deja un hilo tenso en la superficie, que hay que cortar tras bordar.", note: "Algunas máquinas los cortan solas; si no, unas tijeras de bordar." },
+    de: { title: "Sprung", match: "Sprünge|Sprung", text: "Eine Bewegung der Nadel ohne Sticken, von einem Bereich des Motivs zum anderen: Sie hinterlässt einen gespannten Faden auf der Oberfläche, der nach dem Sticken abgeschnitten wird.", note: "Manche Maschinen schneiden ihn selbst ab; sonst eine Stickschere." },
+  },
+  numerisation: {
+    en: { title: "Digitizing", match: "digitiz(?:ing|ers?|ation)", text: "Turning an image into embroidery stitches: choosing the areas, the order, the direction and the density of the rows. It is a craft: the digitizer adapts each design to its fabric.", note: "Here it is automatic: good results on a logo in bold colours, less so on a photo or very fine details." },
+    es: { title: "Digitalización", match: "digitaliza(?:ción|ciones|dor(?:es)?)", text: "Convertir una imagen en puntadas de bordado: elegir las zonas, el orden, la dirección y la densidad de las pasadas. Es un oficio: el digitalizador adapta cada motivo a su tela.", note: "Aquí es automática: buenos resultados con un logotipo de colores francos, menos con una foto o detalles muy finos." },
+    de: { title: "Punchen", match: "Punchen|Puncher[sn]?", text: "Ein Bild in Stickstiche umwandeln: Bereiche, Reihenfolge, Richtung und Dichte der Reihen wählen. Es ist ein Handwerk: Der Puncher passt jedes Motiv seinem Stoff an.", note: "Hier geschieht es automatisch: gute Ergebnisse bei einem Logo in kräftigen Farben, weniger bei einem Foto oder sehr feinen Details." },
+  },
+  "entoilage-broderie": {
+    en: { title: "Embroidery stabiliser", match: "stabili[sz]ers?", text: "A non-woven backing placed under the fabric, in the hoop: it supports it while the needle pierces it thousands of times, and keeps it from puckering or stretching.", note: "Tear-away for a woven, cut-away for a knit, wash-away for a thin fabric." },
+    es: { title: "Entretela de bordado", match: "entretelas?(?: de bordado)?", text: "Una tela no tejida colocada bajo la tela, en el bastidor: la sostiene mientras la aguja pincha miles de veces, y evita que se frunza o se deforme.", note: "Desgarrable para un tejido plano, recortable para un punto, hidrosoluble para una tela fina." },
+    de: { title: "Stickvlies", match: "Stickvliese?", text: "Ein Vlies unter dem Stoff, im Rahmen: Es stützt ihn, während die Nadel tausendfach einsticht, und verhindert, dass er sich kräuselt oder verzieht.", note: "Reißvlies für Webware, Schneidevlies für Strick, wasserlöslich für dünne Stoffe." },
+  },
+  "palette-fils": {
+    en: { title: "Thread palette", match: "palettes?", text: "The colour chart of a brand of embroidery threads (Brother, Madeira, Isacord…): each colour has a number in it, which the machine shows to say which thread to put on." },
+    es: { title: "Paleta de hilos", match: "paletas?(?: de hilos)?", text: "La carta de colores de una marca de hilos de bordar (Brother, Madeira, Isacord…): cada color tiene un número, que la máquina muestra para indicar qué hilo enhebrar." },
+    de: { title: "Garnpalette", match: "Paletten?|Garnpaletten?", text: "Die Farbkarte einer Stickgarnmarke (Brother, Madeira, Isacord…): Jede Farbe hat eine Nummer, die die Maschine anzeigt, um zu sagen, welches Garn einzufädeln ist." },
+  },
 };

@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { glossarySpans, glossaryTerm, glossaryText } from "@/lib/glossary";
+import { glossarySpans, glossaryTerm, glossaryText, type GlossaryScope } from "@/lib/glossary";
 import { GlossaryFigure } from "./GlossaryFigure";
-import { useUnits } from "./hooks/useSettings";
+import { useSettings, useUnits } from "./hooks/useSettings";
 import { useLanguage } from "./hooks/useT";
+
+/** The part of the workshop a text is in: its own words are explained there too (lib/glossary.ts `scope`). */
+const Scope = createContext<GlossaryScope | undefined>(undefined);
+export const GlossaryScopeProvider = Scope.Provider;
 
 /** Space kept between the word and its card, and between the card and the window's edges (px). */
 const GAP = 8;
@@ -35,6 +39,8 @@ export function Term({ id, passive, children }: TermProps) {
   const card = useRef<HTMLDivElement>(null);
   const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [open, setOpen] = useState(false);
+  // Turned off in the settings: the words are written plain, nothing to hover.
+  const { glossary } = useSettings();
 
   // Placed once its size is known, before it is seen.
   useLayoutEffect(() => {
@@ -67,7 +73,9 @@ export function Term({ id, passive, children }: TermProps) {
 
   useEffect(() => () => clearTimeout(rest.current), []);
 
-  if (!term) return children;
+  // Turned off while a card was open: it is not opened again when the words come back.
+  if (open && !glossary) setOpen(false);
+  if (!term || !glossary) return children;
   return (
     <span
       ref={word}
@@ -124,7 +132,8 @@ export function Term({ id, passive, children }: TermProps) {
 export function Gloss({ children, passive }: { children: string; passive?: boolean }) {
   // The words are found in the language of the page.
   const language = useLanguage();
-  const spans = useMemo(() => glossarySpans(children), [children, language]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scope = useContext(Scope);
+  const spans = useMemo(() => glossarySpans(children, scope), [children, language, scope]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       {spans.map((s, i) =>

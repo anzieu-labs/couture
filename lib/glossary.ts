@@ -40,7 +40,12 @@ export interface GlossaryTerm {
   /** What to know to use it: orders of magnitude, how the workshop counts it. */
   note?: GlossaryText;
   figure?: GlossaryFigureId;
+  /** Explained only in that part of the workshop (a `GlossaryScope` around it, components/Term.tsx): a word that means something else elsewhere ("cadre", "palette"). */
+  scope?: GlossaryScope;
 }
+
+/** The parts of the workshop with words of their own. */
+export type GlossaryScope = "embroidery";
 
 export const GLOSSARY: GlossaryTerm[] = [
   // ------------------------------------------------------------------ the cut of a garment
@@ -439,6 +444,85 @@ export const GLOSSARY: GlossaryTerm[] = [
     text: "Le tour du bassin à son plus fort, fesses comprises — environ {cm:20:0} sous la taille.",
     figure: "hips",
   },
+  // ------------------------------------------------------------------ embroidery
+  {
+    id: "cadre-broderie",
+    scope: "embroidery",
+    title: "Cadre",
+    match: "cadres?(?: de broderie)?",
+    text: "Les deux anneaux (ou rectangles) qui serrent le tissu bien tendu sous l'aiguille de la brodeuse. Le motif doit tenir à l'intérieur : sa taille est celle du plus grand cadre de la machine.",
+    note: "Le tissu est tendu, pas étiré : un tissu déformé dans le cadre se resserre une fois sorti, et le motif plisse.",
+  },
+  {
+    id: "densite-broderie",
+    scope: "embroidery",
+    title: "Densité",
+    match: "densités?",
+    text: "L'écart entre deux rangs de points d'une surface brodée. Serrés, ils couvrent bien le tissu mais le rigidifient ; espacés, la broderie est plus souple et laisse voir le tissu.",
+    note: "Environ 0,4 mm pour couvrir ; plus large sur un tissu fin, pour qu'il ne fronce pas.",
+  },
+  {
+    id: "longueur-point",
+    scope: "embroidery",
+    title: "Longueur de point",
+    match: "longueurs? de points?",
+    text: "La longueur de chaque point posé par la machine, d'une piqûre de l'aiguille à la suivante. Courts, ils suivent bien les courbes ; longs, ils brillent davantage mais accrochent.",
+    note: "De 0,3 à 7 mm : plus court, l'aiguille pique trop au même endroit ; plus long, le fil flotte et s'accroche.",
+  },
+  {
+    id: "direction-rangs",
+    scope: "embroidery",
+    title: "Direction des rangs",
+    match: "(?:direction des )?rangs?",
+    text: "L'angle des rangs de points qui remplissent une surface. Ils reflètent la lumière selon leur sens : deux surfaces de la même couleur, brodées dans deux directions, se distinguent.",
+  },
+  {
+    id: "sous-couche",
+    scope: "embroidery",
+    title: "Sous-couche",
+    match: "sous-couches?",
+    text: "Des points légers brodés d'abord, sous le remplissage, souvent en travers de lui. Ils plaquent le tissu, empêchent les poils ou les mailles de ressortir et donnent du relief aux points du dessus.",
+    note: "Utile sur la maille, le velours, l'éponge ; inutile sur un petit motif fin.",
+  },
+  {
+    id: "changement-fil",
+    scope: "embroidery",
+    title: "Changement de fil",
+    match: "changements? de fils?",
+    text: "Le moment où la machine s'arrête pour qu'on enfile la couleur suivante. Chaque couleur du motif en demande un.",
+    note: "Les machines à une aiguille s'arrêtent à chacun : moins de couleurs, c'est une broderie plus rapide.",
+  },
+  {
+    id: "saut",
+    scope: "embroidery",
+    title: "Saut",
+    match: "sauts?",
+    text: "Un déplacement de l'aiguille sans broder, d'une zone du motif à une autre : il laisse un fil tendu en surface, à couper après la broderie.",
+    note: "Certaines machines les coupent seules ; sinon, des ciseaux à broder.",
+  },
+  {
+    id: "numerisation",
+    scope: "embroidery",
+    title: "Numérisation",
+    match: "numérisations?|numériseurs?",
+    text: "Transformer une image en points de broderie : choisir les zones, l'ordre, la direction et la densité des rangs. C'est un métier : le numériseur adapte chaque motif à son tissu.",
+    note: "Ici, elle est automatique : de bons résultats sur un logo aux couleurs franches, moins sur une photo ou des détails très fins.",
+  },
+  {
+    id: "entoilage-broderie",
+    scope: "embroidery",
+    title: "Entoilage de broderie",
+    match: "entoilages?(?: de broderie)?",
+    text: "Une toile non tissée placée sous le tissu, dans le cadre : elle le soutient pendant que l'aiguille pique des milliers de fois, et l'empêche de froncer ou de se déformer.",
+    note: "À déchirer pour un tissé, à découper pour une maille, soluble à l'eau pour un tissu fin.",
+  },
+  {
+    id: "palette-fils",
+    scope: "embroidery",
+    title: "Palette de fils",
+    match: "palettes?(?: de fils)?",
+    text: "Le nuancier d'une marque de fils à broder (Brother, Madeira, Isacord…) : chaque couleur y a un numéro, que la machine affiche pour dire quel fil enfiler.",
+  },
 ];
 
 // In the language of the page (lib/i18n): the title, the forms and the texts of each word.
@@ -465,12 +549,16 @@ export const glossaryText = (text: GlossaryText, units: Units): string =>
  * it holds ("chaîne et trame" before "chaîne"). Whole words only, and a letter is whatever
  * Unicode says is one: "plié" is not "pli".
  */
-const forms = new Map<Language, RegExp>();
-/** The forms of the words as they are written in the language of the page. */
-const formsOf = (language: Language) => {
-  if (!forms.has(language))
-    forms.set(language, new RegExp(`(?<![\\p{L}\\p{N}])(?:${GLOSSARY.map((t, i) => `(?<t${i}>${t.match})`).join("|")})(?![\\p{L}\\p{N}])`, "giu"));
-  return forms.get(language)!;
+const forms = new Map<string, { pattern: RegExp; terms: GlossaryTerm[] }>();
+/** The forms of the words as they are written in the language of the page: a part's own words first, then the others. */
+const formsOf = (language: Language, scope?: GlossaryScope) => {
+  const key = `${language}/${scope ?? ""}`;
+  if (!forms.has(key)) {
+    const terms = [...GLOSSARY.filter((t) => scope && t.scope === scope), ...GLOSSARY.filter((t) => !t.scope)];
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms.map((t, i) => `(?<t${i}>${t.match})`).join("|")})(?![\\p{L}\\p{N}])`, "giu");
+    forms.set(key, { pattern, terms });
+  }
+  return forms.get(key)!;
 };
 
 export interface GlossarySpan {
@@ -480,14 +568,15 @@ export interface GlossarySpan {
 }
 
 /** A text cut where its sewing words are: the words explained, and what lies between them. */
-export function glossarySpans(text: string): GlossarySpan[] {
+export function glossarySpans(text: string, scope?: GlossaryScope): GlossarySpan[] {
   const spans: GlossarySpan[] = [];
+  const { pattern, terms } = formsOf(currentLanguage(), scope);
   let at = 0;
-  for (const m of text.matchAll(formsOf(currentLanguage()))) {
+  for (const m of text.matchAll(pattern)) {
     const key = Object.keys(m.groups ?? {}).find((k) => m.groups![k] !== undefined);
     if (!key) continue;
     if (m.index > at) spans.push({ text: text.slice(at, m.index) });
-    spans.push({ text: m[0], term: GLOSSARY[Number(key.slice(1))] });
+    spans.push({ text: m[0], term: terms[Number(key.slice(1))] });
     at = m.index + m[0].length;
   }
   if (at < text.length) spans.push({ text: text.slice(at) });

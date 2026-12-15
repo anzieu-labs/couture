@@ -19,9 +19,11 @@ export interface Settings {
   paper: PaperId;
   /** The language of the app (lib/i18n): the browser's, until one is chosen. */
   language: Language;
+  /** The sewing words underlined and explained on hover (components/Term.tsx): on unless turned off. */
+  glossary: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { units: "cm", paper: DEFAULT_PAPER, language: "fr" };
+export const DEFAULT_SETTINGS: Settings = { units: "cm", paper: DEFAULT_PAPER, language: "fr", glossary: true };
 
 /** Where office paper is Letter rather than A4: the paper a visitor from there starts with. */
 const LETTER_REGIONS = new Set(["US", "CA", "MX", "PH", "CL", "CO", "VE", "GT", "CR", "PA", "DO", "PR"]);
@@ -42,6 +44,7 @@ function parse(kept: unknown): Settings {
     units: isUnits(k.units) ? k.units : DEFAULT_SETTINGS.units,
     paper: isPaper(k.paper) ? k.paper : localPaper(),
     language: isLanguage(k.language) ? k.language : browserLanguage(),
+    glossary: typeof k.glossary === "boolean" ? k.glossary : DEFAULT_SETTINGS.glossary,
   };
 }
 

@@ -20,6 +20,7 @@ import type { ProjectEmbroidery } from "./hooks/useMyProjects";
 import { useLanguage } from "./hooks/useT";
 import { RangeField } from "./RangeField";
 import { Section } from "./Section";
+import { Gloss, GlossaryScopeProvider } from "./Term";
 
 /** Raster resolution the image is digitized at (mm a pixel): finer than a row of stitches. */
 const PX_MM = 0.2;
@@ -64,7 +65,7 @@ const T = messages({
     noBackground: "Ne pas broder le fond",
     noBackgroundNote: "La couleur qui borde l'image reste le tissu. Les zones transparentes ne sont jamais brodées.",
     underlay: "Sous-couche",
-    underlayNote: "Des rangs légers en travers, sous le remplissage : il tient mieux le tissu et couvre mieux.",
+    underlayNote: "Des rangs légers croisés, sous le remplissage : il tient mieux le tissu et couvre mieux.",
     threads: "Fils",
     inOrder: "dans l'ordre de broderie",
     threadColour: "Couleur de l'image / couleur du fil",
@@ -123,7 +124,7 @@ const T = messages({
     noBackground: "Do not embroider the background",
     noBackgroundNote: "The colour around the image stays fabric. Transparent areas are never embroidered.",
     underlay: "Underlay",
-    underlayNote: "Light rows crosswise, under the fill: it holds the fabric better and covers better.",
+    underlayNote: "Light rows laid across, under the fill: it holds the fabric better and covers better.",
     threads: "Threads",
     inOrder: "in embroidery order",
     threadColour: "Image colour / thread colour",
@@ -182,7 +183,7 @@ const T = messages({
     noBackground: "No bordar el fondo",
     noBackgroundNote: "El color que rodea la imagen queda como tela. Las zonas transparentes nunca se bordan.",
     underlay: "Capa base",
-    underlayNote: "Pasadas ligeras al través, bajo el relleno: sujeta mejor la tela y cubre mejor.",
+    underlayNote: "Puntadas ligeras cruzadas, bajo el relleno: sujeta mejor la tela y cubre mejor.",
     threads: "Hilos",
     inOrder: "en el orden de bordado",
     threadColour: "Color de la imagen / color del hilo",
@@ -613,7 +614,8 @@ export function EmbroideryPanel({
 
   const brands = [...new Set(MACHINES.map((m) => m.brand))];
   return (
-    <>
+    // Its own words ("cadre", "densité"…) explained here, and only here (lib/glossary.ts scope).
+    <GlossaryScopeProvider value="embroidery">
       <Section title={t.machine}>
         <select
           value={machine.id}
@@ -647,7 +649,7 @@ export function EmbroideryPanel({
           </div>
         )}
         <p className="mt-2 text-[11px] leading-relaxed text-muted">
-          {t.hoopNote(machine.hoops.length > 1, `${hoop.w} × ${hoop.h}`, FORMATS[format].ext.toUpperCase(), transferOf(machine))}
+          <Gloss>{t.hoopNote(machine.hoops.length > 1, `${hoop.w} × ${hoop.h}`, FORMATS[format].ext.toUpperCase(), transferOf(machine))}</Gloss>
         </p>
       </Section>
 
@@ -749,7 +751,7 @@ export function EmbroideryPanel({
                   {t.centre}
                 </button>
                 <p className="text-[11px] leading-relaxed text-muted">
-                  {t.rotationNote}
+                  <Gloss>{t.rotationNote}</Gloss>
                 </p>
               </div>
             )}
@@ -794,7 +796,7 @@ export function EmbroideryPanel({
                 display={`${fmt(settings.stitchLength)} mm`}
               />
               <div>
-                <span className="mb-1 block text-xs font-medium">{t.direction}</span>
+                <span className="mb-1 block text-xs font-medium"><Gloss>{t.direction}</Gloss></span>
                 <div className="inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label={t.direction}>
                   {ANGLES.map((a) => (
                     <button
@@ -813,14 +815,14 @@ export function EmbroideryPanel({
                 <input type="checkbox" checked={settings.removeBackground} onChange={(e) => set({ removeBackground: e.target.checked })} className="mt-0.5 accent-ink" />
                 <span>
                   <span className="font-medium">{t.noBackground}</span>
-                  <span className="block text-[11px] text-muted">{t.noBackgroundNote}</span>
+                  <span className="block text-[11px] text-muted"><Gloss passive>{t.noBackgroundNote}</Gloss></span>
                 </span>
               </label>
               <label className="flex items-start gap-2 text-xs">
                 <input type="checkbox" checked={settings.underlay} onChange={(e) => set({ underlay: e.target.checked })} className="mt-0.5 accent-ink" />
                 <span>
-                  <span className="font-medium">{t.underlay}</span>
-                  <span className="block text-[11px] text-muted">{t.underlayNote}</span>
+                  <span className="font-medium"><Gloss passive>{t.underlay}</Gloss></span>
+                  <span className="block text-[11px] text-muted"><Gloss passive>{t.underlayNote}</Gloss></span>
                 </span>
               </label>
             </div>
@@ -874,7 +876,7 @@ export function EmbroideryPanel({
                 })}
               </ol>
               <p className="mt-2 text-[11px] leading-relaxed text-muted">
-                {paletteId ? t.paletteNote(PALETTES[paletteId].label) : format === "exp" || format === "dst" ? t.noColours : t.keepsColours}
+                <Gloss>{paletteId ? t.paletteNote(PALETTES[paletteId].label) : format === "exp" || format === "dst" ? t.noColours : t.keepsColours}</Gloss>
               </p>
             </Section>
           )}
@@ -882,11 +884,11 @@ export function EmbroideryPanel({
           {summary && (
             <Section title={t.file}>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                <dt className="text-muted">{t.stitches}</dt>
+                <dt className="text-muted"><Gloss>{t.stitches}</Gloss></dt>
                 <dd className="text-right tabular-nums">{summary.stitches.toLocaleString(LOCALE[language])}</dd>
-                <dt className="text-muted">{t.changes}</dt>
+                <dt className="text-muted"><Gloss>{t.changes}</Gloss></dt>
                 <dd className="text-right tabular-nums">{Math.max(0, summary.colors - 1)}</dd>
-                <dt className="text-muted">{t.jumps}</dt>
+                <dt className="text-muted"><Gloss>{t.jumps}</Gloss></dt>
                 <dd className="text-right tabular-nums">{summary.jumps}</dd>
                 <dt className="text-muted">{t.duration}</dt>
                 <dd className="text-right tabular-nums">≈ {summary.minutes} min</dd>
@@ -921,9 +923,9 @@ export function EmbroideryPanel({
                 {t.download(FORMATS[format].ext.toUpperCase())}
               </button>
               <div className="mt-3 space-y-2 text-[11px] leading-relaxed text-muted">
-                <p>{t.forMachine(`${machine.brand} ${machine.model}`, `${hoop.w} × ${hoop.h}`)}</p>
-                <p>{t.send(transferOf(machine))}</p>
-                <p>{t.trial}</p>
+                <p><Gloss>{t.forMachine(`${machine.brand} ${machine.model}`, `${hoop.w} × ${hoop.h}`)}</Gloss></p>
+                <p><Gloss>{t.send(transferOf(machine))}</Gloss></p>
+                <p><Gloss>{t.trial}</Gloss></p>
               </div>
             </Section>
           )}
@@ -937,7 +939,7 @@ export function EmbroideryPanel({
           <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} className="aspect-square w-[min(90vw,90vh)] rounded-2xl" />
         </div>
       )}
-    </>
+    </GlossaryScopeProvider>
   );
 }
 
