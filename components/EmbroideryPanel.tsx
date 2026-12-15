@@ -19,6 +19,7 @@ import { embroideryImageUrl, onEmbroideryRequest, useMyEmbroideries, type MyEmbr
 import type { ProjectEmbroidery } from "./hooks/useMyProjects";
 import { useLanguage } from "./hooks/useT";
 import { RangeField } from "./RangeField";
+import { StitchDetail } from "./StitchDetail";
 import { Section } from "./Section";
 import { Gloss, GlossaryScopeProvider } from "./Term";
 
@@ -782,7 +783,7 @@ export function EmbroideryPanel({
       {picture && dims && (
         <>
           <Section title={t.preview} aside={busy ? t.computing : summary ? `${fmt(summary.widthMm)} × ${fmt(summary.heightMm)} mm` : undefined}>
-            <button type="button" onClick={() => setLarge(true)} className="block w-full" title={t.enlarge}>
+            <button type="button" onClick={() => setLarge(true)} disabled={!built?.design} className="block w-full enabled:cursor-zoom-in" title={t.enlarge}>
               <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} fabric={fabric} className="aspect-square w-full rounded-xl ring-1 ring-line" />
             </button>
             <label className="mt-2 flex items-center gap-2 text-xs">
@@ -1033,10 +1034,16 @@ export function EmbroideryPanel({
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">{error}</p>}
 
-      {large && picture && dims && (
-        <div className="fixed inset-0 z-40 grid place-items-center bg-ink/60 p-4" onClick={() => setLarge(false)} role="dialog" aria-label={t.previewLabel}>
-          <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} fabric={fabric} className="aspect-square w-[min(90vw,90vh)] rounded-2xl" />
-        </div>
+      {/* Enlarged: drawn thread by thread, to zoom into (StitchDetail.tsx). */}
+      {large && built?.design && dims && (
+        <StitchDetail
+          design={built.design}
+          threads={threads}
+          fabric={fabric}
+          hoop={hoop}
+          picture={showImage && picture ? { bitmap: picture.bitmap, w: dims.w, h: dims.h } : null}
+          onClose={() => setLarge(false)}
+        />
       )}
     </GlossaryScopeProvider>
   );

@@ -492,15 +492,29 @@ function stitchSection(section: Section, angle: number, stitchLength: number, fr
   const minGap = Math.min(0.8, stitchLength / 3);
   const out: Pt[] = [];
   pick.rows.forEach((r, k) => {
-    const forward = (k % 2 === 0) === pick.leftFirst;
+    // A satin column zigzags: every row sewn the same way, edge to edge, so that the needle crosses
+    // the column going there and coming back — no short step along an edge, which a machine drops
+    // (and with it every other row). A fill goes back and forth, row after row.
+    const forward = satin ? pick.leftFirst : (k % 2 === 0) === pick.leftFirst;
     const off = SHIFT[((r.index % 4) + 4) % 4] * stitchLength;
     const us: number[] = [r.a];
     // Satin: a row no longer than a stitch is one stitch, edge to edge.
-    if (!(satin && r.b - r.a <= stitchLength))
+    const wide = !(satin && r.b - r.a <= stitchLength);
+    if (wide)
       for (let g = Math.ceil((r.a - off) / stitchLength) * stitchLength + off; g < r.b; g += stitchLength)
-      if (g - r.a >= minGap && r.b - g >= minGap) us.push(g);
+        if (g - r.a >= minGap && r.b - g >= minGap) us.push(g);
     us.push(r.b);
     if (!forward) us.reverse();
+    // A satin row too wide for one stitch (where strokes meet): sewn there and back on the grid, half a stitch
+    // apart, so that the way back is no long float across the column.
+    if (satin && wide) {
+      const half = stitchLength / 2;
+      const back: number[] = [];
+      for (let g = Math.ceil((r.a - off - half) / stitchLength) * stitchLength + off + half; g < r.b; g += stitchLength)
+        if (g - r.a >= minGap && r.b - g >= minGap) back.push(g);
+      if (forward) back.reverse();
+      us.push(...back, forward ? r.a : r.b);
+    }
     for (const u of us) out.push(toXY(u, r.v));
   });
   return out;
@@ -600,6 +614,10 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
   // The longest stitch a machine sews (mm): a satin column wider than that is sewn as a fill.
   const satinMax = Math.min(7 - 2 * pull, o.satinWidth);
   const ANGLES = [0, 45, 90, 135].map((d) => (d * Math.PI) / 180);
+  // A satin column's rows: as embroiderers count a satin's density, from one needle point to the next on the same
+  // edge — its threads, crossing there and back, lie half as far apart. Never closer than 0.35 mm: denser, the
+  // needle would pierce the same hole and the column turn stiff.
+  const satinRows = Math.max(0.35, o.spacing);
 
   const layers = colors.map((c, label) => {
     const mine = regions.filter((r) => r.label === label);
@@ -641,7 +659,7 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
       let satin: { angle: number; sections: Section[]; mean: number } | null = null;
       if (satinMax > 0) {
         for (const a of ANGLES) {
-          const sections = sectionsOf(inside, box, a, o.spacing, du, -pull);
+          const sections = sectionsOf(inside, box, a, satinRows, du, -pull);
           const runs = sections.flat();
           if (!runs.length) continue;
           // Narrow on the whole, crossed the narrowest way: where the strokes meet, a wider row is split as a fill's.
