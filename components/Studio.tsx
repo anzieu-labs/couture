@@ -1482,9 +1482,12 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             </div>
           </div>
 
-          <footer className="border-t border-line px-5 py-2.5 text-[11px] leading-relaxed text-muted md:px-7">
-            <p>{t.credits}</p>
-          </footer>
+          {/* The body's credit, where the body is set. */}
+          {tab === "morpho" && (
+            <footer className="border-t border-line px-5 py-2.5 text-[11px] leading-relaxed text-muted md:px-7">
+              <p>{t.credits}</p>
+            </footer>
+          )}
           </SideLayer>
           <SideLayer shown={picking}>
             <GarmentPicker

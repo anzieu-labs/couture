@@ -184,11 +184,13 @@ export function ProjectsHome({ account, open, projects, current, onOpen, onStart
   }, [open, locked, onResume, settingsOpen]);
   if (!open) return null;
 
+  // No project yet: the start takes the whole width, its three ways side by side.
+  const empty = projects.length === 0;
   const start = (from: ProjectStart, label: string, n: string) => (
     <button
       type="button"
       onClick={() => onStart(from)}
-      className="group flex items-center gap-3 rounded-2xl border border-line bg-white/70 px-4 py-3 text-left text-sm transition hover:border-ink"
+      className={`group flex items-center gap-3 rounded-2xl border border-line bg-white/70 px-4 py-3 text-left text-sm transition hover:border-ink ${empty ? "sm:flex-col sm:items-start sm:gap-6 sm:px-5 sm:py-5" : ""}`}
     >
       <span className="font-serif text-2xl leading-none text-muted transition-colors group-hover:text-ink">{n}</span>
       {label}
@@ -241,13 +243,14 @@ export function ProjectsHome({ account, open, projects, current, onOpen, onStart
 
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* Always first: a new project to start. */}
-          <li className="flex flex-col gap-3 rounded-3xl border border-dashed border-line p-5">
-            <span className="font-serif text-3xl leading-none">{t.start}</span>
-            <p className="text-xs leading-relaxed text-muted">{projects.length ? t.startNote : `${t.empty} ${t.startNote}`}</p>
+          <li className={`flex flex-col gap-3 rounded-3xl border border-dashed border-line p-5 ${empty ? "col-span-full items-center gap-5 px-6 py-10 text-center md:py-14" : ""}`}>
+            <span className={`font-serif leading-none ${empty ? "text-5xl" : "text-3xl"}`}>{t.start}</span>
+            <p className={`text-xs leading-relaxed text-muted ${empty ? "max-w-md text-sm" : ""}`}>{empty ? `${t.empty} ${t.startNote}` : t.startNote}</p>
+            <div className={empty ? "mt-3 grid w-full max-w-3xl grid-cols-1 gap-3 text-left sm:grid-cols-3" : "contents"}>
             {start("catalogue", t.fromCatalogue, "1")}
             {start("assistant", t.fromAssistant, "2")}
             {/* A pattern file (DXF, AAMA / ASTM): read, then shown in the 2D editor; what cannot be read is said here. */}
-            <label className="group flex cursor-pointer items-center gap-3 rounded-2xl border border-line bg-white/70 px-4 py-3 text-left text-sm transition hover:border-ink focus-within:border-ink">
+            <label className={`group flex cursor-pointer items-center gap-3 rounded-2xl border border-line bg-white/70 px-4 py-3 text-left text-sm transition hover:border-ink focus-within:border-ink ${empty ? "sm:flex-col sm:items-start sm:gap-6 sm:px-5 sm:py-5" : ""}`}>
               <span className="font-serif text-2xl leading-none text-muted transition-colors group-hover:text-ink">3</span>
               <span className="flex flex-col">
                 {t.fromFile}
@@ -272,6 +275,7 @@ export function ProjectsHome({ account, open, projects, current, onOpen, onStart
                 }}
               />
             </label>
+            </div>
             {importError && (
               <p role="alert" className="text-[11px] leading-relaxed text-[#b2442f]">
                 {importError}
