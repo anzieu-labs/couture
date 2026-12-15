@@ -82,6 +82,8 @@ const T = messages({
     noBackgroundNote: "La couleur qui borde l'image reste le tissu. Les zones transparentes ne sont jamais brodées.",
     underlay: "Sous-couche",
     underlayNote: "Des rangs légers croisés, sous le remplissage : il tient mieux le tissu et couvre mieux.",
+    relief: "Colonnes en relief",
+    reliefNote: "Un rembourrage de points sous les colonnes satin : elles ressortent, bombées et serrées.",
     threads: "Fils",
     inOrder: "dans l'ordre de broderie",
     threadColour: "Couleur de l'image / couleur du fil",
@@ -155,6 +157,8 @@ const T = messages({
     noBackgroundNote: "The colour around the image stays fabric. Transparent areas are never embroidered.",
     underlay: "Underlay",
     underlayNote: "Light rows laid across, under the fill: it holds the fabric better and covers better.",
+    relief: "Raised columns",
+    reliefNote: "A padding of stitches across the satin columns, underneath: they stand out, domed and close.",
     threads: "Threads",
     inOrder: "in embroidery order",
     threadColour: "Image colour / thread colour",
@@ -228,6 +232,8 @@ const T = messages({
     noBackgroundNote: "El color que rodea la imagen queda como tela. Las zonas transparentes nunca se bordan.",
     underlay: "Capa base",
     underlayNote: "Puntadas ligeras cruzadas, bajo el relleno: sujeta mejor la tela y cubre mejor.",
+    relief: "Columnas en relieve",
+    reliefNote: "Un relleno de puntadas bajo las columnas de satén: resaltan, abombadas y apretadas.",
     threads: "Hilos",
     inOrder: "en el orden de bordado",
     threadColour: "Color de la imagen / color del hilo",
@@ -301,6 +307,8 @@ const T = messages({
     noBackgroundNote: "Die Farbe rund um das Bild bleibt Stoff. Transparente Bereiche werden nie gestickt.",
     underlay: "Unterlage",
     underlayNote: "Lockere Querreihen unter der Füllung: Sie halten den Stoff besser und decken besser.",
+    relief: "Erhabene Säulen",
+    reliefNote: "Eine Polsterung aus Querstichen unter den Satinsäulen: Sie treten hervor, gewölbt und dicht.",
     threads: "Garne",
     inOrder: "in Stickreihenfolge",
     threadColour: "Bildfarbe / Garnfarbe",
@@ -842,7 +850,7 @@ export function EmbroideryPanel({
               <RangeField
                 label={t.density}
                 value={settings.spacing}
-                min={0.3}
+                min={0.25}
                 max={0.7}
                 step={0.05}
                 onChange={(spacing) => set({ spacing })}
@@ -900,6 +908,13 @@ export function EmbroideryPanel({
                 <span>
                   <span className="font-medium">{t.noBackground}</span>
                   <span className="block text-[11px] text-muted"><Gloss passive>{t.noBackgroundNote}</Gloss></span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-xs">
+                <input type="checkbox" checked={settings.relief} disabled={settings.satinWidth === 0} onChange={(e) => set({ relief: e.target.checked })} className="mt-0.5 accent-ink" />
+                <span className={settings.satinWidth === 0 ? "opacity-50" : ""}>
+                  <span className="font-medium">{t.relief}</span>
+                  <span className="block text-[11px] text-muted"><Gloss passive>{t.reliefNote}</Gloss></span>
                 </span>
               </label>
               <label className="flex items-start gap-2 text-xs">

@@ -35,6 +35,8 @@ export interface DigitizeOptions {
    * with no needle hole in the middle — smooth and solid. 0: every patch as a fill.
    */
   satinWidth: number;
+  /** Satin columns raised: a padding of stitches across the column under its top stitches, which then stand proud and close. */
+  relief: boolean;
   /** Patches smaller than this (mm²) are merged into their neighbour. */
   minArea: number;
   /**
@@ -53,6 +55,7 @@ export const DEFAULT_OPTIONS: Omit<DigitizeOptions, "width" | "height" | "pxMm" 
   underlay: true,
   pull: 0.2,
   satinWidth: 6,
+  relief: true,
   minArea: 2,
 };
 
@@ -655,6 +658,9 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
         const ua = fillAngle + Math.PI / 2;
         passes.push({ sections: sectionsOf(inside, box, ua, satin ? 1.2 : Math.max(1.6, o.spacing * 4), du, satin ? 0.4 : 0.5), angle: ua, length: satin ? 2 : 3 });
       }
+      // Padding: a zigzag across the column, a little inside its edges, that the top stitches lie over — raised and full.
+      if (satin && o.relief && areaMm > 3)
+        passes.push({ sections: sectionsOf(inside, box, satin.angle, 1, du, 0.5), angle: satin.angle, length: satinMax, satin: true });
       if (satin) passes.push({ sections: satin.sections, angle: satin.angle, length: satinMax + 2 * pull, satin: true });
       else passes.push({ sections: sectionsOf(inside, box, angle, o.spacing, du, -pull), angle, length: o.stitchLength });
 
