@@ -25,7 +25,7 @@ export async function writeDocument(sub: string, key: AccountKey, json: string):
 }
 
 /**
- * A project by its id, whoever's it is (its link, /workshop?projet=<id>, opens it for anyone: its owner to work on
+ * A project by its id, whoever's it is (its link, /workshop?project=<id>, opens it for anyone: its owner to work on
  * it, anyone else to read it and keep a copy of their own). Its owner's subject is told, never handed out.
  */
 export async function projectById(id: string): Promise<{ owner: string; project: Record<string, unknown> } | null> {

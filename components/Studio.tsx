@@ -52,7 +52,7 @@ import { SettingsPanel } from "./SettingsPanel";
 import { StuffingPanel } from "./StuffingPanel";
 import { TextilePanel } from "./TextilePanel";
 import { textileName, TextilePicker } from "./TextilePicker";
-import { WorkshopSheet } from "./WorkshopSheet";
+import { readableName, WorkshopSheet } from "./WorkshopSheet";
 
 type Tab = "morpho" | "patron" | "tissu" | "garniture" | "broderie";
 /** The tab where each part of a project is changed, which shows its orange dot while it differs from what was saved. */
@@ -86,11 +86,18 @@ const keepCookieProject = (id: string | null) => {
   document.cookie = id ? `${PROJECT_COOKIE}=${encodeURIComponent(id)}; path=/; max-age=31536000; samesite=lax` : `${PROJECT_COOKIE}=; path=/; max-age=0; samesite=lax`;
 };
 /**
- * The project being worked on, in the page's address too (/workshop?projet=<id>): its one link — the owner's to work
+ * The project being worked on, in the page's address too (/workshop?project=<id>): its one link — the owner's to work
  * on it, and the one they share, which opens it for anyone else to read (app/api/share/[id]).
  */
-const PROJECT_PARAM = "projet";
+const PROJECT_PARAM = "project";
 const urlProject = () => new URLSearchParams(window.location.search).get(PROJECT_PARAM);
+/** The tab open, in the address too (/workshop?tab=fabric): a link opens on it. Its names in the address, by tab. */
+const TAB_PARAM = "tab";
+const TAB_NAMES: Record<Tab, string> = { patron: "pattern", tissu: "fabric", morpho: "body", garniture: "filling", broderie: "embroidery" };
+const tabOfName = (name: string | null): Tab | null => {
+  const n = name?.toLowerCase();
+  return (Object.keys(TAB_NAMES) as Tab[]).find((k) => TAB_NAMES[k] === n) ?? null;
+};
 const keepUrlProject = (id: string | null) => {
   const url = new URL(window.location.href);
   if ((url.searchParams.get(PROJECT_PARAM) ?? null) === id) return;
@@ -162,6 +169,7 @@ const T = messages({
     pick: "Choisir un vêtement ou un objet",
     save: "Enregistrer",
     importProject: "Importer dans mes projets",
+    embroideryImage: "Image importée",
     unsaved: "Modifications non enregistrées",
     saveName: "Nom du projet",
     patternName: "Nom du patron",
@@ -209,6 +217,7 @@ const T = messages({
     pick: "Choose a garment or an object",
     save: "Save",
     importProject: "Import to my projects",
+    embroideryImage: "Imported image",
     unsaved: "Unsaved changes",
     saveName: "Project name",
     patternName: "Pattern name",
@@ -256,6 +265,7 @@ const T = messages({
     pick: "Elegir una prenda o un objeto",
     save: "Guardar",
     importProject: "Importar a mis proyectos",
+    embroideryImage: "Imagen importada",
     unsaved: "Cambios sin guardar",
     saveName: "Nombre del proyecto",
     patternName: "Nombre del patrón",
@@ -303,6 +313,7 @@ const T = messages({
     pick: "Kleidungsstück oder Objekt wählen",
     save: "Speichern",
     importProject: "In meine Projekte importieren",
+    embroideryImage: "Importiertes Bild",
     unsaved: "Ungespeicherte Änderungen",
     saveName: "Projektname",
     patternName: "Name des Schnittmusters",
@@ -495,14 +506,41 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
         const step = Math.round(l.t * STEPS);
         if (!step) continue;
         const name = nameOf(l.ink, step);
-        groups.set(name, [...(groups.get(name) ?? []), l.range]);
+        const list = groups.get(name);
+        if (list) list.push(l.range);
+        else groups.set(name, [l.range]);
       }
       for (const name of used) if (!groups.has(name)) CSS.highlights.delete(name);
       used.clear();
       for (const [name, ranges] of groups) {
-        CSS.highlights.set(name, new Highlight(...ranges));
+        CSS.highlights.set(name, new Highlight(...merged(ranges)));
         used.add(name);
       }
+    };
+    // Letters side by side in the same colour painted as one stretch: a glyph that reaches past its own box (the
+    // bar of a "T" under the next letter, in a tight serif) is then never clipped at a boundary between two.
+    const merged = (ranges: Range[]): Range[] => {
+      const byNode = new Map<Node, Range[]>();
+      for (const r of ranges) {
+        const list = byNode.get(r.startContainer);
+        if (list) list.push(r);
+        else byNode.set(r.startContainer, [r]);
+      }
+      const out: Range[] = [];
+      for (const [node, list] of byNode) {
+        list.sort((a, b) => a.startOffset - b.startOffset);
+        const text = node.textContent ?? "";
+        let run = list[0].cloneRange();
+        for (const r of list.slice(1)) {
+          if (/^\s*$/.test(text.slice(run.endOffset, r.startOffset))) run.setEnd(node, Math.max(run.endOffset, r.endOffset));
+          else {
+            out.push(run);
+            run = r.cloneRange();
+          }
+        }
+        out.push(run);
+      }
+      return out;
     };
     // The fade: each letter's step moved towards its colour, frame by frame, while any is on its way.
     let frame = 0, last = 0;
@@ -620,6 +658,28 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const tabs = worn ? TABS_WORN : isFilled(garment.garment) ? TABS_UNWORN : TABS_FLAT;
   // The tab chosen, or the first one when the garment has none such.
   const tab = tabs.some((t) => t.id === chosenTab) ? chosenTab : tabs[0].id;
+  // The tab the address asks for, once; then the address follows the tab open.
+  const tabFromUrl = useRef(false);
+  useEffect(() => {
+    if (!tabFromUrl.current) {
+      const asked = tabOfName(new URLSearchParams(window.location.search).get(TAB_PARAM));
+      const timer = setTimeout(() => {
+        tabFromUrl.current = true;
+        // A tab this garment has (no body for a cushion): opened; the address then tells the tab shown either way.
+        if (asked && asked !== tab && tabs.some((x) => x.id === asked)) setTab(asked);
+        else {
+          const url = new URL(window.location.href);
+          url.searchParams.set(TAB_PARAM, TAB_NAMES[tab]);
+          window.history.replaceState(null, "", url);
+        }
+      });
+      return () => clearTimeout(timer);
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.get(TAB_PARAM) === TAB_NAMES[tab]) return;
+    url.searchParams.set(TAB_PARAM, TAB_NAMES[tab]);
+    window.history.replaceState(null, "", url);
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps -- `tabs` is read once, with the address
   const local = useLocalSpans(viewerRef, ready, body.morph, tab === "morpho" && showLocal);
 
   useEffect(() => {
@@ -816,7 +876,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       setPendingToOpen(pending);
       return;
     }
-    // A project's link (/workshop?projet=<id>): one of theirs, opened to work on; someone else's, opened to read —
+    // A project's link (/workshop?project=<id>): one of theirs, opened to work on; someone else's, opened to read —
     // the owner's stays as it is, saving makes a copy of their own.
     const linked = urlProject();
     if (linked) {
@@ -1246,7 +1306,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     tissu: textileName(textile),
     morpho: `${body.morph.gender >= 0.5 ? t.woman : t.man} · ${Math.round(body.morph.statureCm)} cm`,
     garniture: filling.name,
-    broderie: embroidered?.name.replace(/\.[a-z0-9]+$/i, "") ?? t.noEmbroidery,
+    broderie: embroidered ? (readableName(embroidered.name) ?? t.embroideryImage) : t.noEmbroidery,
   };
   // Ma bibliothèque (LibraryModal.tsx), opened from the account's menu.
   const libraryOpen = useLibraryOpen();
@@ -1256,7 +1316,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const sheetContent = (
     <>
               {def.cut && <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{t.cut(language === "en" || language === "de" ? CUT_LABELS[def.cut] : CUT_LABELS[def.cut].toLowerCase())}</p>}
-              <h2 className="mt-3 font-serif text-[72px] leading-[0.92] tracking-tight">{def.name}</h2>
+              {/* Lines as tall as the letters: a letter turned light is painted within its line, and a glyph reaching above it would lose its top. */}
+              <h2 className="mt-2 font-serif text-[72px] leading-[1.04] tracking-tight">{def.name}</h2>
               {def.description && <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-[#4a443d]">{def.description}</p>}
               <WorkshopSheet
                 garment={def}
@@ -1312,12 +1373,15 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                     aria-selected={active}
                     onClick={() => openTab(id)}
                     title={`${t.tabs[id]} · ${partValue[id]}`}
-                    className="group flex min-w-0 shrink items-center gap-2 rounded-full py-1 pl-1 pr-3.5 text-left transition-colors hover:bg-canvas aria-selected:bg-ink aria-selected:text-white xl:pr-4"
+                    aria-label={`${t.tabs[id]} · ${partValue[id]}${changedTabs.has(id) ? ` · ${t.unsaved}` : ""}`}
+                    className="group relative flex min-w-0 shrink items-center gap-2 rounded-full p-1 text-left transition-colors hover:bg-canvas aria-selected:bg-ink aria-selected:text-white xl:pr-4"
                   >
                     <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full border border-line bg-canvas text-muted group-aria-selected:border-white/30" aria-hidden>
                       {partPreview(id)}
                     </span>
-                    <span className="flex min-w-0 flex-col">
+                    {/* Narrower than a wide screen: the icon alone (its name on hover), the unsaved dot on it. */}
+                    {changedTabs.has(id) && <span className="absolute right-0.5 top-0.5 size-2 rounded-full border border-white bg-[#c2703d] xl:hidden" title={t.unsaved} />}
+                    <span className="hidden min-w-0 flex-col xl:flex">
                       <span className="relative self-start text-[9.5px] font-semibold uppercase leading-4 tracking-[0.14em] text-muted group-aria-selected:text-white/60">
                         {t.tabs[id]}
                         {changedTabs.has(id) && <span className="absolute -right-2.5 top-1 size-1.5 rounded-full bg-[#c2703d]" title={t.unsaved} />}
@@ -1762,7 +1826,6 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       </aside>
 
       <ProjectsHome
-        account={account}
         open={home}
         projects={myProjects.projects}
         current={myProjects.current}

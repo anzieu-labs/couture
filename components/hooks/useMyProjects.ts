@@ -74,7 +74,7 @@ export interface MyProject extends ProjectParts {
   updatedAt: number;
   /** A picture of it as it was saved (the 3D view, a small JPEG data URL), for its card. */
   preview?: string;
-  /** Shared by its owner: its link (/workshop?projet=<id>) opens it for anyone, to read (app/api/share/[id]). */
+  /** Shared by its owner: its link (/workshop?project=<id>) opens it for anyone, to read (app/api/share/[id]). */
   shared?: boolean;
 }
 

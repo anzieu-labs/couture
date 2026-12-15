@@ -46,16 +46,3 @@ export async function getImage(sub: string, id: string, kind: ImageKind = "embro
 export async function deleteImage(sub: string, id: string, kind: ImageKind = "embroidery") {
   await store().delete(keyOf(sub, id, kind));
 }
-
-/**
- * A project shared by its owner (app/api/share): a copy of it, as it was when shared, read by anyone
- * with its link, never changed — `shared/<id>/project` (JSON), and the image of its embroidery
- * copied beside it (`shared/<id>/embroidery`), the owner's own staying theirs.
- */
-const sharedKey = (id: string, part: "project" | "embroidery") => `shared/${id}/${part}`;
-export async function getShared(id: string, part: "project" | "embroidery"): Promise<{ bytes: ArrayBuffer; contentType: string } | null> {
-  const key = sharedKey(id, part);
-  if (!(await store().exists(key))) return null;
-  const file = await store().download(key);
-  return { bytes: await file.arrayBuffer(), contentType: (file as { type?: string }).type || "application/octet-stream" };
-}

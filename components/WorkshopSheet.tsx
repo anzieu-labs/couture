@@ -113,7 +113,7 @@ interface Props {
 }
 
 /** A file's name as a person would read it: without its extension, and none when it is only a code (a camera's or a generated one). */
-function readableName(file: string): string | null {
+export function readableName(file: string): string | null {
   const name = file.replace(/\.[a-z0-9]+$/i, "");
   return /^[0-9a-f]{8}-[0-9a-f]{4}-|^(img|dsc|pxl)[_-]?\d[\w-]*$|^(image|gemini_generated_image)[_-][\w-]+$/i.test(name) ? null : name;
 }

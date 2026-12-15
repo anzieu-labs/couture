@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAccount } from "@/lib/account/client";
 import { LOCALE, messages } from "@/lib/i18n";
 import { garmentDef } from "@/lib/pattern/garments";
@@ -10,13 +10,11 @@ import { CUSTOM_TEXTILE, TEXTILES } from "@/lib/textiles/catalog";
 import { GarmentGlyph } from "./GarmentCard";
 import type { MyProject } from "./hooks/useMyProjects";
 import { useLanguage } from "./hooks/useT";
-import { SettingsPanel } from "./SettingsPanel";
 import { textileName } from "./TextilePicker";
 
 const T = messages({
   fr: {
     close: "Fermer",
-    settings: "Réglages",
     fromFile: "En important un fichier de patron",
     fileFormats: "DXF (AAMA / ASTM)",
     unreadable: "Ce fichier ne peut pas être lu.",
@@ -41,7 +39,6 @@ const T = messages({
   },
   en: {
     close: "Close",
-    settings: "Settings",
     fromFile: "By importing a pattern file",
     fileFormats: "DXF (AAMA / ASTM)",
     unreadable: "This file cannot be read.",
@@ -66,7 +63,6 @@ const T = messages({
   },
   es: {
     close: "Cerrar",
-    settings: "Ajustes",
     fromFile: "Importando un archivo de patrón",
     fileFormats: "DXF (AAMA / ASTM)",
     unreadable: "No se puede leer este archivo.",
@@ -91,7 +87,6 @@ const T = messages({
   },
   de: {
     close: "Schließen",
-    settings: "Einstellungen",
     fromFile: "Durch Import einer Schnittmusterdatei",
     fileFormats: "DXF (AAMA / ASTM)",
     unreadable: "Diese Datei kann nicht gelesen werden.",
@@ -119,8 +114,6 @@ const T = messages({
 export type ProjectStart = "catalogue" | "assistant";
 
 interface Props {
-  /** The account button (sign in, or the person and their menu), as at the top right of the workshop. */
-  account?: ReactNode;
   open: boolean;
   projects: readonly MyProject[];
   /** The project worn in the workshop behind (null: none saved). */
@@ -145,12 +138,10 @@ interface Props {
 /** A round icon button on a project card. */
 const ICON = "grid size-8 place-items-center rounded-full bg-white/95 shadow-sm transition-colors hover:bg-ink hover:text-white disabled:opacity-60";
 
-export function ProjectsHome({ account, open, projects, current, onOpen, onStart, onImport, onRename, onRemove, onShare, onResume }: Props) {
+export function ProjectsHome({ open, projects, current, onOpen, onStart, onImport, onRename, onRemove, onShare, onResume }: Props) {
   const language = useLanguage();
   const t = T[language];
   const { saving, status } = useAccount();
-  // The settings' menu, under its button, as in the workshop.
-  const [settingsOpen, setSettingsOpen] = useState(false);
   // What a pattern file that could not be read was told.
   const [importError, setImportError] = useState<string | null>(null);
   // The project being renamed, and its name as typed.
@@ -174,14 +165,13 @@ export function ProjectsHome({ account, open, projects, current, onOpen, onStart
   };
   const date = (ms: number) => new Date(ms).toLocaleDateString(LOCALE[language], { day: "numeric", month: "long" });
 
-  // No project yet, signed in or not: one is started before the workshop opens — the modal does not close until then.
-  const locked = projects.length === 0;
+  // Closed at will (Escape, a click beside it, its ×): the workshop is there under it, a project or not.
   useEffect(() => {
-    if (!open || locked) return;
-    const key = (e: KeyboardEvent) => e.key === "Escape" && !settingsOpen && onResume();
+    if (!open) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onResume();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [open, locked, onResume, settingsOpen]);
+  }, [open, onResume]);
   if (!open) return null;
 
   // No project yet: the start takes the whole width, its three ways side by side.
@@ -198,7 +188,7 @@ export function ProjectsHome({ account, open, projects, current, onOpen, onStart
   );
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/40 p-4" onClick={locked ? undefined : onResume}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/40 p-4" onClick={onResume}>
       <div
         role="dialog"
         aria-modal="true"
@@ -210,35 +200,11 @@ export function ProjectsHome({ account, open, projects, current, onOpen, onStart
           <h1 id="projects-home-title" className="font-serif text-5xl leading-[0.9] tracking-tight md:text-6xl">
             {t.title}
           </h1>
-          <div className="flex items-center gap-2">
-            {/* The settings and the account, as at the top right of the workshop: reachable before a project is open. */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(!settingsOpen)}
-                aria-expanded={settingsOpen}
-                aria-haspopup="dialog"
-                className="h-11 rounded-full px-4 text-[13px] font-medium text-[#4a443d] transition-colors hover:text-ink aria-expanded:text-ink aria-expanded:underline aria-expanded:underline-offset-4"
-              >
-                {t.settings}
-              </button>
-              {settingsOpen && <div className="fixed inset-0 z-30" onClick={() => setSettingsOpen(false)} aria-hidden />}
-              {settingsOpen && (
-                // Fixed, over the modal (whose scroll would clip it), at the top right of the window.
-                <div className="fixed right-4 top-20 z-40 max-h-[calc(100dvh-6rem)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-line bg-white shadow-lg">
-                  <SettingsPanel open onClose={() => setSettingsOpen(false)} />
-                </div>
-              )}
-            </div>
-            {account}
-            {!locked && (
-              <button type="button" onClick={onResume} aria-label={t.close} title={t.close} className="grid size-9 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink">
-                <svg viewBox="0 0 20 20" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
-                  <path d="M5 5l10 10M15 5L5 15" />
-                </svg>
-              </button>
-            )}
-          </div>
+          <button type="button" onClick={onResume} aria-label={t.close} title={t.close} className="grid size-9 place-items-center rounded-full border border-line text-muted transition-colors hover:border-ink hover:text-ink">
+            <svg viewBox="0 0 20 20" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+              <path d="M5 5l10 10M15 5L5 15" />
+            </svg>
+          </button>
         </div>
 
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
