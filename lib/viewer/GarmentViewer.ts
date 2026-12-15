@@ -922,6 +922,48 @@ export class GarmentViewer {
     }
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
+    if (this.brightnessWanted) this.readBrightness();
+  }
+
+  /** Asked for by `brightness`: answered right after the next frame is drawn (while the canvas still holds it). */
+  private brightnessWanted: { then: (at: (x: number, y: number) => number) => void; region?: DOMRect } | null = null;
+  private brightnessCanvas: HTMLCanvasElement | null = null;
+  /**
+   * How light the picture is under the page, after the next frame: `then` is handed a reader that gives,
+   * for a point of the page (client coordinates), the relative luminance of the picture there (0 black – 1 white),
+   * or -1 off the picture. Text over the view is set dark or light from it.
+   */
+  brightness(then: (at: (x: number, y: number) => number) => void, region?: DOMRect) {
+    this.brightnessWanted = { then, region };
+  }
+  private readBrightness() {
+    const { then, region } = this.brightnessWanted!;
+    this.brightnessWanted = null;
+    const canvas = this.renderer.domElement;
+    const view = canvas.getBoundingClientRect();
+    if (!view.width || !view.height) return;
+    // Only the part asked for (the page's region over the view), and a small copy of it (one pixel for four on the page).
+    const left = Math.max(view.left, region?.left ?? view.left), top = Math.max(view.top, region?.top ?? view.top);
+    const right = Math.min(view.right, region?.right ?? view.right), bottom = Math.min(view.bottom, region?.bottom ?? view.bottom);
+    if (right <= left || bottom <= top) return then(() => -1);
+    const scale = 1 / 4;
+    const w = Math.max(1, Math.round((right - left) * scale)), h = Math.max(1, Math.round((bottom - top) * scale));
+    const copy = (this.brightnessCanvas ??= document.createElement("canvas"));
+    copy.width = w;
+    copy.height = h;
+    const ctx = copy.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+    const kx = canvas.width / view.width, ky = canvas.height / view.height;
+    ctx.drawImage(canvas, (left - view.left) * kx, (top - view.top) * ky, (right - left) * kx, (bottom - top) * ky, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    then((cx, cy) => {
+      const x = Math.floor((cx - left) * scale), y = Math.floor((cy - top) * scale);
+      if (x < 0 || y < 0 || x >= w || y >= h) return -1;
+      const i = (y * w + x) * 4;
+      // Relative luminance (WCAG): the channels back to linear light, then weighted.
+      const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * lin(data[i]) + 0.7152 * lin(data[i + 1]) + 0.0722 * lin(data[i + 2]);
+    });
   }
 
   /**

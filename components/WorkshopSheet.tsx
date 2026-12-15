@@ -29,6 +29,7 @@ const T = messages({
     belts: (n: number) => `${n} ${plural(n, "ceinture", "ceintures")}`,
     width: "Laize",
     embroidery: "Broderie",
+    embroideryImage: "Image importée",
     auto: "auto",
   },
   en: {
@@ -47,6 +48,7 @@ const T = messages({
     belts: (n: number) => `${n} ${plural(n, "belt", "belts")}`,
     width: "Fabric width",
     embroidery: "Embroidery",
+    embroideryImage: "Imported image",
     auto: "auto",
   },
   es: {
@@ -65,6 +67,7 @@ const T = messages({
     belts: (n: number) => `${n} ${plural(n, "cinturón", "cinturones")}`,
     width: "Ancho de tela",
     embroidery: "Bordado",
+    embroideryImage: "Imagen importada",
     auto: "auto",
   },
   de: {
@@ -83,6 +86,7 @@ const T = messages({
     belts: (n: number) => `${n} ${plural(n, "Gummizug", "Gummizüge")}`,
     width: "Stoffbreite",
     embroidery: "Stickerei",
+    embroideryImage: "Importiertes Bild",
     auto: "auto",
   },
 });
@@ -106,6 +110,12 @@ interface Props {
   width: number;
   /** The embroidery on the garment (null: none). */
   embroidery: EmbroideryShown | null;
+}
+
+/** A file's name as a person would read it: without its extension, and none when it is only a code (a camera's or a generated one). */
+function readableName(file: string): string | null {
+  const name = file.replace(/\.[a-z0-9]+$/i, "");
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-|^(img|dsc|pxl)[_-]?\d[\w-]*$|^(image|gemini_generated_image)[_-][\w-]+$/i.test(name) ? null : name;
 }
 
 /**
@@ -189,7 +199,7 @@ export function WorkshopSheet({ garment, params, free, edits, clasps, belts, poc
                 <span key={i} className={`size-3 rounded-full border border-black/10 ${i ? "-ml-1" : ""}`} style={{ background: c }} />
               ))}
             </span>
-            <span className="truncate">{embroidery.name.replace(/\.[a-z0-9]+$/i, "")}</span>
+            <span className="truncate">{readableName(embroidery.name) ?? t.embroideryImage}</span>
             <span className="shrink-0 text-muted">{units.length(embroidery.size / 10, 0)}</span>
           </span>
         </div>

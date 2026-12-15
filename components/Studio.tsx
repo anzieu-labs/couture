@@ -85,6 +85,19 @@ const cookieProject = () => document.cookie.split("; ").find((c) => c.startsWith
 const keepCookieProject = (id: string | null) => {
   document.cookie = id ? `${PROJECT_COOKIE}=${encodeURIComponent(id)}; path=/; max-age=31536000; samesite=lax` : `${PROJECT_COOKIE}=; path=/; max-age=0; samesite=lax`;
 };
+/**
+ * The project being worked on, in the page's address too (/workshop?projet=<id>): its one link — the owner's to work
+ * on it, and the one they share, which opens it for anyone else to read (app/api/share/[id]).
+ */
+const PROJECT_PARAM = "projet";
+const urlProject = () => new URLSearchParams(window.location.search).get(PROJECT_PARAM);
+const keepUrlProject = (id: string | null) => {
+  const url = new URL(window.location.href);
+  if ((url.searchParams.get(PROJECT_PARAM) ?? null) === id) return;
+  if (id) url.searchParams.set(PROJECT_PARAM, id);
+  else url.searchParams.delete(PROJECT_PARAM);
+  window.history.replaceState(null, "", url);
+};
 
 /** A project's parts as they are compared, one key each (the names a drawing is shown under left out). */
 /** A pattern as it is compared: its drawing or its garment and settings (the names it is shown under left out). */
@@ -148,6 +161,7 @@ const T = messages({
     },
     pick: "Choisir un vêtement ou un objet",
     save: "Enregistrer",
+    importProject: "Importer dans mes projets",
     unsaved: "Modifications non enregistrées",
     saveName: "Nom du projet",
     patternName: "Nom du patron",
@@ -194,6 +208,7 @@ const T = messages({
     },
     pick: "Choose a garment or an object",
     save: "Save",
+    importProject: "Import to my projects",
     unsaved: "Unsaved changes",
     saveName: "Project name",
     patternName: "Pattern name",
@@ -240,6 +255,7 @@ const T = messages({
     },
     pick: "Elegir una prenda o un objeto",
     save: "Guardar",
+    importProject: "Importar a mis proyectos",
     unsaved: "Cambios sin guardar",
     saveName: "Nombre del proyecto",
     patternName: "Nombre del patrón",
@@ -286,6 +302,7 @@ const T = messages({
     },
     pick: "Kleidungsstück oder Objekt wählen",
     save: "Speichern",
+    importProject: "In meine Projekte importieren",
     unsaved: "Ungespeicherte Änderungen",
     saveName: "Projektname",
     patternName: "Name des Schnittmusters",
@@ -380,6 +397,28 @@ function takePending(): { name: string; parts: ProjectParts } | null {
   }
 }
 
+/** The WCAG contrast ratio of two relative luminances. */
+const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+/** The relative luminance of a CSS colour as computed (any form: rgb(), oklch()…, read back through a canvas). */
+const luminances = new Map<string, number>();
+let swatch: CanvasRenderingContext2D | null = null;
+function luminanceOf(color: string): number {
+  const known = luminances.get(color);
+  if (known !== undefined) return known;
+  swatch ??= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+  if (!swatch) return 0;
+  swatch.clearRect(0, 0, 1, 1);
+  swatch.fillStyle = "#fff";
+  swatch.fillRect(0, 0, 1, 1);
+  swatch.fillStyle = color;
+  swatch.fillRect(0, 0, 1, 1);
+  const [r, g, b] = swatch.getImageData(0, 0, 1, 1).data;
+  const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const l = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  luminances.set(color, l);
+  return l;
+}
+
 export default function Studio({ account }: { account?: React.ReactNode }) {
   // First: the language every component below, and the code they call, writes in.
   const language = useLanguage();
@@ -417,6 +456,126 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const [embroideryState, setEmbroideryState] = useState<ProjectEmbroidery | null>(null);
   // The embroidery of the shared project shown, as shared: kept with the project while its person signs in to save it.
   const sharedEmbroidery = useRef<ProjectEmbroidery | null>(null);
+  // Someone else's project open by its link: read here, and imported into their own projects (a copy) to keep it.
+  const [visiting, setVisiting] = useState(false);
+  // The garment's sheet beside the mannequin, letter by letter: a letter turns light once most of what lies under it is
+  // dark (a dark garment passing behind), dark again once most is light — read from the view a few times a second,
+  // with a margin between the two so that it does not flicker, and fading from one colour to the other. The letters
+  // are painted through the CSS highlight API (a highlight for each step of the fade, and each colour the letters
+  // have of their own): the text React renders is left as it is.
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (typeof CSS === "undefined" || !("highlights" in CSS)) return;
+    let stop = false;
+    const STEP = 2; // page pixels between two samples
+    const FADE = 280; // ms from one colour to the other
+    const STEPS = 8; // steps of the fade
+    type Letter = { range: Range; ink: string; light: boolean; t: number };
+    let letters = new Map<string, Letter>();
+    const nodeIds = new WeakMap<Text, number>();
+    let nextNode = 0;
+    // A highlight's colour, for an ink and a step of the fade: the ink mixed with white.
+    const styles = new CSSStyleSheet();
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, styles];
+    const inks = new Map<string, number>();
+    const nameOf = (ink: string, step: number) => {
+      let k = inks.get(ink);
+      if (k === undefined) {
+        k = inks.size;
+        inks.set(ink, k);
+        for (let s = 1; s <= STEPS; s++)
+          styles.insertRule(`::highlight(sheet-${k}-${s}) { color: color-mix(in srgb, ${ink}, rgb(255 255 255 / 0.94) ${Math.round((100 * s) / STEPS)}%); }`);
+      }
+      return `sheet-${k}-${step}`;
+    };
+    const used = new Set<string>();
+    const paint = () => {
+      const groups = new Map<string, Range[]>();
+      for (const l of letters.values()) {
+        const step = Math.round(l.t * STEPS);
+        if (!step) continue;
+        const name = nameOf(l.ink, step);
+        groups.set(name, [...(groups.get(name) ?? []), l.range]);
+      }
+      for (const name of used) if (!groups.has(name)) CSS.highlights.delete(name);
+      used.clear();
+      for (const [name, ranges] of groups) {
+        CSS.highlights.set(name, new Highlight(...ranges));
+        used.add(name);
+      }
+    };
+    // The fade: each letter's step moved towards its colour, frame by frame, while any is on its way.
+    let frame = 0, last = 0;
+    const animate = (now: number) => {
+      if (stop) return;
+      const dt = last ? now - last : 16;
+      last = now;
+      let moving = false;
+      for (const l of letters.values()) {
+        const goal = l.light ? 1 : 0;
+        if (l.t === goal) continue;
+        l.t = goal > l.t ? Math.min(goal, l.t + dt / FADE) : Math.max(goal, l.t - dt / FADE);
+        moving = true;
+      }
+      paint();
+      frame = moving && !stop ? requestAnimationFrame(animate) : 0;
+      if (!frame) last = 0;
+    };
+    const tick = () => {
+      if (stop) return;
+      const sheet = sheetRef.current, viewer = viewerRef.current;
+      if (sheet && viewer && sheet.offsetParent)
+        viewer.brightness((at) => {
+          if (stop) return;
+          const seen = new Map<string, Letter>();
+          const walker = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+            let id = nodeIds.get(node);
+            if (id === undefined) nodeIds.set(node, (id = nextNode++));
+            // The letter's own colour (a title near black, a label grey): white is chosen where it reads better than that.
+            const ink = getComputedStyle(node.parentElement ?? sheet).color;
+            const inkL = luminanceOf(ink);
+            for (const m of node.data.matchAll(/\S/gu)) {
+              const key = `${id}:${m.index}`;
+              const range = document.createRange();
+              range.setStart(node, m.index);
+              range.setEnd(node, m.index + m[0].length);
+              const r = range.getBoundingClientRect();
+              // What lies under the letter, on the whole: its mean luminance.
+              let sum = 0, n = 0;
+              for (let y = r.top + STEP / 2; y < r.bottom; y += STEP)
+                for (let x = r.left + STEP / 2; x < r.right; x += STEP) {
+                  const l = at(x, y);
+                  if (l < 0) continue;
+                  n++;
+                  sum += l;
+                }
+              const before = letters.get(key);
+              const letter: Letter = { range, ink, light: before?.light ?? false, t: before?.t ?? 0 };
+              // White once its contrast with that (WCAG ratio) clearly beats the letter's own colour's, and back once it
+              // clearly does not: never a white letter on a light ground, and no flicker between the two.
+              if (n) {
+                const under = sum / n, white = contrast(1, under), own = contrast(inkL, under);
+                if (white > own * 1.15) letter.light = true;
+                else if (own > white * 1.15) letter.light = false;
+              }
+              seen.set(key, letter);
+            }
+          }
+          letters = seen;
+          if (!frame) frame = requestAnimationFrame(animate);
+        }, sheet.getBoundingClientRect());
+      timer = setTimeout(tick, 250);
+    };
+    let timer = setTimeout(tick, 250);
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      for (const name of used) CSS.highlights.delete(name);
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== styles);
+    };
+  }, [viewerRef]);
   // The embroidery on the garment (EmbroideryPanel), for the summary beside the 3D view.
   const [embroidered, setEmbroidered] = useState<EmbroideryShown | null>(null);
   // Being sent to the account: the button shows it turning, then folds back.
@@ -582,6 +741,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     applyParts(p);
     setSharedName(null);
     sharedEmbroidery.current = null;
+    setVisiting(false);
     myProjects.setCurrent(p.id);
   };
   /** The workshop as the account kept it, taken up again. */
@@ -630,17 +790,14 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     applyParts({ ...p, embroidery: p.embroidery ? { ...p.embroidery, imageUrl: `/api/share/${encodeURIComponent(id)}/embroidery` } : null });
     setSharedName(typeof p.name === "string" ? p.name : null);
     sharedEmbroidery.current = p.embroidery ? { ...p.embroidery, imageUrl: `/api/share/${encodeURIComponent(id)}/embroidery` } : null;
+    setVisiting(true);
   };
   /** A project of theirs shared: a copy of it kept as it is now; answers its link. */
+  // Sharing a project opens its link to anyone (to read), once the account has it: then the link is copied.
   const shareProject = async (p: MyProject): Promise<string> => {
-    const { id: _id, updatedAt: _at, preview: _picture, ...parts } = p;
-    void [_id, _at, _picture];
-    // A textile of their own goes as a copy: not one of the other person's.
-    const fabric = parts.fabric.custom ? { ...parts.fabric, custom: { ...parts.fabric.custom, savedId: undefined } } : parts.fabric;
-    const r = await fetch("/api/share", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...parts, fabric }) });
-    const answer = (await r.json().catch(() => null)) as { id?: string } | null;
-    if (!r.ok || !answer?.id) throw new Error("share");
-    return `${window.location.origin}/workshop?projet=${answer.id}`;
+    myProjects.share(p.id);
+    if (!(await flushDocument("projects"))) throw new Error("share");
+    return `${window.location.origin}/workshop?${PROJECT_PARAM}=${p.id}`;
   };
   const recall = useEffectEvent(() => {
     remembered.current = true;
@@ -659,25 +816,28 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       setPendingToOpen(pending);
       return;
     }
-    // A project shared with them (its link: /workshop?projet=<id>): a copy of it, theirs to work on and save.
-    const shared = new URLSearchParams(window.location.search).get("projet");
-    if (shared) {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("projet");
-      window.history.replaceState(null, "", url);
+    // A project's link (/workshop?projet=<id>): one of theirs, opened to work on; someone else's, opened to read —
+    // the owner's stays as it is, saving makes a copy of their own.
+    const linked = urlProject();
+    if (linked) {
+      const own = findProject(linked);
       setHome(false);
-      setSharedToOpen(shared);
+      if (own) openProject(own);
+      else setSharedToOpen(linked);
       return;
     }
-    // The project being worked on, as this browser's cookie tells it, still there: the workshop opens on it,
-    // as it was saved. None: the projects' modal, to take one up or start one.
+    // The project in the page's address (one of theirs), else the one this browser's cookie tells, still there: the
+    // workshop opens on it, as it was saved. None: the projects' modal, to take one up or start one.
     const worn = findProject(cookieProject() ?? "");
     if (worn) openProject(worn);
     setHome(!worn);
   });
-  // The project being worked on, kept in a cookie (once the account was read): the next visit opens on it.
+  // The project being worked on, kept in a cookie and in the address (once the account was read): the next visit,
+  // or the link, opens on it.
   useEffect(() => {
-    if (remembered.current) keepCookieProject(projectWorn);
+    if (!remembered.current) return;
+    keepCookieProject(projectWorn);
+    keepUrlProject(projectWorn);
   }, [projectWorn]);
   const { status: accountStatus } = useAccount();
   useEffect(() => {
@@ -734,6 +894,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     applyParts(p.parts);
     setSharedName(p.name || null);
     sharedEmbroidery.current = null;
+    setVisiting(false);
     saveSoon.current = true;
     // Nothing to save after all (the same as the workshop kept): not asked later, at the next change.
     setTimeout(() => (saveSoon.current = false), 5000);
@@ -755,8 +916,10 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   /** A new project, from the workshop as it is: nothing of it saved yet. */
   const newProject = () => {
     myProjects.setCurrent(null);
+    keepUrlProject(null);
     setSharedName(null);
     sharedEmbroidery.current = null;
+    setVisiting(false);
     setBase({ keys, parts });
   };
   // What saving keeps in Ma bibliothèque besides the project: the pattern when it was edited, the body when it changed
@@ -792,6 +955,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const saveProject = useEffectEvent((name: string) => {
     // Its card's picture: the 3D view as it is when saved.
     myProjects.save(parts, name, currentProject?.id, viewerRef.current?.snapshot());
+    // Someone else's project, imported: theirs from now on (the address turns to its own link).
+    setVisiting(false);
     // Shown long enough to be seen, and until the account has the project.
     void Promise.all([flushDocument("projects"), new Promise((done) => setTimeout(done, 700))]).finally(() => setSending(false));
   });
@@ -1087,6 +1252,29 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const libraryOpen = useLibraryOpen();
   const closeLibrary = useCallback(() => setLibraryOpen(false), []);
 
+  // What the sheet beside the mannequin says.
+  const sheetContent = (
+    <>
+              {def.cut && <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{t.cut(language === "en" || language === "de" ? CUT_LABELS[def.cut] : CUT_LABELS[def.cut].toLowerCase())}</p>}
+              <h2 className="mt-3 font-serif text-[72px] leading-[0.92] tracking-tight">{def.name}</h2>
+              {def.description && <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-[#4a443d]">{def.description}</p>}
+              <WorkshopSheet
+                garment={def}
+                params={garment.params}
+                free={garment.free}
+                edits={garment.edits}
+                clasps={garment.clasps}
+                belts={garment.belts}
+                pockets={garment.pockets}
+                fabric={textileName(textile)}
+                colors={colors}
+                filling={isFilled(def) ? filling : null}
+                body={worn ? body.measurements : null}
+                width={fabric.width}
+                embroidery={embroidered}
+              />
+    </>
+  );
   return (
     <main className="relative flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink md:block">
       {/* ------------------------------------------------------- Top bar */}
@@ -1161,7 +1349,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                         <path d="M14 8a6 6 0 0 0-6-6" strokeLinecap="round" />
                       </svg>
                     )}
-                    {t.save}
+                    {visiting ? t.importProject : t.save}
                     {!sending && <kbd className="hidden font-sans text-[11px] font-medium text-white/75 xl:inline">{shortcut}S</kbd>}
                   </button>
                   {/* Not saved after all: back to what was saved. */}
@@ -1226,7 +1414,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                       ),
                   )}
                   <button type="submit" className="h-10 self-end rounded-full bg-ink px-5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90">
-                    {t.save}
+                    {visiting ? t.importProject : t.save}
                   </button>
                 </form>
               </>
@@ -1269,25 +1457,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
 
           {/* The garment, as a magazine would title it: beside the mannequin, where the view is wide enough. */}
           {ready && !editing && !assistantOpen && (
-            <div className="pointer-events-none absolute right-10 top-1/2 hidden w-72 -translate-y-1/2 @4xl:block">
-              {def.cut && <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{t.cut(language === "en" || language === "de" ? CUT_LABELS[def.cut] : CUT_LABELS[def.cut].toLowerCase())}</p>}
-              <h2 className="mt-3 font-serif text-[72px] leading-[0.92] tracking-tight">{def.name}</h2>
-              {def.description && <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-[#4a443d]">{def.description}</p>}
-              <WorkshopSheet
-                garment={def}
-                params={garment.params}
-                free={garment.free}
-                edits={garment.edits}
-                clasps={garment.clasps}
-                belts={garment.belts}
-                pockets={garment.pockets}
-                fabric={textileName(textile)}
-                colors={colors}
-                filling={isFilled(def) ? filling : null}
-                body={worn ? body.measurements : null}
-                width={fabric.width}
-                embroidery={embroidered}
-              />
+            <div ref={sheetRef} className="pointer-events-none absolute right-10 top-1/2 hidden w-72 -translate-y-1/2 @4xl:block">
+              {sheetContent}
             </div>
           )}
 

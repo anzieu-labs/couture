@@ -74,6 +74,8 @@ export interface MyProject extends ProjectParts {
   updatedAt: number;
   /** A picture of it as it was saved (the 3D view, a small JPEG data URL), for its card. */
   preview?: string;
+  /** Shared by its owner: its link (/workshop?projet=<id>) opens it for anyone, to read (app/api/share/[id]). */
+  shared?: boolean;
 }
 
 const KEPT = 60;
@@ -97,6 +99,7 @@ const readOne = (v: unknown): MyProject | null => {
     body: { morph: x.body.morph as Morphology, targets: isObject(x.body.targets) ? (x.body.targets as GirthTargets) : {} },
     embroidery: isObject(x.embroidery) && typeof x.embroidery.id === "string" ? (x.embroidery as ProjectEmbroidery) : null,
     ...(typeof x.preview === "string" && x.preview.startsWith("data:image/jpeg;base64,") && x.preview.length < 80_000 && { preview: x.preview }),
+    ...(x.shared === true && { shared: true }),
   };
 };
 
@@ -141,7 +144,7 @@ const store = (() => {
       const was = id ? read().find((p) => p.id === id) : undefined;
       const kept = was?.id ?? newId();
       const picture = preview ?? was?.preview;
-      write([{ ...parts, id: kept, name: name.trim().slice(0, 80) || was?.name || "Projet", updatedAt: Date.now(), ...(picture && { preview: picture }) }, ...read().filter((p) => p.id !== kept)]);
+      write([{ ...parts, id: kept, name: name.trim().slice(0, 80) || was?.name || "Projet", updatedAt: Date.now(), ...(picture && { preview: picture }), ...(was?.shared && { shared: true }) }, ...read().filter((p) => p.id !== kept)]);
       current = kept;
       notify();
       return kept;
@@ -150,6 +153,10 @@ const store = (() => {
       const n = name.trim().slice(0, 80);
       if (!n) return;
       write(read().map((p) => (p.id === id ? { ...p, name: n, updatedAt: Date.now() } : p)));
+    },
+    /** Its link opened to anyone (to read): saved on the account at once, so that the link works when it is sent. */
+    share(id: string) {
+      if (read().some((p) => p.id === id && !p.shared)) write(read().map((p) => (p.id === id ? { ...p, shared: true } : p)));
     },
     remove(id: string) {
       if (current === id) current = null;
@@ -162,7 +169,7 @@ const store = (() => {
 export function useMyProjects() {
   const projects = useSyncExternalStore(store.subscribe, store.read, () => NONE);
   const current = useSyncExternalStore(store.subscribe, store.current, () => null);
-  return { projects, current, setCurrent: store.setCurrent, save: store.save, rename: store.rename, remove: store.remove };
+  return { projects, current, setCurrent: store.setCurrent, save: store.save, rename: store.rename, share: store.share, remove: store.remove };
 }
 
 /** A project of the account, read as it is now (not as the last render saw it): what the workshop takes up once the account is read. */

@@ -23,3 +23,20 @@ export async function writeDocument(sub: string, key: AccountKey, json: string):
     [sub, key, json],
   );
 }
+
+/**
+ * A project by its id, whoever's it is (its link, /workshop?projet=<id>, opens it for anyone: its owner to work on
+ * it, anyone else to read it and keep a copy of their own). Its owner's subject is told, never handed out.
+ */
+export async function projectById(id: string): Promise<{ owner: string; project: Record<string, unknown> } | null> {
+  // (A full scan of the projects documents: a handful of accounts. An index on data, or a table of project ids,
+  // once there are many.)
+  const { rows } = await db().query<{ sub: string; data: unknown }>(
+    "select sub, data from account_documents where key = 'projects' and data @> $1::jsonb limit 1",
+    [JSON.stringify([{ id }])],
+  );
+  const row = rows[0];
+  if (!row || !Array.isArray(row.data)) return null;
+  const project = row.data.find((p) => p && typeof p === "object" && (p as { id?: unknown }).id === id) as Record<string, unknown> | undefined;
+  return project ? { owner: row.sub, project } : null;
+}

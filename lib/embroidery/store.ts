@@ -53,9 +53,6 @@ export async function deleteImage(sub: string, id: string, kind: ImageKind = "em
  * copied beside it (`shared/<id>/embroidery`), the owner's own staying theirs.
  */
 const sharedKey = (id: string, part: "project" | "embroidery") => `shared/${id}/${part}`;
-export async function putShared(id: string, part: "project" | "embroidery", bytes: ArrayBuffer | Uint8Array, contentType: string) {
-  await store().upload(sharedKey(id, part), bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), { contentType });
-}
 export async function getShared(id: string, part: "project" | "embroidery"): Promise<{ bytes: ArrayBuffer; contentType: string } | null> {
   const key = sharedKey(id, part);
   if (!(await store().exists(key))) return null;
