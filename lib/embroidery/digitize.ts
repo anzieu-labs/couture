@@ -526,7 +526,21 @@ function travel(a: Pt, b: Pt, step: number): Pt[] {
  * A way from a to b that stays inside the patch, as a few straight legs: the shortest path over
  * its pixels (8-connected), then pulled taut. Null when there is none.
  */
-function routeInside(ids: Int32Array, id: number, w: number, h: number, pxMm: number, inside: (x: number, y: number) => boolean, a: Pt, b: Pt): Pt[] | null {
+function routeInside(
+  ids: Int32Array,
+  id: number,
+  w: number,
+  h: number,
+  pxMm: number,
+  inside: (x: number, y: number) => boolean,
+  a: Pt,
+  b: Pt,
+  blocked?: Set<number>,
+): Pt[] | null {
+  if (blocked) {
+    const open = inside;
+    inside = (x, y) => open(x, y) && !blocked.has(Math.floor(y / pxMm) * w + Math.floor(x / pxMm));
+  }
   if (lineInside(inside, a, b)) return [b];
   const pixel = (p: Pt) => {
     const px = Math.floor(p[0] / pxMm), py = Math.floor(p[1] / pxMm);
@@ -541,19 +555,29 @@ function routeInside(ids: Int32Array, id: number, w: number, h: number, pxMm: nu
   };
   const from = pixel(a), to = pixel(b);
   if (from < 0 || to < 0) return null;
+  // The way crossing the fewest pixels already sewn (`blocked`), then the shortest (0-1 breadth-first search).
   const prev = new Map<number, number>([[from, -1]]);
-  const queue = [from];
-  for (let q = 0; q < queue.length && !prev.has(to); q++) {
-    const i = queue[q];
+  const cost = new Map<number, number>([[from, 0]]);
+  const deque: number[] = [from];
+  let head = 0;
+  const front: number[] = [];
+  while (front.length || head < deque.length) {
+    const i = front.length ? front.pop()! : deque[head++];
+    if (i === to) break;
+    const c = cost.get(i)!;
     const x = i % w, y = (i - x) / w;
     for (let dy = -1; dy <= 1; dy++)
       for (let dx = -1; dx <= 1; dx++) {
         const xx = x + dx, yy = y + dy;
         if ((!dx && !dy) || xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
         const j = yy * w + xx;
-        if (ids[j] !== id || prev.has(j)) continue;
+        if (ids[j] !== id) continue;
+        const step = blocked?.has(j) && j !== to ? 1 : 0;
+        if (cost.has(j) && cost.get(j)! <= c + step) continue;
+        cost.set(j, c + step);
         prev.set(j, i);
-        queue.push(j);
+        if (step) deque.push(j);
+        else front.push(j);
       }
   }
   if (!prev.has(to)) return null;
@@ -742,6 +766,58 @@ function strokesOf(
     }
     return chain.length > 3 || free > 0;
   });
+  // Where strokes cross (an "X", a "+"), the two that carry on in each other's line are made one: its satin runs on
+  // through the crossing and covers it, instead of each arm stopping short of the middle and leaving it bare.
+  const near = (a: number, b: number) => Math.abs((a % bw) - (b % bw)) <= 3 && Math.abs(Math.floor(a / bw) - Math.floor(b / bw)) <= 3;
+  const heading = (chain: number[], fromStart: boolean): Pt => {
+    const a = fromStart ? chain[0] : chain[chain.length - 1];
+    const b = chain[fromStart ? Math.min(chain.length - 1, 8) : Math.max(0, chain.length - 9)];
+    const dx = (b % bw) - (a % bw), dy = Math.floor(b / bw) - Math.floor(a / bw);
+    const l = Math.hypot(dx, dy) || 1;
+    return [dx / l, dy / l];
+  };
+  const widthOf = (chain: number[]) => {
+    const ws = chain.map((i) => depth[i]).sort((a, b) => a - b);
+    return ws[Math.floor(ws.length * 0.85)];
+  };
+  for (;;) {
+    // Of every two ends at the same crossing (a branch point, three strokes or more), the pair most in line
+    // with each other, and as wide: those two become one — the next pair is looked for afresh.
+    let best = -0.75, pick: { i: number; si: boolean; j: number; sj: boolean } | null = null;
+    for (let i = 0; i < kept.length; i++)
+      for (const si of [true, false]) {
+        const ei = si ? kept[i][0] : kept[i][kept[i].length - 1];
+        if (around(ei).length < 3) continue;
+        const hi = heading(kept[i], si);
+        for (let j = i + 1; j < kept.length; j++)
+          for (const sj of [true, false]) {
+            const ej = sj ? kept[j][0] : kept[j][kept[j].length - 1];
+            if (!near(ei, ej) || around(ej).length < 3) continue;
+            const wi = widthOf(kept[i]), wj = widthOf(kept[j]);
+            if (Math.abs(wi - wj) > 0.5 * Math.max(wi, wj)) continue;
+            const hj = heading(kept[j], sj);
+            const dot = hi[0] * hj[0] + hi[1] * hj[1];
+            if (dot < best) {
+              best = dot;
+              pick = { i, si, j, sj };
+            }
+          }
+      }
+    if (!pick) break;
+    const { i, si, j, sj } = pick;
+    // The bend each makes towards the crossing (about the stroke's half width) left out: the line runs straight across it.
+    const cut = (chain: number[], atStart: boolean) => {
+      const node = atStart ? chain[0] : chain[chain.length - 1];
+      const k = Math.min(Math.round(depth[node]), Math.floor(chain.length / 3));
+      return atStart ? chain.slice(k) : chain.slice(0, chain.length - k);
+    };
+    const a = si ? [...cut(kept[i], true)].reverse() : cut(kept[i], false);
+    const b = sj ? cut(kept[j], true) : [...cut(kept[j], false)].reverse();
+    const merged = a[a.length - 1] === b[0] ? [...a, ...b.slice(1)] : [...a, ...b];
+    kept.splice(j, 1);
+    kept.splice(i, 1);
+    kept.push(merged);
+  }
   // An end is free (carried on to the patch's edge) when no other stroke kept starts there: a stem whose serifs
   // were spurs runs to the top of the letter.
   // Whether another kept stroke passes within 2 pixels of an end: anywhere along it, not only at its ends (a "T").
@@ -1019,10 +1095,10 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
           .filter((x): x is NonNullable<typeof x> => x !== null);
         if (strokes.length) {
           const rows = strokes.flatMap((s) => s.rows);
-          // Almost all of it covered (a thread's width around each row): nothing more. Otherwise, what the rows
-          // themselves leave, as a fill — so that no strip of fabric is left bare between the two.
-          if (covered(ids, w, h, region, pxMm, rows, 0.25).size < region.size * 0.97) {
-            const hit = covered(ids, w, h, region, pxMm, rows, 0);
+          // What the rows themselves leave (a crossing, a serif, a band), as a fill under them — so that no hole or
+          // strip of fabric is left bare. Mere slivers along the edges are dropped below.
+          {
+            const hit = covered(ids, w, h, region, pxMm, rows, 0.2);
             restMm = (region.size - hit.size) * pxMm * pxMm;
             rest = (x, y) => {
               const px = Math.floor(x / pxMm), py = Math.floor(y / pxMm);
@@ -1033,12 +1109,12 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
       }
 
       // What is sewn, in pieces each entered from its end nearest the needle.
-      type Piece = { ends: Pt[]; stitch: (from: Pt | null) => Pt[] };
+      type Piece = { ends: Pt[]; stitch: (from: Pt | null) => Pt[]; rows?: [Pt, Pt][] };
       const passes: Piece[][] = [];
       const fill = (sections: Section[], a: number, length: number, rows: number, slivers: boolean): Piece[] =>
         sections
           // A sliver (left between satin strokes) is not worth its tie stitches and jumps.
-          .filter((sec) => sec.length && (slivers || sec.reduce((m, r) => m + r.b - r.a, 0) * rows >= 0.6))
+          .filter((sec) => sec.length && (slivers || sec.reduce((m, r) => m + r.b - r.a, 0) * rows >= 0.3))
           .map((sec) => {
             const c = Math.cos(a), sn = Math.sin(a);
             const ends = [sec[0], sec[sec.length - 1]].flatMap((r) => [r.a, r.b].map((u) => [u * c - r.v * sn, u * sn + r.v * c] as Pt));
@@ -1056,6 +1132,8 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
       if (strokes.length) passes.push(strokes);
 
       let fresh = true; // a new patch: never sewn to from the last one, unless next to it
+      // The pixels its satin strokes have covered so far: a run between strokes keeps off them where it can.
+      const sewn = new Set<number>();
       for (const pass of passes) {
         const pending = [...pass];
         while (pending.length) {
@@ -1077,8 +1155,13 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
           const pts = piece.stitch(at);
           if (!pts.length) continue;
           const start = pts[0];
-          // Between satin strokes the needle jumps (the thread is trimmed): a run would lie on top of the satin sewn before.
-          const route = at && path.length && len(at, start) >= 1 && !fresh && !("satin" in piece) ? routeInside(ids, region.id, w, h, pxMm, inside, at, start) : null;
+          // From one piece to the next of the same patch, a run inside it rather than a jump: many machines do not
+          // trim the thread mid-colour, and each jump is a thread to snip by hand.
+          // Through what is not sewn yet (the next strokes cover the run), and only else over satin already sewn.
+          const route =
+            at && path.length && len(at, start) >= 1 && !fresh
+              ? routeInside(ids, region.id, w, h, pxMm, inside, at, start, sewn)
+              : null;
           if (at && path.length && (len(at, start) < 1 || route)) {
             // Running stitches inside the patch, to where the next rows start: the fill covers them.
             let from = at;
@@ -1094,6 +1177,7 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
           path.push(...pts);
           at = pts[pts.length - 1];
           fresh = false;
+          if (piece.rows) for (const i of covered(ids, w, h, region, pxMm, piece.rows, 0.2)) sewn.add(i);
         }
       }
     }

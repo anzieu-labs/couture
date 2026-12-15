@@ -1,0 +1,102 @@
+{
+  "lettres Georgia": {
+    "stitches": 12428,
+    "jumps": 51,
+    "coverage": 96.6,
+    "hole": 0.6,
+    "spill": 32.5,
+    "longest": 5.8,
+    "tiny": 13,
+    "ms": 346
+  },
+  "lettres Times": {
+    "stitches": 9681,
+    "jumps": 61,
+    "coverage": 95.6,
+    "hole": 2.08,
+    "spill": 50.1,
+    "longest": 6.4,
+    "tiny": 20,
+    "ms": 177
+  },
+  "lettres Helvetica": {
+    "stitches": 10725,
+    "jumps": 64,
+    "coverage": 96.4,
+    "hole": 0.88,
+    "spill": 23.8,
+    "longest": 4.7,
+    "tiny": 6,
+    "ms": 201
+  },
+  "lettres Futura": {
+    "stitches": 10787,
+    "jumps": 67,
+    "coverage": 95.5,
+    "hole": 0.8,
+    "spill": 18.3,
+    "longest": 5.7,
+    "tiny": 6,
+    "ms": 197
+  },
+  "lettres Arial Black": {
+    "stitches": 10829,
+    "jumps": 63,
+    "coverage": 95.2,
+    "hole": 0.76,
+    "spill": 17.7,
+    "longest": 6.1,
+    "tiny": 5,
+    "ms": 190
+  },
+  "lettres Snell": {
+    "stitches": 8086,
+    "jumps": 109,
+    "coverage": 82,
+    "hole": 5.8,
+    "spill": 62,
+    "longest": 7,
+    "tiny": 9,
+    "ms": 141
+  },
+  "N I X": {
+    "stitches": 953,
+    "jumps": 2,
+    "coverage": 99.2,
+    "hole": 0.4,
+    "spill": 18.8,
+    "longest": 5.9,
+    "tiny": 0,
+    "ms": 33
+  },
+  "O S": {
+    "stitches": 828,
+    "jumps": 1,
+    "coverage": 98,
+    "hole": 0.28,
+    "spill": 21.8,
+    "longest": 4.6,
+    "tiny": 0,
+    "ms": 31
+  },
+  "mot souligné": {
+    "stitches": 1470,
+    "jumps": 0,
+    "coverage": 98.5,
+    "hole": 0.56,
+    "spill": 24.4,
+    "longest": 5,
+    "tiny": 3,
+    "ms": 80
+  },
+  "carte 3 couleurs": {
+    "stitches": 1641,
+    "jumps": 0,
+    "coverage": 98.7,
+    "hole": 0.4,
+    "spill": 6.8,
+    "longest": 6.6,
+    "tiny": 6,
+    "ms": 79
+  }
+}
