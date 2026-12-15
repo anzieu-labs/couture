@@ -39,6 +39,7 @@ import { PatternEditor } from "./PatternEditor";
 import { PatternPanel, type PatternStep } from "./PatternPanel";
 import { RangeField } from "./RangeField";
 import { EmbroideryPanel, type EmbroideryShown } from "./EmbroideryPanel";
+import { SignInButton } from "./AccountButton";
 import { edgeColorer } from "./seamColors";
 import { embroideryImageUrl, requestEmbroidery } from "./hooks/useMyEmbroideries";
 import { findProject, useMyProjects, type MyProject, type ProjectEmbroidery, type ProjectParts } from "./hooks/useMyProjects";
@@ -153,6 +154,8 @@ const T = messages({
     bodyNote: "La morphologie s'ajoute à Mes morphologies.",
     newBody: "Ma morphologie",
     saveTitleNew: "Enregistrer",
+    signInToSave: "Créez un compte pour enregistrer",
+    signInToSaveNote: "C'est gratuit. Vous retrouverez ce projet tel quel une fois connecté, prêt à être enregistré, et vos projets resteront sur votre compte d'une visite à l'autre.",
     saveTitle: "Enregistrer le projet",
     projects: "Mes projets",
     revert: "Annuler",
@@ -197,6 +200,8 @@ const T = messages({
     bodyNote: "The body is added to My bodies.",
     newBody: "My body",
     saveTitleNew: "Save",
+    signInToSave: "Create an account to save",
+    signInToSaveNote: "It is free. Once signed in, you will find this project as it is, ready to be saved, and your projects will stay on your account from one visit to the next.",
     saveTitle: "Save the project",
     projects: "My projects",
     revert: "Cancel",
@@ -241,6 +246,8 @@ const T = messages({
     bodyNote: "La morfología se añade a Mis morfologías.",
     newBody: "Mi morfología",
     saveTitleNew: "Guardar",
+    signInToSave: "Crea una cuenta para guardar",
+    signInToSaveNote: "Es gratis. Una vez conectado, encontrarás este proyecto tal cual, listo para guardarlo, y tus proyectos se quedarán en tu cuenta de una visita a otra.",
     saveTitle: "Guardar el proyecto",
     projects: "Mis proyectos",
     revert: "Cancelar",
@@ -285,6 +292,8 @@ const T = messages({
     bodyNote: "Die Figur wird zu Meine Figuren hinzugefügt.",
     newBody: "Meine Figur",
     saveTitleNew: "Speichern",
+    signInToSave: "Konto erstellen zum Speichern",
+    signInToSaveNote: "Es ist kostenlos. Nach der Anmeldung finden Sie dieses Projekt unverändert vor, bereit zum Speichern, und Ihre Projekte bleiben von einem Besuch zum nächsten in Ihrem Konto.",
     saveTitle: "Projekt speichern",
     projects: "Meine Projekte",
     revert: "Abbrechen",
@@ -355,6 +364,20 @@ function SideLayer({ shown, base, children }: { shown: boolean; base?: boolean; 
   );
 }
 
+/** Where a project made signed out waits, in this tab, while its person signs in to save it. */
+const PENDING_PROJECT = "couture_pending_project";
+/** That project, taken out (once): none, or unreadable, when there is none. */
+function takePending(): { name: string; parts: ProjectParts } | null {
+  try {
+    const text = sessionStorage.getItem(PENDING_PROJECT);
+    sessionStorage.removeItem(PENDING_PROJECT);
+    const p = text ? (JSON.parse(text) as { name?: unknown; parts?: ProjectParts }) : null;
+    return p?.parts?.pattern && p.parts.fabric && p.parts.body ? { name: typeof p.name === "string" ? p.name : "", parts: p.parts } : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function Studio({ account }: { account?: React.ReactNode }) {
   // First: the language every component below, and the code they call, writes in.
   const language = useLanguage();
@@ -390,6 +413,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const [base, setBase] = useState<{ keys: Record<Part, string>; parts: ProjectParts } | null>(null);
   // The embroidery as a project keeps it (EmbroideryPanel).
   const [embroideryState, setEmbroideryState] = useState<ProjectEmbroidery | null>(null);
+  // The embroidery of the shared project shown, as shared: kept with the project while its person signs in to save it.
+  const sharedEmbroidery = useRef<ProjectEmbroidery | null>(null);
   // The embroidery on the garment (EmbroideryPanel), for the summary beside the 3D view.
   const [embroidered, setEmbroidered] = useState<EmbroideryShown | null>(null);
   // Being sent to the account: the button shows it turning, then folds back.
@@ -554,6 +579,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const openProject = (p: MyProject) => {
     applyParts(p);
     setSharedName(null);
+    sharedEmbroidery.current = null;
     myProjects.setCurrent(p.id);
   };
   /** The workshop as the account kept it, taken up again. */
@@ -584,6 +610,12 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   };
   // The name of a project shared with them, offered when they save their copy.
   const [sharedName, setSharedName] = useState<string | null>(null);
+  // Not signed in, Save asks to make an account first: saving a project needs one. The project goes along,
+  // in this tab only (sessionStorage), and is opened again once signed in, its name asked (below).
+  const [signInToSave, setSignInToSave] = useState(false);
+  // A project brought back from signing in, to open, then to save.
+  const [pendingToOpen, setPendingToOpen] = useState<{ name: string; parts: ProjectParts } | null>(null);
+  const saveSoon = useRef(false);
   // The link of a project shared with them, to open once the workshop was taken up (below).
   const [sharedToOpen, setSharedToOpen] = useState<string | null>(null);
   /** A project shared with them, opened as a new project of their own: every part put on, nothing of it saved yet. */
@@ -595,6 +627,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     myProjects.setCurrent(null);
     applyParts({ ...p, embroidery: p.embroidery ? { ...p.embroidery, imageUrl: `/api/share/${encodeURIComponent(id)}/embroidery` } : null });
     setSharedName(typeof p.name === "string" ? p.name : null);
+    sharedEmbroidery.current = p.embroidery ? { ...p.embroidery, imageUrl: `/api/share/${encodeURIComponent(id)}/embroidery` } : null;
   };
   /** A project of theirs shared: a copy of it kept as it is now; answers its link. */
   const shareProject = async (p: MyProject): Promise<string> => {
@@ -614,6 +647,15 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       if (kept && typeof kept === "object") recallWorkshop(kept);
     } catch {
       // Unreadable: the workshop as it starts.
+    }
+    // Back from signing in to save: the project they had made, opened again and offered to save.
+    // Taken out either way: one left by a sign-in given up is not opened on a later one.
+    const left = takePending();
+    const pending = signedIn ? left : null;
+    if (pending) {
+      setHome(false);
+      setPendingToOpen(pending);
+      return;
     }
     // A project shared with them (its link: /workshop?projet=<id>): a copy of it, theirs to work on and save.
     const shared = new URLSearchParams(window.location.search).get("projet");
@@ -683,6 +725,22 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     const timer = setTimeout(() => takeShared(sharedToOpen));
     return () => clearTimeout(timer);
   }, [sharedToOpen]);
+  // The project brought back from signing in: put on as a new one, then its names asked once it shows as changed.
+  const takePendingProject = useEffectEvent((p: { name: string; parts: ProjectParts }) => {
+    setBase((b) => b ?? { keys, parts });
+    myProjects.setCurrent(null);
+    applyParts(p.parts);
+    setSharedName(p.name || null);
+    sharedEmbroidery.current = null;
+    saveSoon.current = true;
+    // Nothing to save after all (the same as the workshop kept): not asked later, at the next change.
+    setTimeout(() => (saveSoon.current = false), 5000);
+  });
+  useEffect(() => {
+    if (!pendingToOpen) return;
+    const timer = setTimeout(() => takePendingProject(pendingToOpen));
+    return () => clearTimeout(timer);
+  }, [pendingToOpen]);
   // The workshop as it was found, once the account was read and what it held taken up (a moment later).
   const takeBase = useEffectEvent(() => setBase((b) => b ?? { keys, parts }));
   // Not before the embroidery left on the garment is back (its image is fetched): it would be told a change.
@@ -696,6 +754,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const newProject = () => {
     myProjects.setCurrent(null);
     setSharedName(null);
+    sharedEmbroidery.current = null;
     setBase({ keys, parts });
   };
   // What saving keeps in Ma bibliothèque besides the project: the pattern when it was edited, the body when it changed
@@ -747,9 +806,20 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     const target = currentProject ?? base?.parts;
     if (target) applyParts(target);
   };
+  // Signing in to save: the project taken along (below the island, its button).
+  const keepForSignIn = () => {
+    try {
+      const name = sharedName ?? parts.pattern.name ?? garment.garment.name;
+      // The shared project's embroidery goes along while it is still shown (signed out, it has no id of the account).
+      sessionStorage.setItem(PENDING_PROJECT, JSON.stringify({ name, parts: { ...parts, embroidery: parts.embroidery ?? (embroidered ? sharedEmbroidery.current : null) } }));
+    } catch {
+      // Too large, or storage refused: signing in still works, the project is not taken along.
+    }
+  };
   // What is new is named first — a new project, the pattern edited, the body changed —; else it is saved at once.
   const askSave = () => {
     if (!dirty || sending) return;
+    if (!signedIn) return setSignInToSave(true);
     const morphName = myMorphologies.morphologies.find((m) => m.id === myMorphologies.current)?.name;
     const names: Names = {
       ...(!currentProject && { project: sharedName ?? parts.pattern.name ?? garment.garment.name }),
@@ -759,6 +829,23 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     if (!Object.keys(names).length) return saveNow({});
     setAsking(names);
   };
+  // Brought back from signing in: its names asked at once, as Save would.
+  const askSaveNow = useEffectEvent(() => askSave());
+  useEffect(() => {
+    if (!saveSoon.current || !dirty || sending) return;
+    const timer = setTimeout(() => {
+      saveSoon.current = false;
+      askSaveNow();
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [dirty, sending]);
+  // The sign-in prompt closes with Escape, wherever the focus is.
+  useEffect(() => {
+    if (!signInToSave) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setSignInToSave(false);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [signInToSave]);
   const onSaveKey = useEffectEvent((e: KeyboardEvent) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey) return;
     const key = e.key.toLowerCase();
@@ -1062,7 +1149,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                     type="button"
                     onClick={askSave}
                     title={`${t.saveTitle} (${shortcut}S)`}
-                    aria-expanded={asking !== null}
+                    aria-expanded={asking !== null || signInToSave}
                     aria-busy={sending}
                     className="flex h-9 items-center gap-2 whitespace-nowrap rounded-full bg-[#c2703d] px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
                   >
@@ -1089,6 +1176,23 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                 </div>
               </div>
             </div>
+            {/* Signed out: saving needs an account — made (or signed in to) first, the project taken along. */}
+            {signInToSave && !signedIn && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setSignInToSave(false)} aria-hidden />
+                <div
+                  role="dialog"
+                  aria-label={t.signInToSave}
+                  className="absolute right-0 top-full z-40 mt-3 flex w-80 flex-col gap-3 rounded-2xl border border-line bg-white p-4 shadow-lg"
+                >
+                  <p className="font-serif text-xl leading-none">{t.signInToSave}</p>
+                  <p className="text-xs text-muted">{t.signInToSaveNote}</p>
+                  <div className="self-end">
+                    <SignInButton onLeave={keepForSignIn} />
+                  </div>
+                </div>
+              </>
+            )}
             {/* A new project: its name first, offered; Enter saves, Escape or a click elsewhere leaves it. */}
             {asking !== null && (
               <>

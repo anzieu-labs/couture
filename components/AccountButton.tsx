@@ -28,8 +28,8 @@ function PersonIcon() {
   );
 }
 
-/** The link that signs in through the SSO (app/api/auth/login), back to the workshop (/workshop) after. */
-export function SignInButton({ className = SIGN_IN }: { className?: string }) {
+/** The link that signs in through the SSO (app/api/auth/login), back to the workshop (/workshop, or `returnTo`) after. */
+export function SignInButton({ className = SIGN_IN, returnTo = "/workshop", onLeave }: { className?: string; returnTo?: string; onLeave?: () => void }) {
   const t = useT(T);
   const { sso } = useAccount();
   if (!sso) {
@@ -41,7 +41,7 @@ export function SignInButton({ className = SIGN_IN }: { className?: string }) {
     );
   }
   return (
-    <a href="/api/auth/login?redirectUrl=/workshop" className={className}>
+    <a href={`/api/auth/login?redirectUrl=${encodeURIComponent(returnTo)}`} onClick={onLeave} className={className}>
       <PersonIcon />
       {t.signIn}
     </a>
