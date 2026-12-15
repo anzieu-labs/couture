@@ -27,6 +27,14 @@ export interface DigitizeOptions {
   /** Direction of the rows (degrees, 0 = horizontal). */
   angle: number;
   underlay: boolean;
+  /** How far each row runs past the patch's edge (mm): the thread pulls the fabric in as it is sewn, and the edge would fall short. */
+  pull: number;
+  /**
+   * Patches narrower than this (mm), such as the strokes of letters, are sewn as satin columns:
+   * each row one stitch from edge to edge, across the stroke, the threads lying side by side
+   * with no needle hole in the middle — smooth and solid. 0: every patch as a fill.
+   */
+  satinWidth: number;
   /** Patches smaller than this (mm²) are merged into their neighbour. */
   minArea: number;
   /**
@@ -43,6 +51,8 @@ export const DEFAULT_OPTIONS: Omit<DigitizeOptions, "width" | "height" | "pxMm" 
   stitchLength: 3.5,
   angle: 45,
   underlay: true,
+  pull: 0.2,
+  satinWidth: 6,
   minArea: 2,
 };
 
@@ -452,7 +462,7 @@ function sectionsOf(inside: (x: number, y: number) => boolean, box: [number, num
 }
 
 /** The stitches of a section, entered from the end nearest `from`; positions in the image's frame. */
-function stitchSection(section: Section, angle: number, stitchLength: number, from: Pt | null): Pt[] {
+function stitchSection(section: Section, angle: number, stitchLength: number, from: Pt | null, satin = false): Pt[] {
   const c = Math.cos(angle), s = Math.sin(angle);
   const toXY = (u: number, v: number): Pt => [u * c - v * s, u * s + v * c];
   const options: { rows: Section; leftFirst: boolean }[] = [
@@ -482,7 +492,9 @@ function stitchSection(section: Section, angle: number, stitchLength: number, fr
     const forward = (k % 2 === 0) === pick.leftFirst;
     const off = SHIFT[((r.index % 4) + 4) % 4] * stitchLength;
     const us: number[] = [r.a];
-    for (let g = Math.ceil((r.a - off) / stitchLength) * stitchLength + off; g < r.b; g += stitchLength)
+    // Satin: a row no longer than a stitch is one stitch, edge to edge.
+    if (!(satin && r.b - r.a <= stitchLength))
+      for (let g = Math.ceil((r.a - off) / stitchLength) * stitchLength + off; g < r.b; g += stitchLength)
       if (g - r.a >= minGap && r.b - g >= minGap) us.push(g);
     us.push(r.b);
     if (!forward) us.reverse();
@@ -580,8 +592,11 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
 
   const angle = (o.angle * Math.PI) / 180;
   // Rows are pulled in by the thread as it is sewn: each runs a little past the patch's edge.
-  const PULL = 0.15;
+  const pull = Math.max(0, o.pull);
   const du = pxMm / 2;
+  // The longest stitch a machine sews (mm): a satin column wider than that is sewn as a fill.
+  const satinMax = Math.min(7 - 2 * pull, o.satinWidth);
+  const ANGLES = [0, 45, 90, 135].map((d) => (d * Math.PI) / 180);
 
   const layers = colors.map((c, label) => {
     const mine = regions.filter((r) => r.label === label);
@@ -619,12 +634,29 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
       const box: [number, number, number, number] = [region.x0 * pxMm, region.y0 * pxMm, (region.x1 + 1) * pxMm, (region.y1 + 1) * pxMm];
       const areaMm = region.size * pxMm * pxMm;
 
-      const passes: { sections: Section[]; angle: number; length: number }[] = [];
-      if (o.underlay && areaMm > 12) {
-        const ua = angle + Math.PI / 2;
-        passes.push({ sections: sectionsOf(inside, box, ua, Math.max(1.6, o.spacing * 4), du, 0.5), angle: ua, length: 3 });
+      // A narrow patch (a stroke of a letter): sewn across its narrowest way, as a satin column.
+      let satin: { angle: number; sections: Section[]; mean: number } | null = null;
+      if (satinMax > 0) {
+        for (const a of ANGLES) {
+          const sections = sectionsOf(inside, box, a, o.spacing, du, -pull);
+          const runs = sections.flat();
+          if (!runs.length) continue;
+          // Narrow on the whole, crossed the narrowest way: where the strokes meet, a wider row is split as a fill's.
+          const mean = runs.reduce((m, r) => m + r.b - r.a, 0) / runs.length;
+          if (mean <= satinMax && (!satin || mean < satin.mean)) satin = { angle: a, sections, mean };
+        }
       }
-      passes.push({ sections: sectionsOf(inside, box, angle, o.spacing, du, -PULL), angle, length: o.stitchLength });
+      const fillAngle = satin ? satin.angle : angle;
+
+      const passes: { sections: Section[]; angle: number; length: number; satin?: boolean }[] = [];
+      // Underlay: light rows across the top stitches, holding the fabric flat — for a satin column,
+      // a run down its length; for a fill, rows across it.
+      if (o.underlay && areaMm > (satin ? 3 : 12)) {
+        const ua = fillAngle + Math.PI / 2;
+        passes.push({ sections: sectionsOf(inside, box, ua, satin ? 1.2 : Math.max(1.6, o.spacing * 4), du, satin ? 0.4 : 0.5), angle: ua, length: satin ? 2 : 3 });
+      }
+      if (satin) passes.push({ sections: satin.sections, angle: satin.angle, length: satinMax + 2 * pull, satin: true });
+      else passes.push({ sections: sectionsOf(inside, box, angle, o.spacing, du, -pull), angle, length: o.stitchLength });
 
       let fresh = true; // a new patch: never sewn to from the last one, unless next to it
       for (const pass of passes) {
@@ -649,7 +681,7 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
             });
           }
           const sec = pendingSections.splice(si, 1)[0];
-          const pts = stitchSection(sec, pass.angle, pass.length, at);
+          const pts = stitchSection(sec, pass.angle, pass.length, at, pass.satin);
           if (!pts.length) continue;
           const start = pts[0];
           const route = at && path.length && len(at, start) >= 1 && !fresh ? routeInside(ids, region.id, w, h, pxMm, inside, at, start) : null;

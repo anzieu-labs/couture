@@ -26,6 +26,8 @@ import { Gloss, GlossaryScopeProvider } from "./Term";
 const PX_MM = 0.2;
 
 const ANGLES = [0, 45, 90, 135];
+/** A 40 wt embroidery thread lying on the fabric (mm): as wide as the preview draws it, so that what touches there touches on the fabric. */
+const THREAD_MM = 0.4;
 
 const T = messages({
   fr: {
@@ -60,7 +62,21 @@ const T = messages({
     spacing: (mm: string) => `${mm} mm entre les rangs`,
     dense: "Dense",
     light: "Léger",
+    fewColours: "Simple",
+    manyColours: "Fidèle à l'image",
+    short: "Court, suit les courbes",
+    long: "Long, plus brillant",
+    noSatin: "Tout en remplissage",
+    wideSatin: "Plus de satin",
+    noPull: "Aucune",
+    strongPull: "Forte (maille, tissu souple)",
+    anticlockwise: "↺ Sens inverse des aiguilles",
+    clockwise: "Sens des aiguilles ↻",
     stitchLength: "Longueur de point",
+    pull: "Compensation de traction",
+    satin: "Colonnes satin",
+    satinUpTo: (mm: string) => `jusqu'à ${mm} mm de large`,
+    satinNever: "jamais",
     direction: "Direction des rangs",
     noBackground: "Ne pas broder le fond",
     noBackgroundNote: "La couleur qui borde l'image reste le tissu. Les zones transparentes ne sont jamais brodées.",
@@ -119,7 +135,21 @@ const T = messages({
     spacing: (mm: string) => `${mm} mm between rows`,
     dense: "Dense",
     light: "Light",
+    fewColours: "Simple",
+    manyColours: "True to the image",
+    short: "Short, follows curves",
+    long: "Long, shinier",
+    noSatin: "All fill",
+    wideSatin: "More satin",
+    noPull: "None",
+    strongPull: "Strong (knit, soft fabric)",
+    anticlockwise: "↺ Anticlockwise",
+    clockwise: "Clockwise ↻",
     stitchLength: "Stitch length",
+    pull: "Pull compensation",
+    satin: "Satin columns",
+    satinUpTo: (mm: string) => `up to ${mm} mm wide`,
+    satinNever: "never",
     direction: "Row direction",
     noBackground: "Do not embroider the background",
     noBackgroundNote: "The colour around the image stays fabric. Transparent areas are never embroidered.",
@@ -178,7 +208,21 @@ const T = messages({
     spacing: (mm: string) => `${mm} mm entre pasadas`,
     dense: "Denso",
     light: "Ligero",
+    fewColours: "Simple",
+    manyColours: "Fiel a la imagen",
+    short: "Corta, sigue las curvas",
+    long: "Larga, más brillante",
+    noSatin: "Todo relleno",
+    wideSatin: "Más satén",
+    noPull: "Ninguna",
+    strongPull: "Fuerte (punto, tela blanda)",
+    anticlockwise: "↺ Sentido antihorario",
+    clockwise: "Sentido horario ↻",
     stitchLength: "Largo de puntada",
+    pull: "Compensación de tirón",
+    satin: "Columnas de satén",
+    satinUpTo: (mm: string) => `hasta ${mm} mm de ancho`,
+    satinNever: "nunca",
     direction: "Dirección de las pasadas",
     noBackground: "No bordar el fondo",
     noBackgroundNote: "El color que rodea la imagen queda como tela. Las zonas transparentes nunca se bordan.",
@@ -237,7 +281,21 @@ const T = messages({
     spacing: (mm: string) => `${mm} mm zwischen den Reihen`,
     dense: "Dicht",
     light: "Locker",
+    fewColours: "Einfach",
+    manyColours: "Bildgetreu",
+    short: "Kurz, folgt Kurven",
+    long: "Lang, glänzender",
+    noSatin: "Nur Füllung",
+    wideSatin: "Mehr Satin",
+    noPull: "Keiner",
+    strongPull: "Stark (Strick, weicher Stoff)",
+    anticlockwise: "↺ Gegen den Uhrzeigersinn",
+    clockwise: "Im Uhrzeigersinn ↻",
     stitchLength: "Stichlänge",
+    pull: "Zugausgleich",
+    satin: "Satinsäulen",
+    satinUpTo: (mm: string) => `bis ${mm} mm breit`,
+    satinNever: "nie",
     direction: "Stichrichtung",
     noBackground: "Hintergrund nicht sticken",
     noBackgroundNote: "Die Farbe rund um das Bild bleibt Stoff. Transparente Bereiche werden nie gestickt.",
@@ -307,8 +365,11 @@ export function EmbroideryPanel({
   onPending,
   onState,
   onRestored,
+  fabric = "#fbfaf7",
 }: {
   viewerRef: RefObject<GarmentViewer | null>;
+  /** The colour of the garment's fabric (hex): the preview is drawn on it, as the embroidery will be. */
+  fabric?: string;
   ready: boolean;
   onShown?: (shown: EmbroideryShown | null) => void;
   onPending?: (pending: EmbroideryPending | null) => void;
@@ -714,7 +775,7 @@ export function EmbroideryPanel({
         <>
           <Section title={t.preview} aside={busy ? t.computing : summary ? `${fmt(summary.widthMm)} × ${fmt(summary.heightMm)} mm` : undefined}>
             <button type="button" onClick={() => setLarge(true)} className="block w-full" title={t.enlarge}>
-              <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} className="aspect-square w-full rounded-xl ring-1 ring-line" />
+              <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} fabric={fabric} className="aspect-square w-full rounded-xl ring-1 ring-line" />
             </button>
             <label className="mt-2 flex items-center gap-2 text-xs">
               <input type="checkbox" checked={showImage} onChange={(e) => setShowImage(e.target.checked)} className="accent-ink" />
@@ -742,6 +803,7 @@ export function EmbroideryPanel({
                   onChange={(angle) => placement && setPlacement({ ...placement, angle })}
                   onDoubleClick={() => placement && setPlacement({ ...placement, angle: 0 })}
                   display={`${placement?.angle ?? 0}°`}
+                  ends={[t.anticlockwise, t.clockwise]}
                 />
                 <button
                   type="button"
@@ -774,6 +836,7 @@ export function EmbroideryPanel({
                 min={1}
                 max={8}
                 onChange={(colors) => set({ colors })}
+                ends={[t.fewColours, t.manyColours]}
                 display={t.threadsAtMost(settings.colors)}
               />
               <RangeField
@@ -794,6 +857,27 @@ export function EmbroideryPanel({
                 step={0.5}
                 onChange={(stitchLength) => set({ stitchLength })}
                 display={`${fmt(settings.stitchLength)} mm`}
+                ends={[t.short, t.long]}
+              />
+              <RangeField
+                label={t.satin}
+                value={settings.satinWidth}
+                min={0}
+                max={7}
+                step={0.5}
+                onChange={(satinWidth) => set({ satinWidth })}
+                display={settings.satinWidth > 0 ? t.satinUpTo(fmt(settings.satinWidth)) : t.satinNever}
+                ends={[t.noSatin, t.wideSatin]}
+              />
+              <RangeField
+                label={t.pull}
+                value={settings.pull}
+                min={0}
+                max={0.6}
+                step={0.05}
+                onChange={(pull) => set({ pull })}
+                display={`${fmt(settings.pull, 2)} mm`}
+                ends={[t.noPull, t.strongPull]}
               />
               <div>
                 <span className="mb-1 block text-xs font-medium"><Gloss>{t.direction}</Gloss></span>
@@ -936,7 +1020,7 @@ export function EmbroideryPanel({
 
       {large && picture && dims && (
         <div className="fixed inset-0 z-40 grid place-items-center bg-ink/60 p-4" onClick={() => setLarge(false)} role="dialog" aria-label={t.previewLabel}>
-          <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} className="aspect-square w-[min(90vw,90vh)] rounded-2xl" />
+          <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} fabric={fabric} className="aspect-square w-[min(90vw,90vh)] rounded-2xl" />
         </div>
       )}
     </GlossaryScopeProvider>
@@ -948,8 +1032,8 @@ const baseName = (name: string) => name.replace(/\.[^.]+$/, "") || tr(T).default
 const fileSafe = (name: string) => name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w-]+/g, "_").slice(0, 40) || tr(T).defaultName;
 
 /**
- * The stitches as they will be sewn, on the machine's hoop: each thread in its colour, a
- * little thicker than a real thread so the fill reads at this size.
+ * The stitches as they will be sewn, on the machine's hoop and the garment's fabric: each thread in its colour, as wide
+ * as a real thread lies on the fabric.
  */
 function StitchPreview({
   design,
@@ -957,6 +1041,7 @@ function StitchPreview({
   hoop,
   picture,
   dims,
+  fabric,
   className,
 }: {
   design: Design | null;
@@ -964,6 +1049,7 @@ function StitchPreview({
   hoop: Hoop;
   picture: Picture | null;
   dims: { w: number; h: number };
+  fabric: string;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -978,12 +1064,15 @@ function StitchPreview({
       const margin = 4; // mm around the hoop
       const k = size / (Math.max(hoop.w, hoop.h) + margin * 2); // pixels a mm
       const hw = hoop.w / 2, hh = hoop.h / 2;
-      ctx.fillStyle = "#fbfaf7";
+      // On the garment's fabric; the grid and the hoop drawn light on a dark one, dark on a light one.
+      ctx.fillStyle = fabric;
       ctx.fillRect(0, 0, size, size);
+      const [fr, fg, fb] = hexRgb(fabric);
+      const dark = 0.2126 * fr + 0.7152 * fg + 0.0722 * fb < 110;
       ctx.save();
       ctx.translate(size / 2, size / 2);
       // The hoop's field, with a 1 cm grid.
-      ctx.strokeStyle = "#e9e4da";
+      ctx.strokeStyle = dark ? "rgba(255,255,255,0.12)" : "rgba(60,50,40,0.1)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let mm = 0; mm <= hw; mm += 10)
@@ -997,7 +1086,7 @@ function StitchPreview({
           ctx.lineTo(hw * k, y * k);
         }
       ctx.stroke();
-      ctx.strokeStyle = "#b9b0a3";
+      ctx.strokeStyle = dark ? "rgba(255,255,255,0.45)" : "rgba(60,50,40,0.35)";
       ctx.setLineDash([4, 4]);
       ctx.strokeRect(-hw * k, -hh * k, hoop.w * k, hoop.h * k);
       ctx.setLineDash([]);
@@ -1012,7 +1101,7 @@ function StitchPreview({
         const s = k / 10; // the design is in 0.1 mm
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-        ctx.lineWidth = Math.max(0.6, 0.35 * k);
+        ctx.lineWidth = Math.max(0.6, THREAD_MM * k);
         let color = 0;
         let pen = false;
         const hex = (i: number) => rgbHex((threads[i] ?? design.threads[i] ?? { rgb: [0, 0, 0] }).rgb);
@@ -1041,6 +1130,6 @@ function StitchPreview({
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [design, threads, hoop, picture, dims]);
+  }, [design, threads, hoop, picture, dims, fabric]);
   return <canvas ref={ref} className={className} />;
 }

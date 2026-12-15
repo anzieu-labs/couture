@@ -457,7 +457,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     id: "densite-broderie",
     scope: "embroidery",
     title: "Densité",
-    match: "densités?",
+    match: "densités?|couvertures?",
     text: "L'écart entre deux rangs de points d'une surface brodée. Serrés, ils couvrent bien le tissu mais le rigidifient ; espacés, la broderie est plus souple et laisse voir le tissu.",
     note: "Environ 0,4 mm pour couvrir ; plus large sur un tissu fin, pour qu'il ne fronce pas.",
   },
@@ -522,6 +522,22 @@ export const GLOSSARY: GlossaryTerm[] = [
     title: "Palette de fils",
     match: "palettes?(?: de fils)?",
     text: "Le nuancier d'une marque de fils à broder (Brother, Madeira, Isacord…) : chaque couleur y a un numéro, que la machine affiche pour dire quel fil enfiler.",
+  },
+  {
+    id: "compensation-traction",
+    scope: "embroidery",
+    title: "Compensation de traction",
+    match: "compensations? de traction",
+    text: "Le fil, en serrant, tire le tissu vers l'intérieur du motif : une forme brodée sort un peu plus étroite que dessinée, et laisse des jours entre ses voisines. On fait donc déborder chaque rang d'un rien au-delà du bord.",
+    note: "0,15 à 0,3 mm le plus souvent ; davantage sur une maille ou un tissu souple, qui se resserre plus.",
+  },
+  {
+    id: "colonne-satin",
+    scope: "embroidery",
+    title: "Colonne satin",
+    match: "colonnes? satin|points? satin|satin",
+    text: "Un trait étroit — le jambage d'une lettre, un contour — brodé en points qui le traversent d'un bord à l'autre, côte à côte, sans piquer au milieu : la surface est lisse, brillante et pleine. C'est ce qui rend des lettres nettes.",
+    note: "Jusqu'à 7 mm de large ; au-delà, les fils trop longs s'accrochent et la forme est brodée en remplissage.",
   },
 ];
 

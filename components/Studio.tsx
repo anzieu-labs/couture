@@ -40,6 +40,7 @@ import { PatternPanel, type PatternStep } from "./PatternPanel";
 import { RangeField } from "./RangeField";
 import { EmbroideryPanel, type EmbroideryShown } from "./EmbroideryPanel";
 import { SignInButton } from "./AccountButton";
+import { DEFAULT_OPTIONS } from "@/lib/embroidery/digitize";
 import { edgeColorer } from "./seamColors";
 import { embroideryImageUrl, requestEmbroidery } from "./hooks/useMyEmbroideries";
 import { findProject, useMyProjects, type MyProject, type ProjectEmbroidery, type ProjectParts } from "./hooks/useMyProjects";
@@ -99,7 +100,8 @@ const partKeys = (p: ProjectParts): Record<Part, string> => {
     fabric: p.fabric.custom ? JSON.stringify([p.fabric.id, fabricKey(p.fabric.custom, p.fabric.colors)]) : JSON.stringify([p.fabric.id, p.fabric.colors.primary, p.fabric.colors.secondary ?? null]),
     filling: p.filling,
     body: bodyKey(p.body.morph, p.body.targets),
-    embroidery: e ? stable([e.id, e.settings, e.chosen, e.placement, e.onGarment]) : "",
+    // Settings added since it was saved count as their defaults: an embroidery saved before them is not told changed.
+    embroidery: e ? stable([e.id, { ...DEFAULT_OPTIONS, ...e.settings }, e.chosen, e.placement, e.onGarment]) : "",
   };
 };
 
@@ -1478,7 +1480,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             )}
             {/* Kept mounted: the image and the design wait while another tab is open. */}
             <div hidden={tab !== "broderie"} className="space-y-7">
-              <EmbroideryPanel viewerRef={viewerRef} ready={ready} onShown={setEmbroidered} onState={setEmbroideryState} onRestored={() => setEmbroideryRestored(true)} />
+              <EmbroideryPanel viewerRef={viewerRef} ready={ready} fabric={colors.primary} onShown={setEmbroidered} onState={setEmbroideryState} onRestored={() => setEmbroideryRestored(true)} />
             </div>
           </div>
 
