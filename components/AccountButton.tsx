@@ -28,7 +28,7 @@ function PersonIcon() {
   );
 }
 
-/** The link that signs in through the SSO (app/api/auth/login), back to the workshop (/atelier) after. */
+/** The link that signs in through the SSO (app/api/auth/login), back to the workshop (/workshop) after. */
 export function SignInButton({ className = SIGN_IN }: { className?: string }) {
   const t = useT(T);
   const { sso } = useAccount();
@@ -41,7 +41,7 @@ export function SignInButton({ className = SIGN_IN }: { className?: string }) {
     );
   }
   return (
-    <a href="/api/auth/login?redirectUrl=/atelier" className={className}>
+    <a href="/api/auth/login?redirectUrl=/workshop" className={className}>
       <PersonIcon />
       {t.signIn}
     </a>
@@ -74,7 +74,7 @@ export function AccountButton() {
         >
           {t.library}
         </button>
-        <a href="/api/auth/logout?redirectUrl=/atelier" className="mt-3 block rounded-full border border-line px-3 py-2 text-center font-medium text-ink transition-colors hover:border-ink">
+        <a href="/api/auth/logout?redirectUrl=/workshop" className="mt-3 block rounded-full border border-line px-3 py-2 text-center font-medium text-ink transition-colors hover:border-ink">
           {t.signOut}
         </a>
       </div>

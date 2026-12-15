@@ -23,7 +23,7 @@ function tooMany(sub: string): boolean {
 
 /**
  * A project of the signed-in person shared: a copy of it is kept as it is now (lib/embroidery/store.ts
- * putShared), with its embroidery's image; answers the id its link opens (/atelier?projet=<id>).
+ * putShared), with its embroidery's image; answers the id its link opens (/workshop?projet=<id>).
  * Whoever opens it gets a copy of their own to work on: the owner's project is never changed.
  */
 export async function POST(request: Request) {

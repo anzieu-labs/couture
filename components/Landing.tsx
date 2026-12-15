@@ -14,7 +14,7 @@ import { LanguageSelect } from "./LanguageSelect";
 /**
  * The landing page (app/page.tsx): "la table de coupe". A tape measure, then the workshop's
  * features laid on a cutting mat, each tile opening on a question a sewer asks before cutting.
- * One action, repeated: open the workshop (/atelier). No picture of the interface, which
+ * One action, repeated: open the workshop (/workshop). No picture of the interface, which
  * changes often: the garments are the catalogue's renders (public/garments), the rest is drawn.
  */
 
@@ -269,7 +269,7 @@ export default function Landing() {
         <span className="font-serif text-[28px] leading-none">Couture</span>
         <div className="flex items-center gap-3">
           <LanguageSelect label={t.language} />
-          <Link href="/atelier" className="hidden rounded-full bg-ink px-5 py-3 text-sm sm:inline-flex font-semibold text-white transition-opacity hover:opacity-90">
+          <Link href="/workshop" className="hidden rounded-full bg-ink px-5 py-3 text-sm sm:inline-flex font-semibold text-white transition-opacity hover:opacity-90">
             {t.open}
           </Link>
         </div>
@@ -283,7 +283,7 @@ export default function Landing() {
         </h1>
         <p className="mx-auto mt-6 max-w-[600px] text-pretty text-lg text-[#3d3a35] sm:text-xl">{t.lede}</p>
         <div className="mt-8 flex flex-col items-center gap-3">
-          <Link href="/atelier" className={OPEN}>
+          <Link href="/workshop" className={OPEN}>
             {t.open}
           </Link>
           <span className="text-sm text-[#5c574f]">{t.free}</span>
@@ -447,7 +447,7 @@ export default function Landing() {
 
       <footer className="mx-auto max-w-[1240px] px-4 pb-10 pt-20 text-center sm:px-8">
         <h2 className="font-serif text-[clamp(44px,5.6vw,76px)] leading-none">{t.end}</h2>
-        <Link href="/atelier" className={`${OPEN} mt-7`}>
+        <Link href="/workshop" className={`${OPEN} mt-7`}>
           {t.open}
         </Link>
         <p className="mt-3 text-sm text-[#5c574f]">{t.endP}</p>

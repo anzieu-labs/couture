@@ -7,7 +7,7 @@ export const metadata: Metadata = {
     "Patrons à vos mesures selon les règles du métier, essayés en 3D dans votre tissu, imprimés avec leur notice de montage. Broderie et assistant inclus. Gratuit, en français, anglais, espagnol et allemand.",
 };
 
-/** The landing page; the workshop itself is at /atelier (app/atelier/page.tsx). */
+/** The landing page; the workshop itself is at /workshop (app/workshop/page.tsx). */
 export default function Home() {
   return <Landing />;
 }

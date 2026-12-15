@@ -605,7 +605,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     const r = await fetch("/api/share", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...parts, fabric }) });
     const answer = (await r.json().catch(() => null)) as { id?: string } | null;
     if (!r.ok || !answer?.id) throw new Error("share");
-    return `${window.location.origin}/atelier?projet=${answer.id}`;
+    return `${window.location.origin}/workshop?projet=${answer.id}`;
   };
   const recall = useEffectEvent(() => {
     remembered.current = true;
@@ -615,7 +615,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     } catch {
       // Unreadable: the workshop as it starts.
     }
-    // A project shared with them (its link: /atelier?projet=<id>): a copy of it, theirs to work on and save.
+    // A project shared with them (its link: /workshop?projet=<id>): a copy of it, theirs to work on and save.
     const shared = new URLSearchParams(window.location.search).get("projet");
     if (shared) {
       const url = new URL(window.location.href);

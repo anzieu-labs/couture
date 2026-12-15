@@ -51,7 +51,7 @@ export function codeChallengeS256(verifier: string): string {
 /** A same-site path to come back to (the workshop when none is given): never an outside address. */
 export function safeReturnPath(target: string | null | undefined): string {
   const path = target?.trim();
-  if (!path || !path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return "/atelier";
+  if (!path || !path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return "/workshop";
   return path;
 }
 
