@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { accountDocument, onAccount, saveDocument } from "@/lib/account/client";
 import type { FreePattern } from "@/lib/pattern/free";
 import type { Filing } from "@/lib/pattern/garments";
-import type { Belt, Clasp, Pocket } from "@/lib/pattern/types";
+import type { Belt, Clasp, Pocket, Shaping } from "@/lib/pattern/types";
 
 /**
  * The user's own patterns, beside the catalogue's: what the assistant drew for them, kept to
@@ -30,6 +30,8 @@ export interface SavedPattern {
   belts: Belt[];
   /** Its patch pockets (lib/pattern/pocket.ts); none in a pattern kept before there were pockets. */
   pockets?: Pocket[];
+  /** Its darts, pleats and gathers (lib/pattern/shaping.ts); none in a pattern kept before there were any. */
+  shaping?: Shaping[];
   /** Where the model picker files it (lib/pattern/garments.ts Filing); on both the men's shelf and the women's when left out (kept before there were shelves). */
   shelf?: Filing;
   /** The garment as the 3D view showed it when it was saved (a small JPEG data URL); none for one kept before. */
@@ -77,7 +79,7 @@ const store = (() => {
     },
     read,
     /** A pattern more; its name is made its own when another has it already ("Robe" → "Robe 2"). Returns its id. */
-    add(pattern: Pick<SavedPattern, "name" | "note" | "free" | "clasps" | "belts" | "pockets" | "shelf" | "preview">): string {
+    add(pattern: Pick<SavedPattern, "name" | "note" | "free" | "clasps" | "belts" | "pockets" | "shaping" | "shelf" | "preview">): string {
       const taken = new Set(read().map((p) => p.name.toLowerCase()));
       const base = pattern.name.trim() || "Patron";
       let name = base;
@@ -87,7 +89,7 @@ const store = (() => {
       return id;
     },
     /** The drawing of a pattern brought up to date. */
-    update(id: string, drawing: Pick<SavedPattern, "free" | "clasps" | "belts" | "pockets" | "preview">) {
+    update(id: string, drawing: Pick<SavedPattern, "free" | "clasps" | "belts" | "pockets" | "shaping" | "preview">) {
       if (!read().some((p) => p.id === id)) return;
       write(read().map((p) => (p.id === id ? { ...p, ...drawing, updatedAt: Date.now() } : p)));
     },

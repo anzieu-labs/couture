@@ -6,12 +6,14 @@ import { prepareGarment } from "../../lib/garment/prepare";
 import type { DressRequest } from "../../lib/garment/protocol";
 import { garmentDef } from "../../lib/pattern/garments";
 import { withBelts } from "../../lib/pattern/belt";
-import { NO_EDITS, type Belt, type BodyMeasures, type Clasp } from "../../lib/pattern/types";
+import { openPattern, withShaping } from "../../lib/pattern/shaping";
+import { NO_EDITS, standsAlone, type Belt, type BodyMeasures, type Clasp, type Shaping } from "../../lib/pattern/types";
 import { BodySdf } from "../../lib/sim/bodySdf";
 import { CpuClothSolver } from "../../lib/sim/cloth";
 import { grabPoint, selectGrab } from "../../lib/sim/grab";
 import { floorAt, RestDetector, SELF_DELAY, type ClothParams } from "../../lib/sim/model";
 import { TEXTILES } from "../../lib/textiles/catalog";
+import { fillingMechanics, fillingOf } from "../../lib/textiles/fillings";
 import { loadMannequin, vertexNormals } from "./mannequin";
 import { crossings, penetration, segmentsThrough, skinThrough, speed, strain, type Strain } from "./metrics";
 import { PcgGarmentSolver, type PcgGarmentOptions } from "./pcgGarment";
@@ -69,6 +71,10 @@ export interface Scenario {
   clasps?: Clasp[];
   /** Belts on the pattern (lib/pattern/belt.ts), likewise; []: none — a skirt with no waistband. */
   belts?: Belt[];
+  /** Darts, pleats and gathers put on the pattern (lib/pattern/shaping.ts); none when left out. */
+  shaping?: Shaping[];
+  /** A thing that stands by itself (a cushion): its filling (lib/textiles/fillings.ts id; the first one when left out). */
+  filling?: string;
   /** Mannequin parameters other than the defaults (loadBody), e.g. { weight: 0 }: a thin body. */
   phenotype?: Record<string, number>;
   /**
@@ -117,6 +123,8 @@ export interface Result {
    * where it was taken once let go (cm).
    */
   grab?: { vertices: number; asked: number; moved: number; strainP99: number; strainMax: number; back: number };
+  /** A thing that stands by itself: its size at the end (cm), across (x), deep (z) and high (y, from the floor). */
+  shape?: { width: number; depth: number; height: number };
 }
 
 /** Wraps the solver's phases with timers (private methods: this is a bench). */
@@ -139,7 +147,10 @@ function instrument(solver: CpuClothSolver): Record<string, number> {
   wrap(s, "solveElastic", "pcg");
   wrap(s, "solveSeams", "seams");
   wrap(s, "solveContacts", "contacts");
-  if (s.self) wrap(s.self as Record<string, unknown>, "solve", "self");
+  if (s.self) {
+    wrap(s.self as Record<string, unknown>, "detect", "self lists");
+    wrap(s.self as Record<string, unknown>, "solve", "self");
+  }
   return time;
 }
 
@@ -147,7 +158,8 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
   const textile = TEXTILES.find((t) => t.id === sc.textile);
   if (!textile) throw new Error(`unknown textile ${sc.textile}`);
   const def = garmentDef(sc.garment);
-  const pattern = withBelts(({ ...def.draft(body.measures, { ...def.defaults, ...sc.garmentParams }, NO_EDITS), clasps: sc.clasps ?? def.clasps }), sc.belts ?? def.belts ?? []);
+  // Sewn as the app sews it: opened at its darts and pleats (lib/pattern/shaping.ts).
+  const pattern = openPattern(withShaping(withBelts(({ ...def.draft(body.measures, { ...def.defaults, ...sc.garmentParams }, NO_EDITS), clasps: sc.clasps ?? def.clasps }), sc.belts ?? def.belts ?? []), sc.shaping ?? []));
   const cloth: Partial<ClothParams> = {
     density: (textile.weight / 1000) * (1 + (sc.jitter ?? 0)),
     bending: textile.bending,
@@ -155,9 +167,12 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
     stretchWeft: textile.stretch.weft,
     thickness: textile.thickness / 1000,
     friction: textile.friction,
+    ...fillingMechanics(fillingOf(sc.filling)),
     ...sc.cloth,
   };
   const { initial, sdf, params, model } = prepareGarment({ mode: sc.mode, pattern, body: body.request, torso: body.torso, cloth });
+  // A thing that stands by itself (a cushion): no body to dress — none of its measures, no motion.
+  const alone = standsAlone(pattern.kind);
   const b = body.request;
   const skeleton = new Skeleton(b.rig.labels, b.rig.parents, b.joints, b.positions, b.skin);
   const animator = new Animator(skeleton);
@@ -273,7 +288,7 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
     const t0 = performance.now();
     // Motion mode, as the app does it: the garment is fastened to the skeleton while the body
     // still stands (here, just before it moves), and held by its tethers while it runs.
-    if (!sc.untethered && !solver.bound && solver.time >= motionStart - 2 * FRAME_DT) solver.bind();
+    if (!alone && !sc.untethered && !solver.bound && solver.time >= motionStart - 2 * FRAME_DT) solver.bind();
     solver.tethered = !sc.untethered && solver.bound && animator.running(solver.time);
     solver.step(FRAME_DT, poseAt);
     const ms = performance.now() - t0;
@@ -298,6 +313,8 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
       if (t > params.sewTime + SELF_DELAY + 0.3) {
         cross.push(c);
         strainP99Max = Math.max(strainP99Max, s.p99);
+      }
+      if (!alone && t > params.sewTime + SELF_DELAY + 0.3) {
         const field = bodyField(t, solver.pos);
         const p = penetration(solver.pos, field, clearance);
         // (bodyField has just posed the body at t.)
@@ -336,12 +353,13 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
     crossings: { end: cross[cross.length - 1] ?? 0, mean: cross.reduce((s, x) => s + x, 0) / Math.max(1, cross.length), max: Math.max(0, ...cross) },
     penetration: pen,
     skinThrough: skin,
-    drop: top ? (topY0 - topY()) * 100 : 0,
+    drop: top && !alone ? (topY0 - topY()) * 100 : 0,
     limbsThrough: { samples: (100 * through.samples) / Math.max(1, through.count), triangles: through.triangles / Math.max(1, through.count) },
     aboveFloor: aboveFloor * 100,
     speedEnd: speed(solver.pos, last, FRAME_DT),
     restAt,
     finite,
+    ...(alone && { shape: shapeOf(solver.pos, params.floorY) }),
     ...(hand?.patch && {
       grab: (() => {
         const end = [0, 0, 0];
@@ -357,4 +375,15 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
       })(),
     }),
   };
+}
+
+/** Size of a thing standing on the floor (cm): across, deep, and high from the floor. */
+function shapeOf(pos: Float32Array, floorY: number): { width: number; depth: number; height: number } {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < pos.length; i += 3)
+    for (let a = 0; a < 3; a++) {
+      lo[a] = Math.min(lo[a], pos[i + a]);
+      hi[a] = Math.max(hi[a], pos[i + a]);
+    }
+  return { width: (hi[0] - lo[0]) * 100, depth: (hi[2] - lo[2]) * 100, height: (hi[1] - floorY) * 100 };
 }

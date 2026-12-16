@@ -49,9 +49,9 @@ export interface BodyShape {
   joints: Record<string, [number, number, number]>;
 }
 
-/** Anny calibration: morphological age (years) ↔ Anny `age` parameter. */
-const AGE_YEARS = [16, 18, 64, 110];
-const AGE_ANNY = [0.67, 0.77, 0.83, 1.0];
+/** Anny calibration (its data/shape_calibration, fitted on WHO statures): morphological age (years) ↔ Anny `age` parameter. */
+const AGE_YEARS = [0, 1, 4, 11, 16, 18, 64, 110];
+const AGE_ANNY = [0, 0.05, 0.215, 0.415, 0.67, 0.77, 0.83, 1.0];
 
 function piecewise(x: number, xs: number[], ys: number[]): number {
   if (x <= xs[0]) return ys[0];

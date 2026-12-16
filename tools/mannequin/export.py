@@ -1,12 +1,12 @@
 """
-Export a parametric adult mannequin from Anny (NAVER LABS Europe, Apache-2.0;
+Export a parametric mannequin, newborn to elderly, from Anny (NAVER LABS Europe, Apache-2.0;
 MakeHuman/MPFB2 assets, CC0) to a static GLB + JSON usable in the browser.
 
     tools/mannequin/.venv/bin/python tools/mannequin/export.py
 
 Outputs (in public/mannequin/):
   - mannequin.glb  : rest-pose mesh (mean adult) + morph targets
-                     * pca00..pcaNN  : PCA basis of all adult phenotypes
+                     * pca00..pcaNN  : PCA basis of all phenotypes, from birth on
                      * lc:<label>:+/- : selected local changes (sewing measurements)
                      Morph deltas are int16-normalized (KHR_mesh_quantization); each
                      target's real magnitude is restored with its `scale` from the JSON.
@@ -39,12 +39,16 @@ OUT_DIR = ROOT / "public" / "mannequin"
 
 # --- Configuration -----------------------------------------------------------
 
-PCA_RANK = 48
+# 64 since the children joined the adults (2026-12-16): max error ≈ 4.6 mm, p99 0.4 mm.
+PCA_RANK = 64
 N_SAMPLES = 4000
 SEED = 0
 
-# Adult range of Anny's `age` parameter (calibration anchors: 0.77 = 18 y, 0.83 = 64 y).
-AGE_RANGE = (0.77, 0.9)
+# Range of Anny's `age` parameter, from birth (Anny's WHO calibration, data/shape_calibration:
+# 0 = 0 y, 0.05 = 1 y, 0.215 = 4 y, 0.415 = 11 y, 0.67 = 16 y, 0.77 = 18 y, 0.83 = 64 y). The
+# "newborn" macro targets sit below 0 (-1/3): never reached.
+AGE_RANGE = (0.0, 0.9)
+AGES_REACHED = ("baby", "child", "young", "old")
 
 # Slider definitions exposed to the UI: (label, min, max, default).
 PHENOTYPES = [
@@ -133,17 +137,17 @@ def main() -> None:
             params, labels, model.anchors, mask, extrapolate=False
         )
 
-    # --- Rows (macro targets) that can be non-zero for adults ---------------
+    # --- Rows (macro targets) that can be non-zero in AGE_RANGE --------------
     columns = [v for vs in PHENOTYPE_VARIATIONS.values() for v in vs]
     age_cols = [columns.index(a) for a in PHENOTYPE_VARIATIONS["age"]]
-    adult_cols = {columns.index("young"), columns.index("old")}
+    reached_cols = {columns.index(a) for a in AGES_REACHED}
     keep = [
         r for r in range(mask.shape[0])
-        if all(c in adult_cols for c in age_cols if mask[r, c] > 0)
+        if all(c in reached_cols for c in age_cols if mask[r, c] > 0)
     ]
-    print(f"{len(keep)}/{mask.shape[0]} macro targets reachable by adults")
+    print(f"{len(keep)}/{mask.shape[0]} macro targets reachable")
 
-    # --- Sample adult phenotypes (random + all box corners) ------------------
+    # --- Sample phenotypes (random + all box corners) -------------------------
     def sample(n: int) -> torch.Tensor:
         cols = []
         for label in labels:

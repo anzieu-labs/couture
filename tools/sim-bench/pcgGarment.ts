@@ -145,6 +145,7 @@ export class PcgGarmentSolver extends CpuClothSolver {
     const h = dt / p.substeps;
     const damp = Math.exp(-p.damping * h);
     const selfEvery = selfInterval(p, !!s.grab || this.time < s.heldUntil);
+    if (s.self && m.self!.perFrame && !(this.tethered && s.tethers)) s.self.detect(pos); // the frame's candidates (cloth.ts step)
     for (let sub = 0; sub < p.substeps; sub++) {
       const { gravity, sewK, sewing, selfActive, claspGoal } = substepState(p, this.time);
       const posed = !!(poseAt && s.bones && poseAt(this.time + h, s.bones));
@@ -194,6 +195,7 @@ export class PcgGarmentSolver extends CpuClothSolver {
           s.untangledAt = this.time;
           findTangles(pos, m.triangles, m.self!, s.self.tangle);
         }
+        if (selfActive && !m.self!.perFrame) s.self.detect(pos);
         s.self.solve(pos, invMass, selfActive);
       }
       s.solveContacts(sewing, posed, h);

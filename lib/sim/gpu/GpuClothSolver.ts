@@ -4,7 +4,7 @@ import type { PoseAt } from "../cloth";
 import { GRAB, selfInterval, type GrabPatch } from "../grab";
 import { assembling, bandLimit, stuffingLimit, stuffingMax, substepState, sweepPlan, type ClothModel } from "../model";
 import { TETHER_STRIDE } from "../tether";
-import { SELF_CELLS_PER_AXIS } from "../selfCollision";
+import { SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_VT_LIST } from "../selfCollision";
 import {
   bandsWGSL,
   tetherWGSL,
@@ -22,6 +22,8 @@ import {
   selfEdgeEdgeWGSL,
   selfFillEdgeWGSL,
   selfFillTriWGSL,
+  selfListEdgeWGSL,
+  selfListTriWGSL,
   selfScanWGSL,
   selfVertexTriangleWGSL,
   stretchWGSL,
@@ -51,9 +53,10 @@ const STUFF_SIZE = 48;
  * intersection analyses and for picking). The cloth may be held by hand (setGrab,
  * lib/sim/grab.ts). An animated body is collided
  * with in rest space (lib/sim/posedBody.ts): the bone transforms of every
- * substep are uploaded with each frame. Self-collisions (lib/sim/selfCollision.ts)
- * run every `self.interval` substeps: for triangles then edges, hash (count,
- * prefix sum, fill); vertex ↔ triangle, edge ↔ edge; apply. Tangled regions
+ * substep are uploaded with each frame. Self-collisions (lib/sim/selfCollision.ts):
+ * once per frame, for triangles then edges, hash (count, prefix sum, fill) and
+ * candidate lists; every `self.interval` substeps, vertex ↔ triangle and
+ * edge ↔ edge over the lists, then apply. Tangled regions
  * (lib/sim/untangle.ts) are analysed on the CPU from read-back positions
  * (readPositions) and uploaded with setTangles.
  */
@@ -82,6 +85,13 @@ export class GpuClothSolver {
   /** Motion mode: the cloth held by its tethers, no self-collision (once it has been bound). */
   tethered = false;
   private readonly tangle: GPUBuffer | null = null;
+  /**
+   * For the bench (tools/sim-bench/gpu-probe.js): the self-collision kernels in the order they
+   * run — once per frame, then at each pass — and how many of each list are run (the cost of a
+   * kernel is what running one more adds).
+   */
+  selfKernels: { frame: string[]; pass: string[] } = { frame: [], pass: [] };
+  selfLimit = { frame: Infinity, pass: Infinity };
   private readonly positionsReadback: GPUBuffer;
   private positionsPending = false;
   private readonly bones: GPUBuffer;
@@ -223,7 +233,9 @@ export class GpuClothSolver {
     // Self-collisions.
     const self = m.self;
     const triCount = m.triangles.length / 3;
-    let selfGroups: ((s: number) => { pipe: GPUComputePipeline; g0: GPUBindGroup; g1: GPUBindGroup; count: number }[]) | null = null;
+    type SelfKernel = { name: string; pipe: GPUComputePipeline; g0: GPUBindGroup; g1: GPUBindGroup; count: number };
+    /** Once per frame: the hash tables and the candidate lists; at the pass of substep s: the contacts. */
+    let selfGroups: { frame: SelfKernel[]; pass: (s: number) => SelfKernel[] } | null = null;
     if (self) {
       const edgeCount = self.edges.length / 2;
       const pipes = {
@@ -231,8 +243,10 @@ export class GpuClothSolver {
         scan: pipeline(selfScanWGSL),
         countTri: pipeline(selfCountTriWGSL),
         fillTri: pipeline(selfFillTriWGSL),
+        listTri: pipeline(selfListTriWGSL),
         countEdge: pipeline(selfCountEdgeWGSL),
         fillEdge: pipeline(selfFillEdgeWGSL),
+        listEdge: pipeline(selfListEdgeWGSL),
         vt: pipeline(selfVertexTriangleWGSL),
         ee: pipeline(selfEdgeEdgeWGSL),
         apply: pipeline(selfApplyWGSL),
@@ -248,54 +262,54 @@ export class GpuClothSolver {
       const triTable = storage(new Uint32Array(2 * self.buckets)), edgeTable = storage(new Uint32Array(2 * self.buckets));
       const triEntries = storage(new Uint32Array(triCount * SELF_CELLS_PER_AXIS ** 3));
       const edgeEntries = storage(new Uint32Array(edgeCount * SELF_CELLS_PER_AXIS ** 3));
+      const vtList = storage(new Uint32Array(n * SELF_VT_LIST)), vtCount = storage(new Uint32Array(n));
+      const eeList = storage(new Uint32Array(edgeCount * SELF_EE_LIST)), eeCount = storage(new Uint32Array(edgeCount));
       const snapshot = storage(initial);
       const vtOut = storage(new Float32Array(4 * n)), eeOut = storage(new Float32Array(8 * edgeCount));
       const vertexEdgeStart = storage(self.vertexEdgeStart), vertexEdges = storage(self.vertexEdges);
       const tangle = (this.tangle = storage(new Float32Array(4 * n)));
       const params = uniform(32);
       const pd = new ArrayBuffer(32);
-      new Float32Array(pd, 0, 5).set([self.triCell, self.edgeCell, self.distance, self.reach, self.edgeGrow]);
+      new Float32Array(pd, 0, 5).set([self.listTriCell, self.listEdgeCell, self.distance, self.reach, self.listEdgeGrow]);
       new Uint32Array(pd, 20, 1)[0] = self.buckets - 1;
+      new Float32Array(pd, 24, 2).set([self.listReach, self.listEdgeReach]);
       device.queue.writeBuffer(params, 0, pd);
+      // The lists are made if the self-collisions are on by the end of the frame: its last substep says.
+      const last: GPUBufferBinding[] = [substepSlot(p.substeps - 1), { buffer: params }];
+      const frameKernel = (name: string, pipe: GPUComputePipeline, resources: GPUBuffer[], count: number, withParams = true): SelfKernel =>
+        ({ name, pipe, g0: group(pipe, 0, resources), g1: group(pipe, 1, withParams ? last : [last[0]]), count });
       const g0 = {
-        clearTri: group(pipes.clear, 0, [triTable]),
-        scanTri: group(pipes.scan, 0, [triTable]),
-        countTri: group(pipes.countTri, 0, [this.positions, tris, triTable, triEntries]),
-        fillTri: group(pipes.fillTri, 0, [this.positions, tris, triTable, triEntries]),
-        clearEdge: group(pipes.clear, 0, [edgeTable]),
-        scanEdge: group(pipes.scan, 0, [edgeTable]),
-        countEdge: group(pipes.countEdge, 0, [this.positions, edges, edgeTable, edgeEntries, vtOut]),
-        fillEdge: group(pipes.fillEdge, 0, [this.positions, edges, edgeTable, edgeEntries, vtOut]),
-        vt: group(pipes.vt, 0, [this.positions, snapshot, tris, canon, triTable, triEntries, vtOut, tangle]),
-        ee: group(pipes.ee, 0, [this.positions, snapshot, edges, edgeTable, edgeEntries, eeOut, tangle, vtOut]),
+        vt: group(pipes.vt, 0, [this.positions, snapshot, tris, vtList, vtCount, vtOut, tangle]),
+        ee: group(pipes.ee, 0, [this.positions, snapshot, edges, eeList, eeCount, eeOut, tangle, vtOut]),
         apply: group(pipes.apply, 0, [this.positions, snapshot, vtOut, eeOut, vertexEdgeStart, vertexEdges, invMass]),
       };
       const g1 = Array.from({ length: p.substeps }, (_, s) => ({
-        sub: group(pipes.clear, 1, [substepSlot(s)]),
-        scan: group(pipes.scan, 1, [substepSlot(s)]),
-        countTri: group(pipes.countTri, 1, [substepSlot(s), params]),
-        fillTri: group(pipes.fillTri, 1, [substepSlot(s), params]),
-        countEdge: group(pipes.countEdge, 1, [substepSlot(s), params]),
-        fillEdge: group(pipes.fillEdge, 1, [substepSlot(s), params]),
         vt: group(pipes.vt, 1, [substepSlot(s), params]),
         ee: group(pipes.ee, 1, [substepSlot(s), params]),
         apply: group(pipes.apply, 1, [substepSlot(s)]),
       }));
-      selfGroups = (s) => [
-        { pipe: pipes.clear, g0: g0.clearTri, g1: g1[s].sub, count: 2 * self.buckets },
-        { pipe: pipes.countTri, g0: g0.countTri, g1: g1[s].countTri, count: triCount },
-        { pipe: pipes.scan, g0: g0.scanTri, g1: g1[s].scan, count: 1 },
-        { pipe: pipes.fillTri, g0: g0.fillTri, g1: g1[s].fillTri, count: triCount },
-        { pipe: pipes.vt, g0: g0.vt, g1: g1[s].vt, count: n },
-        // Edges near another layer only (marked by the vertex ↔ triangle pass).
-        { pipe: pipes.clear, g0: g0.clearEdge, g1: g1[s].sub, count: 2 * self.buckets },
-        { pipe: pipes.countEdge, g0: g0.countEdge, g1: g1[s].countEdge, count: edgeCount },
-        { pipe: pipes.scan, g0: g0.scanEdge, g1: g1[s].scan, count: 1 },
-        { pipe: pipes.fillEdge, g0: g0.fillEdge, g1: g1[s].fillEdge, count: edgeCount },
-        { pipe: pipes.ee, g0: g0.ee, g1: g1[s].ee, count: edgeCount },
-        { pipe: pipes.apply, g0: g0.apply, g1: g1[s].apply, count: n },
-      ];
+      selfGroups = {
+        frame: [
+          frameKernel("clear", pipes.clear, [triTable], 2 * self.buckets, false),
+          frameKernel("countTri", pipes.countTri, [this.positions, tris, triTable, triEntries], triCount),
+          frameKernel("scan", pipes.scan, [triTable], 1, false),
+          frameKernel("fillTri", pipes.fillTri, [this.positions, tris, triTable, triEntries], triCount),
+          frameKernel("listTri", pipes.listTri, [this.positions, tris, canon, triTable, triEntries, vtList, vtCount, tangle], n),
+          // Edges of the vertices that have candidate triangles only.
+          frameKernel("clear", pipes.clear, [edgeTable], 2 * self.buckets, false),
+          frameKernel("countEdge", pipes.countEdge, [this.positions, edges, edgeTable, edgeEntries, vtCount], edgeCount),
+          frameKernel("scan", pipes.scan, [edgeTable], 1, false),
+          frameKernel("fillEdge", pipes.fillEdge, [this.positions, edges, edgeTable, edgeEntries, vtCount], edgeCount),
+          frameKernel("listEdge", pipes.listEdge, [this.positions, edges, edgeTable, edgeEntries, vtCount, eeList, eeCount, tangle], edgeCount),
+        ],
+        pass: (s) => [
+          { name: "vertexTriangle", pipe: pipes.vt, g0: g0.vt, g1: g1[s].vt, count: n },
+          { name: "edgeEdge", pipe: pipes.ee, g0: g0.ee, g1: g1[s].ee, count: edgeCount },
+          { name: "apply", pipe: pipes.apply, g0: g0.apply, g1: g1[s].apply, count: n },
+        ],
+      };
     }
+    if (selfGroups) this.selfKernels = { frame: selfGroups.frame.map((k) => k.name), pass: selfGroups.pass(0).map((k) => k.name) };
     this.positionsReadback = device.createBuffer({ size: 12 * n, usage: GPUBufferUsage.MAP_READ | D });
     this.buffers.push(this.positionsReadback);
 
@@ -359,6 +373,13 @@ export class GpuClothSolver {
         if (g1) pass.setBindGroup(1, g1);
         pass.dispatchWorkgroups(groups(count));
       };
+      // The candidates of the frame's self-collision passes, from where the cloth is as it starts.
+      const selfPasses = !tethered && !!selfGroups && selfEvery > 0 && selfEvery <= p.substeps;
+      if (selfPasses)
+        for (const k of selfGroups!.frame.slice(0, this.selfLimit.frame)) {
+          current = null; // the same pipeline runs on the triangle and the edge tables
+          run(k.pipe, k.g0, k.g1, k.count);
+        }
       for (const s of substeps) {
         run(reset, bg.reset0, null, lambdaCount);
         if (stuff) {
@@ -389,11 +410,8 @@ export class GpuClothSolver {
         }
         // Motion mode (tether.ts): the cloth held by its tethers to the skeleton, no self-collision.
         if (tethered) run(tether, bg.tether0, bg.tether1[s], n);
-        else if (selfGroups && self && (s + 1) % selfEvery === 0)
-          for (const k of selfGroups(s)) {
-            current = null; // the same pipeline runs on the triangle and the edge tables
-            run(k.pipe, k.g0, k.g1, k.count);
-          }
+        else if (selfPasses && (s + 1) % selfEvery === 0)
+          for (const k of selfGroups!.pass(s).slice(0, this.selfLimit.pass)) run(k.pipe, k.g0, k.g1, k.count);
         run(contacts, bg.contacts0, bg.contacts1[s], n);
         run(velocity, bg.velocity0, bg.velocity1, 3 * n);
       }

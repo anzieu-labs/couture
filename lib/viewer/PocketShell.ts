@@ -127,6 +127,9 @@ export function pocketBuffers(g: PocketGeometry) {
   geometry.setAttribute("normal", normal);
   geometry.setAttribute("uv", new THREE.BufferAttribute(g.uv, 2));
   geometry.setAttribute("piece", new THREE.BufferAttribute(g.piece, 1));
+  // Shares the cloth's material: no finish drawn on a pocket (FinishDecal.ts).
+  geometry.setAttribute("finish", new THREE.BufferAttribute(new Float32Array(4 * g.count), 4));
+  geometry.setAttribute("finishKind", new THREE.BufferAttribute(new Float32Array(4 * g.count), 4));
   geometry.setIndex(new THREE.BufferAttribute(g.index, 1));
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 2);
   return { geometry, position, normal };

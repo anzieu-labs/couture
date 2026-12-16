@@ -1,7 +1,9 @@
 import { messages, tr } from "../i18n";
 import { beltRing, ringLength } from "./belt";
 import { polylineLength, type P2 } from "./curves";
-import type { Edge, EdgeAllowance, Pattern, Piece } from "./types";
+import { defaultZone } from "./free";
+import { edgeOrigin } from "./shaping";
+import type { Edge, EdgeAllowance, Pattern, Piece, Seam, SeamCheck } from "./types";
 
 /**
  * How a free edge is finished (the edges no seam joins: a neckline, a hem, an armhole without a
@@ -17,7 +19,8 @@ import type { Edge, EdgeAllowance, Pattern, Piece } from "./types";
  *  - "raw" (bord franc): left as cut, or overlocked — no allowance.
  * What it changes is the cutting (markings.ts cutPieces: the allowance of the edge, and the
  * pieces it adds) and the sewing order (assembly.ts). Not the simulation: the 3D garment is the
- * net pattern, its edges as they are.
+ * net pattern, its edges as they are; the finishes are drawn on its cloth (finishLines, and
+ * lib/viewer/FinishDecal.ts).
  */
 
 export type FinishKind = "hem" | "rib" | "bias" | "facing" | "raw";
@@ -31,11 +34,11 @@ export interface Finish {
 }
 
 /** Finished width of a rib band (cm), at a neckline or an armhole, and on a hem. */
-const RIB_WIDTH = { neck: 1.5, hem: 3 };
+export const RIB_WIDTH = { neck: 1.5, hem: 3 };
 /** A rib band is cut this much of the edge it is sewn on: stretched on, it lies flat. */
 export const RIB_RATIO = 0.85;
 /** Finished width of a bias binding (cm): the strip is four times as wide (folded twice). */
-const BIAS_WIDTH = 1;
+export const BIAS_WIDTH = 1;
 /** Overlap where a bias strip's two ends meet (cm). */
 const BIAS_OVERLAP = 2;
 /** Width of a facing (cm): round a neckline or an armhole, and along a hem. */
@@ -100,7 +103,8 @@ export interface FreeRing {
 }
 
 const sideKey = (piece: string, edge: string) => `${piece}/${edge}`;
-const base = (edge: string) => edge.replace(/[+-]$/, "").replace(/·\d+$/, "");
+// An edge of the opened pattern (shaping.ts: split by a dart or a pleat) is named for the edge it comes from.
+const base = (edge: string) => edgeOrigin(edge).replace(/[+-]$/, "").replace(/·\d+$/, "");
 
 function ringName(pattern: Pattern, edges: { piece: string; edge: string }[]): RingName {
   const names = edges.map((e) => base(e.edge));
@@ -112,13 +116,17 @@ function ringName(pattern: Pattern, edges: { piece: string; edge: string }[]): R
 }
 
 export const ringLabel = (ring: FreeRing) => tr(W).rings[ring.name];
+/** What the edges of a ring are called, in the language of the page: "Taille", "Bas de manche". */
+export const ringLabelOf = (pattern: Pattern, edges: { piece: string; edge: string }[]) => tr(W).rings[ringName(pattern, edges)];
 
 /**
  * The free edges of a pattern, ring by ring, in the order of the pieces. A ring is told once
  * (the two sleeves' hems are two rings: each sleeve is a piece). A drawn pattern's edges
  * without names make rings too, joined where they go straight on.
  */
-export function freeRings(pattern: Pattern): FreeRing[] {
+export function freeRings(withBands: Pattern): FreeRing[] {
+  // The bands a finish adds (withRibBands) are sewn on free edges, which stay free for the finishes' choice.
+  const pattern = withoutFinishBands(withBands);
   const sewn = new Set(pattern.seams.flatMap((s) => [sideKey(s.a.piece, s.a.edge), sideKey(s.b.piece, s.b.edge)]));
   // Under a belt (a waistband, an elastic: belt.ts), an edge is finished by it.
   for (const band of pattern.bands ?? []) for (const e of band.edges) sewn.add(sideKey(e.piece, e.edge));
@@ -150,7 +158,8 @@ export function defaultFinish(pattern: Pattern, ring: FreeRing): FinishKind {
 /** The finish of every free ring of the pattern: the last one put on one of its edges, or its default. */
 export function finishesOf(pattern: Pattern, finishes: readonly Finish[] | undefined): { ring: FreeRing; kind: FinishKind; chosen: boolean }[] {
   return freeRings(pattern).map((ring) => {
-    const on = new Set(ring.edges.map((e) => sideKey(e.piece, e.edge)));
+    // The finishes name the edges of the unopened pattern (shaping.ts openPattern splits them at darts and pleats).
+    const on = new Set(ring.edges.flatMap((e) => [sideKey(e.piece, e.edge), sideKey(e.piece, edgeOrigin(e.edge))]));
     const chosen = [...(finishes ?? [])].reverse().find((f) => on.has(sideKey(f.piece, f.edge)) && FINISH_KINDS.includes(f.kind));
     return { ring, kind: chosen?.kind ?? defaultFinish(pattern, ring), chosen: !!chosen };
   });
@@ -234,7 +243,8 @@ function along(piece: Piece, on: Set<string>): P2[][] {
  * overlocked. `scale`: a miniature's (export/index.ts miniAllowances), which narrows the bands
  * and the facings with the pattern.
  */
-export function finishPieces(pattern: Pattern, finishes: readonly Finish[] | undefined, scale = 1): FinishPiece[] {
+export function finishPieces(withBands: Pattern, finishes: readonly Finish[] | undefined, scale = 1): FinishPiece[] {
+  const pattern = withoutFinishBands(withBands);
   const t = tr(W);
   const out: FinishPiece[] = [];
   const seenFacing = new Set<string>();
@@ -313,4 +323,164 @@ export function finishPieces(pattern: Pattern, finishes: readonly Finish[] | und
     }
   }
   return out;
+}
+
+/** Where a facing's understitching or topstitching runs, in from the edge (cm). */
+const FACING_STITCH = 0.6;
+/** A turned hem's topstitching runs this far short of the hem's depth (cm), and never nearer the edge than the least. */
+const HEM_STITCH = { short: 0.6, least: 0.7 };
+
+/**
+ * A finished free edge as the 3D view draws it on the cloth: the edges of one piece that a
+ * finish runs along, joined end to end into polylines (cm, the piece's frame), and what is drawn
+ * along them — `width`: a rib band's or a bias binding's width, or how far in a hem's or a
+ * facing's stitching runs. A raw edge is not told: nothing is drawn on it.
+ */
+export interface FinishLine {
+  piece: string;
+  kind: Exclude<FinishKind, "raw">;
+  width: number;
+  pts: P2[];
+}
+
+/** The finished edges of the pattern as the 3D view draws them, `hem`: the hem allowance (cm) a turned hem is stitched at. */
+export function finishLines(pattern: Pattern, finishes: readonly Finish[] | undefined, hem: number): FinishLine[] {
+  const out: FinishLine[] = [];
+  for (const { ring, kind } of finishesOf(pattern, finishes)) {
+    if (kind === "raw") continue;
+    // A rib band sewn on as a piece of its own (withRibBands) is the cloth itself, not drawn on it.
+    if (kind === "rib" && pattern.pieces.some((p) => p.finish === ring.key)) continue;
+    const narrow = ring.name === "neck" || ring.name === "arm";
+    const width =
+      kind === "rib" ? (narrow ? RIB_WIDTH.neck : RIB_WIDTH.hem)
+      : kind === "bias" ? BIAS_WIDTH
+      : kind === "facing" ? FACING_STITCH
+      : Math.max(HEM_STITCH.least, hem - HEM_STITCH.short);
+    const byPiece = new Map<string, Set<string>>();
+    for (const e of ring.edges) {
+      if (!byPiece.has(e.piece)) byPiece.set(e.piece, new Set());
+      byPiece.get(e.piece)!.add(e.edge);
+    }
+    for (const [id, on] of byPiece) {
+      const piece = pattern.pieces.find((p) => p.id === id);
+      if (!piece) continue;
+      for (const pts of along(piece, on)) if (pts.length >= 2) out.push({ piece: id, kind, width, pts });
+    }
+  }
+  return out;
+}
+
+/** The pattern without the bands its finishes add (withRibBands): its pieces and seams as drafted. */
+export function withoutFinishBands(pattern: Pattern): Pattern {
+  if (!pattern.pieces.some((p) => p.finish)) return pattern;
+  const bands = new Set(pattern.pieces.filter((p) => p.finish).map((p) => p.id));
+  return {
+    ...pattern,
+    pieces: pattern.pieces.filter((p) => !bands.has(p.id)),
+    seams: pattern.seams.filter((s) => !bands.has(s.a.piece) && !bands.has(s.b.piece)),
+    checks: pattern.checks.filter((c) => !c.seam.startsWith(RIB_SEAM)),
+  };
+}
+
+/** The seams of a rib band: to each edge of its ring ("rib·1"…), and its two ends together ("ribEnd·1"). */
+const RIB_SEAM = "rib";
+
+const BAND_WORDS = messages({
+  fr: { on: (ring: string, piece: string) => `Bord-côte · ${ring} ${piece.toLowerCase()}` },
+  en: { on: (ring: string, piece: string) => `Rib band · ${ring.toLowerCase()} of the ${piece.toLowerCase()}` },
+  es: { on: (ring: string, piece: string) => `Canalé · ${ring.toLowerCase()} ${piece.toLowerCase()}` },
+  de: { on: (ring: string, piece: string) => `Bündchen · ${ring} ${piece}` },
+});
+
+/**
+ * The edges of a ring in the order they follow one another round it, each with the way it is
+ * gone along (`ahead`: its loop order) — across each seam it meets, as belt.ts beltRing goes
+ * round; `closed`: it comes back to where it started (a neckline), or stops at a free edge of
+ * another kind (a cardigan's neckline, at its front edges).
+ */
+function ringPath(pattern: Pattern, ring: FreeRing): { path: { piece: string; edge: string; ahead: boolean }[]; closed: boolean } {
+  const on = new Set(ring.edges.map((e) => sideKey(e.piece, e.edge)));
+  const sewn = new Map<string, { self: Seam["a"]; other: Seam["a"] }>();
+  for (const s of pattern.seams) {
+    sewn.set(sideKey(s.a.piece, s.a.edge), { self: s.a, other: s.b });
+    sewn.set(sideKey(s.b.piece, s.b.edge), { self: s.b, other: s.a });
+  }
+  const pieces = new Map(pattern.pieces.map((p) => [p.id, p]));
+  const first = ring.edges[0];
+  const path = [{ piece: first.piece, edge: first.edge, ahead: true }];
+  let piece = first.piece, index = pieces.get(piece)!.edges.findIndex((e) => e.id === first.edge), ahead = true;
+  for (let guard = 0; guard < 64; guard++) {
+    const edges = pieces.get(piece)!.edges;
+    index = (index + (ahead ? 1 : edges.length - 1)) % edges.length;
+    const key = sideKey(piece, edges[index].id);
+    const seam = sewn.get(key);
+    if (seam) {
+      // Across the seam, from the same end of it on the other piece (belt.ts beltRing).
+      const first: boolean = ahead !== seam.self.reverse;
+      const atStart: boolean = first !== seam.other.reverse;
+      const there = pieces.get(seam.other.piece);
+      const at = there?.edges.findIndex((e) => e.id === seam.other.edge) ?? -1;
+      if (!there || at < 0) break;
+      piece = seam.other.piece;
+      index = at;
+      ahead = !atStart; // away from that end
+      continue;
+    }
+    if (!on.has(key)) return { path, closed: false };
+    if (key === sideKey(first.piece, first.edge)) return { path, closed: true };
+    path.push({ piece, edge: edges[index].id, ahead });
+  }
+  return { path, closed: false };
+}
+
+/**
+ * The pattern with its rib bands as pieces of their own, sewn on (CLO 3D's way): a band per
+ * ring finished with one (finishesOf), as long as the ring times RIB_RATIO and as wide as it is
+ * once folded (RIB_WIDTH), its lower edge cut in as many parts as the ring has edges — each sewn
+ * to one, stretched on it — and, round a ring that closes, its two ends sewn together. Drawn in
+ * the editor, simulated in 3D; cut as the finish cuts it (twice as wide, folded: finishPieces),
+ * the pattern's own cutting leaving it out (markings.ts cutPieces).
+ */
+export function withRibBands(pattern: Pattern, finishes: readonly Finish[] | undefined): Pattern {
+  const rings = finishesOf(pattern, finishes).filter((r) => r.kind === "rib");
+  if (!rings.length) return pattern;
+  const t = tr(W), words = tr(BAND_WORDS);
+  const pieces: Piece[] = [], seams: Seam[] = [], checks: SeamCheck[] = [];
+  let n = 0;
+  for (const { ring } of rings) {
+    const { path, closed } = ringPath(pattern, ring);
+    if (path.length !== ring.edges.length) continue; // not gone round whole: left to the cutting
+    const narrow = ring.name === "neck" || ring.name === "arm";
+    const h = narrow ? RIB_WIDTH.neck : RIB_WIDTH.hem;
+    const lengths = path.map((e) => polylineLength(pattern.pieces.find((p) => p.id === e.piece)!.edges.find((x) => x.id === e.edge)!.pts) * RIB_RATIO);
+    const w = lengths.reduce((a, b) => a + b, 0);
+    const id = `rib:${ring.key}`;
+    // Along its lower edge, the ring gone round the other way: sewn edge to edge, the band
+    // stands on from the garment instead of lying back over it.
+    const parts = path.map((e, i) => ({ ...e, length: lengths[i] })).reverse();
+    const edges: Edge[] = [];
+    let x = -w / 2;
+    parts.forEach((part, i) => {
+      const to = i === parts.length - 1 ? w / 2 : x + part.length;
+      edges.push({ id: `sewn${i + 1}`, pts: [[x, 0], [to, 0]], allowance: "seam" });
+      x = to;
+    });
+    edges.push(
+      { id: "end", pts: [[w / 2, 0], [w / 2, h]], allowance: "seam" },
+      { id: "fold", pts: [[w / 2, h], [-w / 2, h]], allowance: "none" },
+      { id: "start", pts: [[-w / 2, h], [-w / 2, 0]], allowance: "seam" },
+    );
+    const name = t.rib(t.rings[ring.name]);
+    pieces.push({ id, name, edges, grain: [[w / 4, 0.2], [w / 4, h - 0.2]], notches: [], quantity: 1, symmetric: false, label: [-w / 4, h / 2], zone: pattern.pieces.find((p) => p.id === path[0].piece)?.zone ?? defaultZone(pattern.kind, path[0].piece), finish: ring.key });
+    parts.forEach((part, i) => {
+      n++;
+      const seam = `${RIB_SEAM}·${n}`;
+      seams.push({ id: seam, a: { piece: id, edge: `sewn${i + 1}`, reverse: false }, b: { piece: part.piece, edge: part.edge, reverse: part.ahead } });
+      const on = pattern.pieces.find((p) => p.id === part.piece)?.name ?? part.piece;
+      checks.push({ seam, label: words.on(t.rings[ring.name], on), kind: "stretch" });
+    });
+    if (closed) seams.push({ id: `${RIB_SEAM}End·${n}`, a: { piece: id, edge: "start", reverse: false }, b: { piece: id, edge: "end", reverse: true } });
+  }
+  if (!pieces.length) return pattern;
+  return { ...pattern, pieces: [...pattern.pieces, ...pieces], seams: [...pattern.seams, ...seams], checks: [...pattern.checks, ...checks] };
 }

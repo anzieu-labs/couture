@@ -79,6 +79,13 @@ export function upperArmGirth(slicer: MeshSlicer, j: BodyShape["joints"], side: 
   return nearest ? convexHullPerimeter(nearest.pts) : 0;
 }
 
+/**
+ * The shoulder points stand 4 cm outside the shoulder joints of an adult (the garment's
+ * shoulder width: 8 cm more than the joints'). A child's are as much nearer, in proportion to its
+ * shoulders: 1 from 30 cm between the joints (every adult), about 0.4 for a baby.
+ */
+export const shoulderScale = (j: BodyShape["joints"]) => Math.min(1, Math.abs(j["upperarm01.L"][0] - j["upperarm01.R"][0]) / 0.3);
+
 /** How far under the crotch the thigh is measured (m), and the step of the search for the crotch. */
 const THIGH_BELOW_CROTCH = 0.02;
 const CROTCH_STEP = 0.005;
@@ -100,6 +107,23 @@ export function thighGirth(slicer: MeshSlicer, j: BodyShape["joints"], crotchY =
     if (x > 0 && x < 2 * j["upperleg01.L"][0]) girth = Math.max(girth, convexHullPerimeter(loop.pts));
   }
   return girth;
+}
+
+/**
+ * Height the neck is measured at (m): 1.5 cm above its joint on an adult. A child's neck is
+ * shorter — a baby's chin is 3 cm above that joint, where 1.5 cm up already cuts the jaw — so
+ * when the head is less than 9 cm above it the neck is taken at its slimmest, from just under
+ * the joint to those 1.5 cm (growth.ts: children).
+ */
+export function neckBaseY(slicer: MeshSlicer, j: BodyShape["joints"]): number {
+  const y0 = j["neck01"][1];
+  if (j["head"][1] - y0 >= 0.09) return y0 + 0.015;
+  let best = y0, girth = Infinity;
+  for (let t = -0.005; t <= 0.0151; t += 0.0025) {
+    const g = torsoSection(slicer, y0 + t).girth;
+    if (g && g < girth) [girth, best] = [g, y0 + t];
+  }
+  return best;
 }
 
 /** Depth of the torso envelope below the hip joints (m), and its number of cuts. */
@@ -147,7 +171,7 @@ export function measureForPattern(
     const sec = lowerSection(slicer, yy);
     if (sec) lowerSections.push(sec);
   }
-  const neckCut = torsoSection(slicer, j["neck01"][1] + 0.015);
+  const neckCut = torsoSection(slicer, neckBaseY(slicer, j));
   const crotchY = crotchHeight(slicer, j);
 
   // Torso envelope, from the chest down to below the longest usual hem (under
@@ -166,9 +190,9 @@ export function measureForPattern(
       bust: body.bust,
       waist: body.waist,
       hips: body.hips,
-      neck: torsoSection(slicer, j["neck01"][1] + 0.015).girth * 100,
+      neck: neckCut.girth * 100,
       upperArm: upperArm * 100,
-      shoulderWidth: (Math.abs(j["upperarm01.L"][0] - j["upperarm01.R"][0]) + 0.08) * 100,
+      shoulderWidth: (Math.abs(j["upperarm01.L"][0] - j["upperarm01.R"][0]) + 0.08 * shoulderScale(j)) * 100,
       hpsToArmpit: (hpsY - body.armpitY) * 100,
       hpsToHip: (hpsY - hipY) * 100,
       hpsToFloor: (hpsY - floorY) * 100,

@@ -4,7 +4,7 @@
 //
 //   npm run dev                                    (the app, in another terminal)
 //   npm run bench:gpu -- [--label name] [--compare name] [--garments tshirt,dress,cape] [--cut homme]
-//                        [--url http://localhost:3000] [--headed]
+//                        [--url http://localhost:3000/workshop] [--headed] [--kernels]
 //
 // No dependency: Chrome is driven through its DevTools protocol (CHROME=/path/to/chrome
 // overrides the browser). --headed shows the window, for a Chrome that has no WebGPU headless.
@@ -19,7 +19,7 @@ const flag = (name) => args.includes(`--${name}`);
 const option = (name) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : undefined);
 const here = dirname(fileURLToPath(import.meta.url));
 const resultsDir = join(here, "results");
-const url = option("url") ?? "http://localhost:3000/";
+const url = option("url") ?? "http://localhost:3000/workshop"; // the workshop: the landing page is at the root
 const garments = (option("garments") ?? "tshirt,dress,cape").split(",");
 const cut = option("cut") ?? "homme";
 
@@ -34,6 +34,9 @@ const chrome = spawn(
   [
     ...(flag("headed") ? [] : ["--headless=new"]),
     "--remote-debugging-port=0",
+    // The probe finds the buttons by their French names: a guest's page speaks the browser's language.
+    "--lang=fr-FR",
+    "--accept-lang=fr-FR,fr",
     `--user-data-dir=${profile}`,
     "--no-first-run",
     "--no-default-browser-check",
@@ -118,6 +121,7 @@ function progress(row) {
   console.log(`\n${row.garment}   ${row.vertices} vertices, ${row.substeps} substeps, draped in ${row.drape.simulated} s simulated (${row.drape.seconds} s)${row.bound ? "" : "   !! not fastened: the run is not in motion mode !!"}${row.finite ? "" : "   !! NaN !!"}`);
   for (const [key, label] of COLUMNS) console.log(`  ${label.padEnd(18)} ${row[key].toFixed(1).padStart(6)} ms/frame${was && was[key] !== row[key] ? `   (was ${was[key].toFixed(1)})` : ""}`);
   const share = (all, bare) => `${Math.round((100 * (all - bare)) / all)} %`;
+  for (const k of row.kernels ?? []) console.log(`    ${k.kernel.padEnd(24)} ${k.ms.toFixed(2).padStart(6)} ms/frame`);
   console.log(`  self-collision: ${share(row.rest, row.restNoSelf)} of the cost at rest, ${share(row.walk, row.walkNoSelf)} walking; strain mean ${row.strain.mean} %, p99 ${row.strain.p99} %`);
 }
 
@@ -145,7 +149,7 @@ try {
   }
   await evaluate(readFileSync(join(here, "gpu-probe.js"), "utf8"));
   console.log(`GPU solver, ${garments.join(", ")} (${cut}): 1/60 s frames, 16.7 ms each in real time, rendering included.`);
-  const result = await evaluate(`coutureBench(${JSON.stringify({ garments, cut })})`);
+  const result = await evaluate(`coutureBench(${JSON.stringify({ garments, cut, kernels: flag("kernels") })})`);
   if (result.error) throw new Error(result.error);
   console.log(`\nGPU: ${[result.adapter?.vendor, result.adapter?.architecture, result.adapter?.device, result.adapter?.description].filter(Boolean).join(" ") || "unknown"}; median of ${result.batches} batches of ${result.frames} frames.`);
   const label = option("label");

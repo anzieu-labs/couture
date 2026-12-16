@@ -1,9 +1,12 @@
-import { localized } from "../i18n";
+import { localized, messages, tr } from "../i18n";
 import { yearsToAnnyAge, type LocalChanges, type Phenotype } from "./anny";
+import type { Gait } from "./motion";
+import { addLocal, canBePregnant, growthLocal, pregnancyCup, pregnancyLocal } from "./growth";
 
 /** Morphology as edited in the UI (human units where it makes sense). */
 export interface Morphology {
   gender: number; // 0 = homme, 1 = femme (the UI offers either, no blend)
+  /** From birth (0) on; a child's age in months is a fraction of a year (growth.ts). */
   ageYears: number;
   statureCm: number;
   weight: number;
@@ -12,6 +15,9 @@ export interface Morphology {
   proportions: number;
   cupsize: number;
   firmness: number;
+  /** Months of pregnancy, 0 to 9 (a woman of 16 or more, growth.ts); missing: none. */
+  pregnancy?: number;
+  /** The local changes ("ajustements de couture") the user set: the age's and the pregnancy's are added to them (bodyLocal). */
   local: LocalChanges;
 }
 
@@ -23,6 +29,7 @@ export const FEMALE: Morphology = { ...MALE, gender: 1, statureCm: 166 };
 
 /** Phenotype without `height`, which is solved from the stature. */
 export function toPhenotype(m: Morphology): Phenotype {
+  const months = pregnancyMonths(m);
   return {
     gender: m.gender,
     age: yearsToAnnyAge(m.ageYears),
@@ -30,13 +37,41 @@ export function toPhenotype(m: Morphology): Phenotype {
     weight: m.weight,
     height: 0.5,
     proportions: m.proportions,
-    cupsize: m.cupsize,
+    cupsize: Math.min(1, m.cupsize + pregnancyCup(months)),
     firmness: m.firmness,
   };
 }
 
+/** Months of pregnancy of a morphology: none for a man or a girl under 16. */
+export const pregnancyMonths = (m: Morphology) => (canBePregnant(m.gender, m.ageYears) ? m.pregnancy ?? 0 : 0);
+
+/**
+ * The local changes the body is built with: the user's (`local`, the morphology's own unless
+ * told otherwise), plus what brings a child to the size charts and the belly of a pregnancy
+ * (growth.ts). Every place that builds the body passes them to AnnyModel.compute / solveHeight.
+ */
+export function bodyLocal(m: Morphology, local: LocalChanges = m.local): LocalChanges {
+  return addLocal(local, growthLocal(m.gender, m.ageYears), pregnancyLocal(pregnancyMonths(m)));
+}
+
+/**
+ * What the morphology changes in the walk beyond its legs' length (motion.ts Gait; the legs
+ * themselves scale the steps and the cadence there). From gait studies: late in a pregnancy the
+ * steps are some 12 % shorter, 4 cm wider and a little slower; from 65 the steps shorten and
+ * widen too; a toddler walks on a wide base with short steps, until about 4.
+ */
+export function gaitOf(m: Morphology): Gait {
+  const clamp = (x: number) => Math.min(1, Math.max(0, x));
+  const belly = clamp((pregnancyMonths(m) - 3) / 6), old = clamp((m.ageYears - 65) / 15), toddler = clamp((4 - m.ageYears) / 3);
+  return {
+    stride: (1 - 0.12 * belly) * (1 - 0.12 * old) * (1 - 0.15 * toddler),
+    width: 0.02 * belly + 0.01 * old + 0.02 * toddler,
+    cadence: (1 - 0.04 * belly) * (1 - 0.05 * old),
+  };
+}
+
 export interface SliderDef {
-  key: Exclude<keyof Morphology, "local">;
+  key: Exclude<keyof Morphology, "local" | "pregnancy">;
   label: string;
   min: number;
   max: number;
@@ -49,13 +84,41 @@ export interface SliderDef {
 const pct = (v: number) => `${Math.round(v * 100)} %`;
 
 export const MORPHOLOGY_SLIDERS: SliderDef[] = [
-  { key: "statureCm", label: "Stature", min: 150, max: 200, step: 1, format: (v) => `${v} cm` },
-  { key: "ageYears", label: "Âge", min: 18, max: 80, step: 1, format: (v) => `${v} ans` },
+  // A child's stature is offered around the median of its age (growth.ts statureRange): these are the bounds of all.
+  { key: "statureCm", label: "Stature", min: 45, max: 200, step: 1, format: (v) => `${v} cm` },
+  // Offered by steps (AGE_STOPS): months for a baby, years after.
+  { key: "ageYears", label: "Âge", min: 0, max: 80, step: 1, format: (v) => formatAge(v) },
   { key: "weight", label: "Corpulence", min: 0, max: 1, step: 0.01, ends: ["Mince", "Moyenne", "Forte"] },
   { key: "muscle", label: "Musculature", min: 0, max: 1, step: 0.01, ends: ["Faible", "Moyenne", "Athlétique"] },
   { key: "cupsize", label: "Poitrine", min: 0, max: 1, step: 0.01, format: pct },
   { key: "firmness", label: "Fermeté", min: 0, max: 1, step: 0.01, format: pct },
 ];
+
+/** The ages the age slider stops at (years): every month the first year, then by quarters, half years, years. */
+export const AGE_STOPS: number[] = [
+  ...Array.from({ length: 12 }, (_, i) => i / 12),
+  1, 1.25, 1.5, 1.75, 2, 2.5, 3,
+  ...Array.from({ length: 78 }, (_, i) => i + 4).filter((a) => a <= 80),
+];
+/** Index of the stop nearest an age. */
+export const ageStop = (ageYears: number) =>
+  AGE_STOPS.reduce((best, a, i) => (Math.abs(a - ageYears) < Math.abs(AGE_STOPS[best] - ageYears) ? i : best), 0);
+
+const AGE_WORDS = messages({
+  fr: { birth: "Naissance", months: (n: number) => `${n} mois`, years: (n: number) => (n < 2 ? `${n} an` : `${n} ans`) },
+  en: { birth: "Newborn", months: (n: number) => `${n} month${n > 1 ? "s" : ""}`, years: (n: number) => `${n} year${n !== 1 ? "s" : ""}` },
+  es: { birth: "Recién nacido", months: (n: number) => `${n} mes${n > 1 ? "es" : ""}`, years: (n: number) => `${n} año${n !== 1 ? "s" : ""}` },
+  de: { birth: "Neugeboren", months: (n: number) => `${n} Monat${n > 1 ? "e" : ""}`, years: (n: number) => `${n} Jahr${n !== 1 ? "e" : ""}` },
+});
+
+/** An age as a sewer reads it on a size label: months until 2 years, then years. */
+export function formatAge(ageYears: number): string {
+  const w = tr(AGE_WORDS);
+  const months = Math.round(ageYears * 12);
+  if (months === 0) return w.birth;
+  if (months < 24 || months % 12) return w.months(months);
+  return w.years(months / 12);
+}
 
 /** Anny local changes exported by tools/mannequin/export.py, with French labels. */
 export const LOCAL_CHANGE_LABELS: Record<string, string> = {
@@ -93,8 +156,6 @@ for (const s of MORPHOLOGY_SLIDERS) {
   const of = (t: [string, ...string[]]) => ({ label: t[0], ...(s.ends && { ends: [t[1], t[2], t[3]] as [string, string, string] }) });
   localized(s, { en: of(text.en), es: of(text.es), de: of(text.de) });
 }
-const years = MORPHOLOGY_SLIDERS.find((s) => s.key === "ageYears")!;
-localized(years, { en: { format: (v: number) => `${v} years` }, es: { format: (v: number) => `${v} años` }, de: { format: (v: number) => `${v} Jahre` } });
 
 const LOCAL_TEXT: Record<string, { en: string; es: string; de: string }> = {
   "measure-shoulder-dist-incr": { en: "Shoulder width", es: "Ancho de hombros", de: "Schulterbreite" },

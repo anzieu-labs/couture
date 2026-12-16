@@ -57,12 +57,26 @@ export function shellTopology(rest: Float32Array, triangles: Uint32Array, thickn
 
 /** The pattern piece of each vertex of the solid (outer, inner, rim), from the mid-surface's (`piece`): what the embroidery is kept to (EmbroideryDecal.ts). */
 export function shellPieces(rest: Float32Array, triangles: Uint32Array, piece: ArrayLike<number>): Float32Array {
+  return shellValues(rest, triangles, piece, 1);
+}
+
+/** Values given per mid-surface vertex (`size` each), for every vertex of the solid: its outer, inner and rim copies take their vertex's. */
+export function shellValues(rest: Float32Array, triangles: Uint32Array, values: ArrayLike<number>, size: number): Float32Array {
   const { vertexCount, n, rim } = shellTopology(rest, triangles, 0);
-  const out = new Float32Array(vertexCount);
-  for (let i = 0; i < n; i++) out[i] = out[n + i] = piece[i];
+  const out = new Float32Array(vertexCount * size);
+  const copy = (to: number, from: number) => {
+    for (let k = 0; k < size; k++) out[to * size + k] = values[from * size + k];
+  };
+  for (let i = 0; i < n; i++) {
+    copy(i, i);
+    copy(n + i, i);
+  }
   for (let r = 0; r < rim.length / 2; r++) {
-    const a = piece[rim[2 * r]], b = piece[rim[2 * r + 1]];
-    out.set([a, b, b, a], 2 * n + 4 * r);
+    const a = rim[2 * r], b = rim[2 * r + 1], o = 2 * n + 4 * r;
+    copy(o, a);
+    copy(o + 1, b);
+    copy(o + 2, b);
+    copy(o + 3, a);
   }
   return out;
 }

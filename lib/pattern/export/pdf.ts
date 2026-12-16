@@ -4,6 +4,7 @@ import { currentLanguage, localized, LOCALE, messages, tr } from "../../i18n";
 const W = messages({
   fr: {
     print: (n: number) => `1. Imprimer les ${n} pages à 100 % (« taille réelle », sans ajustement à la page), en portrait.`,
+    plot: (roll: string, cover: string) => `1. Envoyer au traceur à 100 % (« taille réelle »), sur un rouleau de ${roll} de large. Les pages d'instructions sont au format ${cover}.`,
     grey: " Les cases grisées du plan sont vides : elles ne sont pas imprimées.",
     check: (side: string) => `2. Vérifier le carré test ci-dessous : il doit mesurer exactement ${side} de côté.`,
     trim: "3. Couper chaque page le long du cadre, sur ses bords droit et bas.",
@@ -12,7 +13,7 @@ const W = messages({
     numbered: (pages: number[]) => `Chaque pièce porte un numéro, repris sur le plan ci-dessous et dans l'ordre de montage (page${pages.length > 1 ? "s" : ""} ${pages.join(", ")}).`,
     square: "carré test",
     scale: "Échelle 1:1",
-    pages: (n: number, paper: string, plan: string) => `${n} pages ${paper} (plan de ${plan})`,
+    pages: (n: number, paper: string, plan: string) => `${n} page${n > 1 ? "s" : ""} ${paper} (plan de ${plan})`,
     board: (size: string) => `Planche ${size}`,
     tile: (row: string, col: string) => `rangée ${row} · colonne ${col}`,
     next: (tile: string) => `suite : ${tile}`,
@@ -20,6 +21,7 @@ const W = messages({
   },
   en: {
     print: (n: number) => `1. Print the ${n} pages at 100 % (“actual size”, no fit to page), in portrait.`,
+    plot: (roll: string, cover: string) => `1. Send to the plotter at 100 % (“actual size”), on a roll ${roll} wide. The instruction pages are ${cover}.`,
     grey: " The greyed squares of the map are empty: they are not printed.",
     check: (side: string) => `2. Check the test square below: it must measure exactly ${side} a side.`,
     trim: "3. Cut each page along the frame, on its right and bottom edges.",
@@ -28,7 +30,7 @@ const W = messages({
     numbered: (pages: number[]) => `Each piece carries a number, shown on the map below and in the sewing order (page${pages.length > 1 ? "s" : ""} ${pages.join(", ")}).`,
     square: "test square",
     scale: "Scale 1:1",
-    pages: (n: number, paper: string, plan: string) => `${n} ${paper} pages (${plan} map)`,
+    pages: (n: number, paper: string, plan: string) => `${n} ${paper} page${n > 1 ? "s" : ""} (${plan} map)`,
     board: (size: string) => `Sheet ${size}`,
     tile: (row: string, col: string) => `row ${row} · column ${col}`,
     next: (tile: string) => `next: ${tile}`,
@@ -36,6 +38,7 @@ const W = messages({
   },
   es: {
     print: (n: number) => `1. Imprimir las ${n} páginas al 100 % («tamaño real», sin ajustar a la página), en vertical.`,
+    plot: (roll: string, cover: string) => `1. Enviar al plóter al 100 % («tamaño real»), en un rollo de ${roll} de ancho. Las páginas de instrucciones son ${cover}.`,
     grey: " Las casillas grises del plano están vacías: no se imprimen.",
     check: (side: string) => `2. Comprobar el cuadrado de prueba de abajo: debe medir exactamente ${side} de lado.`,
     trim: "3. Cortar cada página a lo largo del marco, por sus bordes derecho e inferior.",
@@ -44,7 +47,7 @@ const W = messages({
     numbered: (pages: number[]) => `Cada pieza lleva un número, que aparece en el plano de abajo y en el orden de montaje (página${pages.length > 1 ? "s" : ""} ${pages.join(", ")}).`,
     square: "cuadrado de prueba",
     scale: "Escala 1:1",
-    pages: (n: number, paper: string, plan: string) => `${n} páginas ${paper} (plano de ${plan})`,
+    pages: (n: number, paper: string, plan: string) => `${n} página${n > 1 ? "s" : ""} ${paper} (plano de ${plan})`,
     board: (size: string) => `Lámina ${size}`,
     tile: (row: string, col: string) => `fila ${row} · columna ${col}`,
     next: (tile: string) => `sigue: ${tile}`,
@@ -52,6 +55,7 @@ const W = messages({
   },
   de: {
     print: (n: number) => `1. Drucken Sie die ${n} Seiten mit 100 % („tatsächliche Größe“, nicht an Seite anpassen), im Hochformat.`,
+    plot: (roll: string, cover: string) => `1. Mit 100 % („tatsächliche Größe“) an den Plotter senden, auf einer Rolle von ${roll} Breite. Die Anleitungsseiten sind ${cover}.`,
     grey: " Die grauen Felder der Übersicht sind leer: Sie werden nicht gedruckt.",
     check: (side: string) => `2. Prüfen Sie das Testquadrat unten: Es muss genau ${side} Seitenlänge messen.`,
     trim: "3. Schneiden Sie jede Seite am Rahmen entlang, an ihrem rechten und unteren Rand.",
@@ -60,7 +64,7 @@ const W = messages({
     numbered: (pages: number[]) => `Jedes Teil trägt eine Nummer, gezeigt in der Übersicht unten und in der Nähreihenfolge (Seite${pages.length > 1 ? "n" : ""} ${pages.join(", ")}).`,
     square: "Testquadrat",
     scale: "Maßstab 1:1",
-    pages: (n: number, paper: string, plan: string) => `${n} ${paper} Seiten (${plan} Übersicht)`,
+    pages: (n: number, paper: string, plan: string) => `${n} ${paper} Seite${n > 1 ? "n" : ""} (${plan} Übersicht)`,
     board: (size: string) => `Blatt ${size}`,
     tile: (row: string, col: string) => `Reihe ${row} · Spalte ${col}`,
     next: (tile: string) => `weiter: ${tile}`,
@@ -78,13 +82,27 @@ import { lengthNumber, TEST_SQUARE, UNIT_SYMBOL, type Units } from "../../units"
  */
 
 const PT = 72 / 2.54; // points per cm
-/** The papers the sheet can be tiled on (cm, portrait), with their size as it is known where they are sold. */
+/**
+ * The papers the sheet can be printed on (cm, portrait), with their size as it is known where
+ * they are sold: the sheets of a home or office printer, tiled; the large sheets of a print shop
+ * or a large-format printer (A2 to A0, US Arch), tiled on fewer pages; and the rolls of a plotter
+ * (`roll`: as wide as `w`, as long as the pattern needs — a garment on one page, nothing to tape).
+ */
 export const PAPERS = {
   a4: { label: "A4", size: "21 × 29,7 cm", w: 21, h: 29.7 },
   a3: { label: "A3", size: "29,7 × 42 cm", w: 29.7, h: 42 },
   letter: { label: "Lettre US", size: "8,5 × 11 po", w: 21.59, h: 27.94 },
   legal: { label: "Legal US", size: "8,5 × 14 po", w: 21.59, h: 35.56 },
   tabloid: { label: "Tabloïd", size: "11 × 17 po", w: 27.94, h: 43.18 },
+  a2: { label: "A2", size: "42 × 59,4 cm", w: 42, h: 59.4 },
+  a1: { label: "A1", size: "59,4 × 84,1 cm", w: 59.4, h: 84.1 },
+  a0: { label: "A0", size: "84,1 × 118,9 cm", w: 84.1, h: 118.9 },
+  archD: { label: "Arch D", size: "24 × 36 po", w: 60.96, h: 91.44 },
+  archE: { label: "Arch E", size: "36 × 48 po", w: 91.44, h: 121.92 },
+  roll61: { label: "Rouleau 61 cm", size: "24 po", w: 61, h: 0, roll: true },
+  roll91: { label: "Rouleau 91,4 cm", size: "36 po", w: 91.44, h: 0, roll: true },
+  roll107: { label: "Rouleau 106,7 cm", size: "42 po", w: 106.68, h: 0, roll: true },
+  roll152: { label: "Rouleau 152,4 cm", size: "60 po", w: 152.4, h: 0, roll: true },
 } as const;
 
 export type PaperId = keyof typeof PAPERS;
@@ -95,9 +113,34 @@ export const isPaper = (v: unknown): v is PaperId => typeof v === "string" && Ob
 /** Margin kept blank round each page (cm): no printer prints to the edge of the paper. */
 export const PAGE_MARGIN = 1;
 
-/** Printable frame of a page of this paper (cm): what a tile holds; pages are trimmed along it. */
-export const tileOf = (paper: PaperId) => ({ w: PAPERS[paper].w - 2 * PAGE_MARGIN, h: PAPERS[paper].h - 2 * PAGE_MARGIN });
-export type Tile = ReturnType<typeof tileOf>;
+/** A roll of a plotter: as long as the pattern needs. */
+export const isRoll = (paper: PaperId) => "roll" in PAPERS[paper];
+/**
+ * The longest page written on a roll (cm): PDF readers refuse a page over 200 in (508 cm). A
+ * pattern longer than that (never a garment) goes on as many pages, end to end.
+ */
+const ROLL_LENGTH = 500;
+/**
+ * The paper the cover and the sewing order are printed on: the paper itself, or A3 for a large
+ * one — instructions as wide as a roll would not be read, and a plotter prints an A3 page too.
+ */
+const coverPaper = (paper: PaperId) => (isRoll(paper) || PAPERS[paper].w > PAPERS.a3.w + 1 ? PAPERS.a3 : PAPERS[paper]);
+
+/**
+ * Printable frame of a page of this paper (cm): what a tile holds; pages are trimmed along it.
+ * A roll's: its width, and the longest page it takes (the page is cut to the pattern's length).
+ */
+export const tileOf = (paper: PaperId): Tile => ({
+  w: PAPERS[paper].w - 2 * PAGE_MARGIN,
+  h: (isRoll(paper) ? ROLL_LENGTH : PAPERS[paper].h) - 2 * PAGE_MARGIN,
+  ...(isRoll(paper) && { roll: true }),
+});
+export interface Tile {
+  w: number;
+  h: number;
+  /** A roll: one column, as short as can be (export/index.ts packForTiles), the page cut to the pattern's length. */
+  roll?: boolean;
+}
 
 // Helvetica advance widths (1/1000 em), ASCII 32..126.
 const HELV = [
@@ -172,13 +215,24 @@ const STYLES: Partial<Record<Role, Style>> = {
   grain: { width: 0.02, gray: 0.2 },
   fold: { width: 0.025, gray: 0.2, dash: [0.6, 0.15, 0.1, 0.15] },
   mark: { width: 0.02, gray: 0 },
+  inner: { width: 0.02, gray: 0 },
+  placement: { width: 0.02, gray: 0.2, dash: [0.35, 0.2] },
+  marking: { width: 0.04, gray: 0, dash: [0.5, 0.12] },
 };
 
 /** Content-stream builder in page cm, y down from the top of the page. */
 class Page {
   private ops: string[] = [];
 
-  constructor(private readonly hCm: number) {}
+  constructor(
+    private readonly hCm: number,
+    /** The page's width (cm), written in its MediaBox: pages may differ (a roll's, after an A3 cover). */
+    readonly wCm: number,
+  ) {}
+
+  get height() {
+    return this.hCm;
+  }
 
   private xy(p: P2): string {
     return `${n(p[0] * PT)} ${n((this.hCm - p[1]) * PT)}`;
@@ -283,25 +337,28 @@ export function tileGrid(sheet: Sheet, TILE: Tile): { cols: number; rows: number
 }
 
 export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
-  const paper = PAPERS[info.paper], TILE = tileOf(info.paper);
+  const paper = coverPaper(info.paper), roll = isRoll(info.paper);
+  let TILE = tileOf(info.paper);
   const units = info.units ?? "cm";
   const sq = TEST_SQUARE[units];
   const { cols, rows, used, pages: tiles } = tileGrid(sheet, TILE);
+  // A roll in one page: the page is the pattern's length (on the map as on the plotter).
+  if (roll && rows === 1) TILE = { ...TILE, h: Math.max(1, sheet.height) };
   const pages: Page[] = [];
   const m = PAGE_MARGIN + 0.5;
   const assembly = montage(info, paper, m, sheet);
 
   // ---- Cover: title, instructions, assembly map, test square.
-  const cover = new Page(paper.h);
+  const cover = new Page(paper.h, paper.w);
   cover.text([m, m + 0.9], info.title, 0.75, { bold: true });
   info.details.forEach((d, i) => cover.text([m, m + 1.7 + i * 0.55], d, 0.38, { gray: 0.25 }));
   let y = m + 1.7 + info.details.length * 0.55 + 0.6;
   const t = tr(W);
+  // On a roll, the pattern is printed in one piece (a page a 5 m length, end to end): nothing to cut out or to tape.
   const steps = [
-    t.print(tiles + 1 + assembly.length) + (tiles < cols * rows ? t.grey : ""),
+    roll ? t.plot(units === "in" ? `${lengthNumber(PAPERS[info.paper].w, "in", 0)} ${UNIT_SYMBOL.in}` : `${lengthNumber(PAPERS[info.paper].w, "cm")} cm`, paper.label) : t.print(tiles + 1 + assembly.length) + (tiles < cols * rows ? t.grey : ""),
     t.check(testSquareLabel(units)),
-    t.trim,
-    t.join(tileName(0, 0), tileName(1, 0)),
+    ...(tiles > 1 ? [t.trim, cols > 1 ? t.join(tileName(0, 0), tileName(1, 0)) : t.join(tileName(0, 0), tileName(0, 1))] : []),
     t.lines,
     ...(assembly.length ? [t.numbered(assembly.map((_, i) => i + 2))] : []),
   ];
@@ -325,7 +382,8 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
         continue;
       }
       cover.path(box, true, { width: 0.01, gray: 0.6 });
-      cover.text(map([x0 + TILE.w / 2, y0 + TILE.h / 2 + 1.5]), tileName(c, r), Math.min(0.6, TILE.h * k * 0.25), { anchor: "middle", gray: 0.55 });
+      // A page named only when there are several (on a roll, "A1" would read as the paper).
+      if (cols * rows > 1) cover.text(map([x0 + TILE.w / 2, y0 + TILE.h / 2 + 1.5]), tileName(c, r), Math.min(0.6, TILE.h * k * 0.25), { anchor: "middle", gray: 0.55 });
     }
   cover.prims(sheet.prims, map, k, (p) => p.kind === "path" && (p.role === "cut" || p.role === "fold"));
   numbers(cover, sheet, map, k);
@@ -336,7 +394,7 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   cover.text([sx + sq / 2, sy + sq / 2], testSquareLabel(units), 0.8, { anchor: "middle", bold: true });
   cover.text([sx + sq / 2, sy + sq / 2 + 0.8], t.square, 0.45, { anchor: "middle" });
   cover.text([sx + sq + 0.6, sy + 0.5], t.scale, 0.45, { bold: true });
-  cover.text([sx + sq + 0.6, sy + 1.2], t.pages(tiles, paper.label, `${cols} × ${rows}`), 0.38);
+  cover.text([sx + sq + 0.6, sy + 1.2], t.pages(tiles, PAPERS[info.paper].label, `${cols} × ${rows}`), 0.38);
   // The sheet's size: in metres as fabric and paper rolls are told, or in inches.
   const side = (cm: number) => (units === "in" ? lengthNumber(cm, units, 0) : (cm / 100).toLocaleString(LOCALE[currentLanguage()], { maximumFractionDigits: 2 }));
   cover.text([sx + sq + 0.6, sy + 1.8], t.board(`${side(sheet.width)} × ${side(sheet.height)} ${units === "in" ? UNIT_SYMBOL.in : "m"}`), 0.38);
@@ -354,12 +412,13 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++) {
       if (!used[r][c]) continue;
-      const page = new Page(paper.h);
       const x0 = c * TILE.w, y0 = r * TILE.h;
+      // A sheet's page, or a roll's cut to what is left of the pattern's length.
+      const page = roll ? new Page(Math.min(TILE.h, sheet.height - y0) + 2 * PAGE_MARGIN, PAPERS[info.paper].w) : new Page(PAPERS[info.paper].h, PAPERS[info.paper].w);
       const fx = PAGE_MARGIN, fy = PAGE_MARGIN;
       page.raw("q");
       page.clip(fx, fy, TILE.w, TILE.h);
-      page.text([fx + TILE.w / 2, fy + TILE.h / 2 + 2], tileName(c, r), 6, { anchor: "middle", gray: 0.92 }); // watermark under the drawing
+      if (cols * rows > 1) page.text([fx + TILE.w / 2, fy + TILE.h / 2 + 2], tileName(c, r), 6, { anchor: "middle", gray: 0.92 }); // watermark under the drawing
       const inTile = sheet.prims.filter((_, i) => {
         const b = boxes[i];
         return b.x1 >= x0 && b.x0 <= x0 + TILE.w && b.y1 >= y0 && b.y0 <= y0 + TILE.h;
@@ -368,7 +427,9 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
       page.raw("Q");
       // Frame and alignment half-diamonds on the edges shared with a neighbour.
       const fr: Style = { width: 0.015, gray: 0.45 };
-      page.path([[fx, fy], [fx + TILE.w, fy], [fx + TILE.w, fy + TILE.h], [fx, fy + TILE.h]], true, fr);
+      // (The last page of a pattern longer than a roll's page is shorter: its frame with it.)
+      const fh = page.height - 2 * PAGE_MARGIN;
+      page.path([[fx, fy], [fx + TILE.w, fy], [fx + TILE.w, fy + fh], [fx, fy + fh]], true, fr);
       const tri = 0.6;
       const mx = fx + TILE.w / 2, my = fy + TILE.h / 2;
       const black: Style = { width: 0.01, gray: 0.45 };
@@ -377,14 +438,15 @@ export function sheetToPdf(sheet: Sheet, info: PdfInfo): Uint8Array {
       if (r > 0) page.path([[mx - tri, fy], [mx, fy + tri], [mx + tri, fy]], true, black, true);
       if (r < rows - 1) page.path([[mx - tri, fy + TILE.h], [mx, fy + TILE.h - tri], [mx + tri, fy + TILE.h]], true, black, true);
       // Page name and neighbours, in the margin.
-      page.text([fx, fy - 0.3], `${tileName(c, r)}  ·  ${info.title}`, 0.35, { bold: true, gray: 0.3 });
-      page.text([fx + TILE.w, fy - 0.3], tr(W).tile(`${r + 1}/${rows}`, `${c + 1}/${cols}`), 0.3, { anchor: "end", gray: 0.4 });
+      const several = cols * rows > 1;
+      page.text([fx, fy - 0.3], several ? `${tileName(c, r)}  ·  ${info.title}` : info.title, 0.35, { bold: true, gray: 0.3 });
+      if (several) page.text([fx + TILE.w, fy - 0.3], tr(W).tile(`${r + 1}/${rows}`, `${c + 1}/${cols}`), 0.3, { anchor: "end", gray: 0.4 });
       if (c < cols - 1) page.text([fx + TILE.w + 0.3, my], tr(W).next(tileName(c + 1, r)), 0.3, { anchor: "middle", rotate: 90, gray: 0.4 });
       if (r < rows - 1) page.text([mx, fy + TILE.h + 0.55], tr(W).next(tileName(c, r + 1)), 0.3, { anchor: "middle", gray: 0.4 });
       pages.push(page);
     }
 
-  return assemble(pages, info.title, paper);
+  return assemble(pages, info.title);
 }
 
 /** Each piece's number where its name is, on a map of the sheet drawn at scale k: the steps name the pieces by it. */
@@ -402,9 +464,9 @@ function montage(info: PdfInfo, paper: { w: number; h: number }, m: number, shee
   if (!info.assembly?.steps.length) return [];
   const pages: Page[] = [];
   const size = 0.4, step = 0.58, width = paper.w - 2 * m;
-  let page = new Page(paper.h), y = 0;
+  let page = new Page(paper.h, paper.w), y = 0;
   const start = (more: boolean) => {
-    page = new Page(paper.h);
+    page = new Page(paper.h, paper.w);
     pages.push(page);
     page.text([m, m + 0.9], tr(W).order(!!more), 0.75, { bold: true });
     page.text([m, m + 1.7], info.title, 0.38, { gray: 0.25 });
@@ -435,7 +497,7 @@ function montage(info: PdfInfo, paper: { w: number; h: number }, m: number, shee
   return pages;
 }
 
-function assemble(pages: Page[], title: string, paper: { w: number; h: number }): Uint8Array {
+function assemble(pages: Page[], title: string): Uint8Array {
   const objects: string[] = [];
   const add = (body: string) => objects.push(body); // = 1-based object number
   const catalog = add("<< /Type /Catalog /Pages 2 0 R >>");
@@ -448,7 +510,7 @@ function assemble(pages: Page[], title: string, paper: { w: number; h: number })
     const stream = add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
     kids.push(
       add(
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(paper.w * PT)} ${n(paper.h * PT)}] ` +
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(p.wCm * PT)} ${n(p.height * PT)}] ` +
           `/Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${stream} 0 R >>`,
       ),
     );
@@ -480,3 +542,12 @@ localized(PAPERS.legal as { label: string; size: string }, { en: { label: "US Le
 localized(PAPERS.tabloid as { label: string; size: string }, { en: { label: "Tabloid", size: "11 × 17 in" }, es: { label: "Tabloide", size: "11 × 17 pulg" }, de: { label: "Tabloid", size: "11 × 17 Zoll" } });
 localized(PAPERS.a4 as { label: string; size: string }, { en: { label: "A4", size: "21 × 29.7 cm" }, es: { label: "A4", size: "21 × 29,7 cm" }, de: { label: "A4", size: "21 × 29,7 cm" } });
 localized(PAPERS.a3 as { label: string; size: string }, { en: { label: "A3", size: "29.7 × 42 cm" }, es: { label: "A3", size: "29,7 × 42 cm" }, de: { label: "A3", size: "29,7 × 42 cm" } });
+localized(PAPERS.roll61 as { label: string; size: string }, { en: { label: "Roll 61 cm", size: "24 in" }, es: { label: "Rollo 61 cm", size: "24 pulg" }, de: { label: "Rolle 61 cm", size: "24 Zoll" } });
+localized(PAPERS.roll91 as { label: string; size: string }, { en: { label: "Roll 91.4 cm", size: "36 in" }, es: { label: "Rollo 91,4 cm", size: "36 pulg" }, de: { label: "Rolle 91,4 cm", size: "36 Zoll" } });
+localized(PAPERS.roll107 as { label: string; size: string }, { en: { label: "Roll 106.7 cm", size: "42 in" }, es: { label: "Rollo 106,7 cm", size: "42 pulg" }, de: { label: "Rolle 106,7 cm", size: "42 Zoll" } });
+localized(PAPERS.roll152 as { label: string; size: string }, { en: { label: "Roll 152.4 cm", size: "60 in" }, es: { label: "Rollo 152,4 cm", size: "60 pulg" }, de: { label: "Rolle 152,4 cm", size: "60 Zoll" } });
+localized(PAPERS.a2 as { label: string; size: string }, { en: { label: "A2", size: "42 × 59.4 cm" }, es: { label: "A2", size: "42 × 59,4 cm" }, de: { label: "A2", size: "42 × 59,4 cm" } });
+localized(PAPERS.a1 as { label: string; size: string }, { en: { label: "A1", size: "59.4 × 84.1 cm" }, es: { label: "A1", size: "59,4 × 84,1 cm" }, de: { label: "A1", size: "59,4 × 84,1 cm" } });
+localized(PAPERS.a0 as { label: string; size: string }, { en: { label: "A0", size: "84.1 × 118.9 cm" }, es: { label: "A0", size: "84,1 × 118,9 cm" }, de: { label: "A0", size: "84,1 × 118,9 cm" } });
+localized(PAPERS.archD as { label: string; size: string }, { en: { label: "Arch D", size: "24 × 36 in" }, es: { label: "Arch D", size: "24 × 36 pulg" }, de: { label: "Arch D", size: "24 × 36 Zoll" } });
+localized(PAPERS.archE as { label: string; size: string }, { en: { label: "Arch E", size: "36 × 48 in" }, es: { label: "Arch E", size: "36 × 48 pulg" }, de: { label: "Arch E", size: "36 × 48 Zoll" } });

@@ -16,6 +16,9 @@ const SEAM_STYLES: Record<string, { color: string; label: string }> = {
   crotchFront: { color: "#c0643e", label: "Fourche" },
   crotchBack: { color: "#c0643e", label: "Fourche" },
   ...Object.fromEntries(["frontDart1", "frontDart2", "backDart1", "backDart2"].map((dart) => [dart, { color: "#6b7f2a", label: "Pinces" }])),
+  // Those put on in the 2D editor (lib/pattern/shaping.ts openPattern: "dart·3", "pleat·1").
+  dart: { color: "#6b7f2a", label: "Pinces" },
+  pleat: { color: "#b0527a", label: "Plis" },
   // A cushion's (lib/pattern/cushion.ts), with its sides.
   top: { color: "#c0643e", label: "Haut" },
   bottom: { color: "#4f9a6a", label: "Bas" },
@@ -27,6 +30,9 @@ const SEAM_STYLES: Record<string, { color: string; label: string }> = {
   zip: { color: "#c49a2c", label: "Fermeture à glissière" },
   endLow: { color: "#c0643e", label: "Bouts (sangle prise dedans)" },
   endHigh: { color: "#c0643e", label: "Bouts (sangle prise dedans)" },
+  // A rib band sewn on as a piece (lib/pattern/finish.ts withRibBands): to its edge, and its ends together.
+  rib: { color: "#3f9a96", label: "Bord-côte" },
+  ribEnd: { color: "#3f9a96", label: "Bord-côte" },
 };
 
 /** Colours of the seams that have no name of their own (a drawn pattern's: "shoulder·1", "e12·4"). */
@@ -62,10 +68,12 @@ const LABELS: Record<string, { en: string; es: string; de: string }> = {
   Emmanchures: { en: "Armholes", es: "Sisas", de: "Armlöcher" },
   "Dessous de bras": { en: "Underarms", es: "Bajo del brazo", de: "Unterarme" },
   Encolure: { en: "Neckline", es: "Escote", de: "Halsausschnitt" },
+  "Bord-côte": { en: "Rib band", es: "Canalé", de: "Bündchen" },
   "Milieu de capuche": { en: "Hood centre", es: "Centro de la capucha", de: "Kapuzenmitte" },
   Entrejambes: { en: "Inseams", es: "Entrepiernas", de: "Innere Beinnähte" },
   Fourche: { en: "Crotch", es: "Tiro", de: "Schritt" },
   Pinces: { en: "Darts", es: "Pinzas", de: "Abnäher" },
+  Plis: { en: "Pleats", es: "Pliegues", de: "Falten" },
   Haut: { en: "Top", es: "Arriba", de: "Oben" },
   Bas: { en: "Bottom", es: "Abajo", de: "Unten" },
   Soufflet: { en: "Gusset", es: "Fuelle", de: "Seitenstreifen" },

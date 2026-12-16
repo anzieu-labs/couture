@@ -77,6 +77,7 @@ async function dress(req: DressRequest) {
   const skeleton = new Skeleton(body.rig.labels, body.rig.parents, body.joints, body.positions, body.skin);
   const animator = new Animator(skeleton);
   animator.holdUntil(params.sewTime + params.settleTime + MOTION_DELAY);
+  if (req.motion.gait) animator.setGait(req.motion.gait, 0);
   animator.setCadence(req.motion.cadence, 0);
   for (const side of ["L", "R"] as const) {
     const target = req.motion.hands[side];

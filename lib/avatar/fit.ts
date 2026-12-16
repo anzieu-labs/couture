@@ -1,6 +1,6 @@
 import type { AnnyModel, LocalChanges } from "./anny";
 import { measureBody, type Measurements } from "./measure";
-import { toPhenotype, type Morphology } from "./morphology";
+import { bodyLocal, toPhenotype, type Morphology } from "./morphology";
 
 /**
  * Inverse problem: find the Anny local changes giving target girths.
@@ -25,8 +25,8 @@ export interface FitResult {
   saturated: Girth[];
 }
 
-function measureMorphology(model: AnnyModel, m: Morphology, local: LocalChanges, scratch: Float32Array): Measurements {
-  const ph = toPhenotype(m);
+function measureMorphology(model: AnnyModel, m: Morphology, user: LocalChanges, scratch: Float32Array): Measurements {
+  const ph = toPhenotype(m), local = bodyLocal(m, user);
   ph.height = model.solveHeight(ph, local, m.statureCm / 100);
   return measureBody(model.compute(ph, local, scratch), model.indices);
 }

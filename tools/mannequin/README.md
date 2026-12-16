@@ -11,15 +11,18 @@ Python ne sert qu'ici, hors ligne : l'application web charge les deux fichiers s
 tools/mannequin/.venv/bin/pip install -r tools/mannequin/requirements.txt
 tools/mannequin/.venv/bin/python tools/mannequin/export.py   # ~1 min
 tools/mannequin/.venv/bin/python tools/mannequin/verify.py   # compare au modèle Anny
+# puis recalibrer les enfants et la grossesse (lib/avatar/growthCalibration.ts) :
+node --experimental-transform-types --import ./tools/sim-bench/register.mjs tools/mannequin/growth.ts
 ```
 
 N'installez pas l'extra `anny[smpl]` : les topologies SMPL/SMPL-X sont non commerciales.
 
 ## Contenu de l'export
 
-- **48 déformations ACP** couvrant toutes les morphologies adultes (sexe, âge 18–83 ans,
-  musculature, corpulence, taille, proportions, poitrine, fermeté). Erreur moyenne
-  < 0,1 mm, maximale ≈ 5 mm aux extrêmes.
+- **64 déformations ACP** couvrant toutes les morphologies de la naissance à 83 ans (sexe, âge,
+  musculature, corpulence, taille, proportions, poitrine, fermeté ; âge Anny 0 → 0,9, calibré
+  sur les statures OMS : 0 = naissance, 0,05 = 1 an, 0,215 = 4 ans, 0,415 = 11 ans, 0,77 = 18 ans).
+  Erreur moyenne < 0,1 mm, p99 0,45 mm, maximale ≈ 8 mm aux coins extrêmes.
 - **18 ajustements locaux** (carrure, tours de poitrine / taille / hanches, longueurs…),
   en version + et −.
 - Le JSON contient la formule curseurs → poids (portée en TypeScript dans
@@ -32,6 +35,10 @@ N'installez pas l'extra `anny[smpl]` : les topologies SMPL/SMPL-X sont non comme
 
 Les déformations sont quantifiées en int16 (`KHR_mesh_quantization`) ; la magnitude réelle
 de chaque cible est `scale` dans le JSON.
+
+`growth.ts` ramène ensuite les tours de poitrine, taille et hanches d'un enfant de corpulence
+moyenne aux tableaux de mensurations par taille (`lib/avatar/growth.ts`), et calibre le ventre
+de grossesse ; à relancer après chaque export.
 
 Pour changer le contenu (rang de l'ACP, ajustements locaux, articulations), modifiez les
 constantes en tête de `export.py` et relancez l'export.

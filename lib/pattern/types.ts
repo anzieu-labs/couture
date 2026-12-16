@@ -120,6 +120,14 @@ export interface Piece {
    * is drawn where it is sewn. Not sewn in 3D: drawn on that piece (pocket.ts withoutPatches).
    */
   patch?: PieceId;
+  /**
+   * A piece an edge's finish adds and that is sewn on in 3D like the others — a neckline's rib
+   * band (lib/pattern/finish.ts withRibBands): the key of the free ring it is sewn along. Put on
+   * along that ring before sewing (lib/garment/place.ts placeBands), whatever its zone. Its
+   * cutting is the finish's (cut twice as wide, folded: finish.ts finishPieces), and the ring
+   * stays a free edge for the finishes' choice.
+   */
+  finish?: string;
 }
 
 export interface SeamSide {
@@ -167,10 +175,32 @@ export interface PiecePoint {
 /**
  * A clasp: two points of the garment fastened together when it is put on (a cape closed at
  * the neck). Sewn like a single stitch: the points are brought together with the seams.
+ * With a `row`, it is a closure along an opening (lib/pattern/fastener.ts): buttons, snaps or a
+ * zip, from (a, b) to (row.to.a, row.to.b).
  */
 export interface Clasp {
+  /** On the side that laps over: the first buttonhole, the first snap's stud, the top of one tape of a zip. */
   a: PiecePoint;
+  /** Where it fastens: the first button, the snap's socket, the top of the other tape. */
   b: PiecePoint;
+  row?: FastenerRow;
+}
+
+/** What closes an opening: buttons (and their buttonholes), snaps, or a zip. */
+export type FastenerKind = "button" | "snap" | "zip";
+
+/** A row of fastenings, or a zip, from its clasp's two points (the first ones, the top) to `to` (the last ones, the bottom). */
+export interface FastenerRow {
+  kind: FastenerKind;
+  to: { a: PiecePoint; b: PiecePoint };
+  /** Buttons or snaps along it, the two ends included (a zip: 1). */
+  count: number;
+  /** Diameter of a button or a snap (cm); a zip: unused (0). */
+  size: number;
+  /** Buttonholes along the row instead of across it (a shirt's placket). */
+  vertical?: boolean;
+  /** A zip: how much of it is open, from its top (0: closed, 1: all open). */
+  open?: number;
 }
 
 /**
@@ -200,6 +230,60 @@ export interface Belt {
 }
 
 /**
+ * A dart (lib/pattern/shaping.ts): a V taken in from an edge, its two legs sewn together from the
+ * edge to its point. Told from the edge it opens on: the middle of its opening (`t`, the fraction
+ * of the edge's length in loop order), how wide it opens there and how long it is (cm), how far
+ * its point is off the perpendicular to the edge (`shift`, cm along the edge in loop order), and
+ * the way it is pressed once sewn (`press`: 1 the edge's loop order, -1 the other way).
+ */
+export interface Dart {
+  kind: "dart";
+  piece: PieceId;
+  edge: string;
+  t: number;
+  width: number;
+  length: number;
+  shift: number;
+  press: 1 | -1;
+}
+
+/**
+ * A pleat (lib/pattern/shaping.ts): cloth folded at an edge. `width`: the cloth it takes in (cm:
+ * the edge is that much shorter once it is folded); `length`: how far it is stitched down from
+ * the edge (0: only basted at the edge, it opens right under it). A knife pleat is folded one way
+ * (`press`, as a dart's); a box pleat, both ways onto its middle.
+ */
+export interface Pleat {
+  kind: "pleat";
+  piece: PieceId;
+  edge: string;
+  t: number;
+  width: number;
+  length: number;
+  style: "knife" | "box";
+  press: 1 | -1;
+}
+
+/**
+ * Gathers (lib/pattern/shaping.ts): a stretch of a sewn edge, from `from` to `to` (fractions of
+ * its length in loop order), that takes up all the length it has over the edge it is sewn to —
+ * the rest of the seam sews flat.
+ */
+export interface Gather {
+  kind: "gather";
+  piece: PieceId;
+  edge: string;
+  from: number;
+  to: number;
+}
+
+/** What shapes the cloth from inside a piece's outline: darts, pleats, gathers (the 2D editor's tools). */
+export type Shaping = Dart | Pleat | Gather;
+
+/** A dart, pleat or gather where it lies on a piece: `source`, the one put on the pattern it comes from (its index). */
+export type Placed = Shaping & { source: number };
+
+/**
  * Pattern edits: displacement (cm) of named draft points, keyed `group.point`.
  * Relative to the drafted position, so edits survive a change of morphology.
  */
@@ -225,11 +309,11 @@ export interface Handle {
 /** A part of a pattern's size description: words, or a length (cm) written in the unit of the settings. */
 export type SizePart = string | { label: string; cm: number };
 
-/** Seam whose two sides are compared in the editor ("match": same length; "ease": b − a). */
+/** Seam whose two sides are compared in the editor ("match": same length; "ease": b − a; "stretch": a band, a shorter, stretched along b). */
 export interface SeamCheck {
   seam: string;
   label: string;
-  kind: "match" | "ease";
+  kind: "match" | "ease" | "stretch";
 }
 
 export interface Pattern {
@@ -241,6 +325,12 @@ export interface Pattern {
   bands?: Band[];
   /** Clasps added on the pattern (the 2D editor's tool). */
   clasps?: readonly Clasp[];
+  /**
+   * Darts, pleats and gathers put on the pattern (the 2D editor's tools), each on every piece it
+   * is on — mirrored on a symmetric piece, copied on a piece's twin (lib/pattern/shaping.ts
+   * placeShaping). Drawn on the pieces; the 3D sews the pattern opened at them (openPattern).
+   */
+  shaping?: readonly Placed[];
   /** Editable points (all pieces). */
   handles: Handle[];
   /** Key dimensions, for display (cm). */

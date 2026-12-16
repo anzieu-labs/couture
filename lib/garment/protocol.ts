@@ -1,6 +1,6 @@
 import type { SkinWeights } from "../avatar/anny";
 import type { TorsoFrame } from "../avatar/bodyMeasures";
-import type { Posture, Side } from "../avatar/motion";
+import type { Gait, Posture, Side } from "../avatar/motion";
 import type { Pattern } from "../pattern/types";
 import type { SdfGrid } from "../sim/bodySdf";
 import type { ClothModel, ClothParams } from "../sim/model";
@@ -42,6 +42,8 @@ export interface MotionSettings {
   hands: Record<Side, [number, number, number] | null>;
   /** Standing, seated or squatting. */
   posture: Posture;
+  /** What the morphology changes in the walk (morphology.ts gaitOf); missing: none. */
+  gait?: Gait;
 }
 
 /** "cpu" mode: motion changes, applied at the simulation's current time. */

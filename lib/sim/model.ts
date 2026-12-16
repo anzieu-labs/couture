@@ -54,6 +54,12 @@ export interface ClothParams {
    */
   selfIntervalHeld: number;
   /**
+   * Self-collision candidates listed once per frame (selfCollision.ts): worth it with many
+   * passes per frame, and what the GPU solver does whatever this says — a model for it must
+   * have it set. False: listed again before each pass.
+   */
+  selfLists: boolean;
+  /**
    * Gauss-Seidel sweeps per substep over the stretch constraints and the seams (alternately
    * forward and backward), and how many of them also sweep the bending constraints.
    */
@@ -99,6 +105,7 @@ export const DEFAULT_CLOTH: ClothParams = {
   damping: 1.5,
   selfInterval: 2,
   selfIntervalHeld: 1,
+  selfLists: true,
   stretchSweeps: 4,
   bendSweeps: 1,
   floorY: -Infinity,
@@ -445,7 +452,7 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
 
   const E = Uint32Array.from(edges), B = Uint32Array.from(bIdx);
   const maxEdge = rest.reduce((m, l) => Math.max(m, l), 0);
-  const self = p.selfInterval > 0 ? buildSelfCollision(tri, E, mesh.seams, n, maxEdge, p.thickness, p.selfInterval) : null;
+  const self = p.selfInterval > 0 ? buildSelfCollision(tri, E, mesh.seams, n, maxEdge, p.thickness, p.selfInterval, p.selfLists) : null;
 
   const ec = colorConstraints(E, 2, n);
   const bc = colorConstraints(B, 4, n);

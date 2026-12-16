@@ -1,5 +1,5 @@
 import type { BodyShape } from "../avatar/anny";
-import type { TorsoFrame } from "../avatar/bodyMeasures";
+import { shoulderScale, type TorsoFrame } from "../avatar/bodyMeasures";
 import { MeshSlicer } from "../geometry/slice";
 import { isFlat, isHood, isLeg } from "../pattern/free";
 import type { GarmentMesh } from "../pattern/mesh";
@@ -142,12 +142,73 @@ function armPath(shape: BodyShape, side: "L" | "R") {
  * unstretched.
  */
 export function placeGarment(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame, kind: GarmentKind, indices?: ArrayLike<number>): Float32Array {
-  if (kind === "cape") return placeCape(mesh, shape, torso);
-  if (kind === "skirt") return placeSkirt(mesh, torso);
+  if (kind === "cape" || kind === "skirt") {
+    const out = kind === "cape" ? placeCape(mesh, shape, torso) : placeSkirt(mesh, torso);
+    placeBands(mesh, out);
+    return out;
+  }
   const out = placeTShirt(mesh, shape, torso);
   // Trousers, drafted from the waist or drawn from the shoulder line (lib/pattern/free.ts).
   if (mesh.zones.some(isLeg) && indices) placeLegs(mesh, out, lowerBody(shape, indices, torso), kind === "trousers" ? torso.waistY : torso.hpsY);
+  placeBands(mesh, out);
   return out;
+}
+
+/**
+ * The bands an edge's finish adds (mesh.finishBands: a neckline's rib band), put on along the
+ * edge they are sewn to, once the garment is placed: each point of a band where its seam puts it
+ * on that edge, and up from there, away from the piece it is sewn to (out of a neckline, down
+ * from a hem). Laid as long as the edge — the band is shorter: sewing draws it in, as a rib band
+ * is stretched on —, where nothing else is: it starts where it will be sewn.
+ */
+function placeBands(mesh: GarmentMesh, out: Float32Array) {
+  const bands = mesh.finishBands;
+  if (!bands?.some(Boolean)) return;
+  const at = (v: number): V3 => [out[3 * v], out[3 * v + 1], out[3 * v + 2]];
+  // Each sewn point of a band: the garment's point it is sewn to.
+  const partner = new Map<number, number>();
+  for (let k = 0; k + 1 < mesh.seams.length; k += 2) {
+    const a = mesh.seams[k], b = mesh.seams[k + 1];
+    const inA = bands[mesh.piece[a]], inB = bands[mesh.piece[b]];
+    if (inA && !inB) partner.set(a, b);
+    else if (inB && !inA) partner.set(b, a);
+  }
+  // The middle of each piece as placed: what a band stands away from.
+  const sum = new Map<number, [number, number, number, number]>();
+  for (let i = 0; i < out.length / 3; i++) {
+    const c = sum.get(mesh.piece[i]) ?? [0, 0, 0, 0];
+    c[0] += out[3 * i];
+    c[1] += out[3 * i + 1];
+    c[2] += out[3 * i + 2];
+    c[3]++;
+    sum.set(mesh.piece[i], c);
+  }
+  const middle = (p: number): V3 => {
+    const c = sum.get(p)!;
+    return [c[0] / c[3], c[1] / c[3], c[2] / c[3]];
+  };
+  for (let p = 0; p < bands.length; p++) {
+    if (!bands[p]) continue;
+    // Along the band's sewn edge (its x), where it is sewn and which way is away from the garment.
+    const anchors: { x: number; pos: V3; away: V3 }[] = [];
+    for (const [v, w] of partner) {
+      if (mesh.piece[v] !== p) continue;
+      const pos = at(w);
+      anchors.push({ x: mesh.rest[2 * v], pos, away: norm(sub(pos, middle(mesh.piece[w]))) });
+    }
+    if (!anchors.length) continue;
+    anchors.sort((a, b) => a.x - b.x);
+    for (let i = 0; i < mesh.piece.length; i++) {
+      if (mesh.piece[i] !== p) continue;
+      const x = mesh.rest[2 * i], y = mesh.rest[2 * i + 1];
+      let k = 0;
+      while (k < anchors.length - 1 && anchors[k + 1].x < x) k++;
+      const a = anchors[k], b = anchors[Math.min(k + 1, anchors.length - 1)];
+      const t = b.x > a.x ? Math.min(1, Math.max(0, (x - a.x) / (b.x - a.x))) : 0;
+      const away = norm([a.away[0] + (b.away[0] - a.away[0]) * t, a.away[1] + (b.away[1] - a.away[1]) * t, a.away[2] + (b.away[2] - a.away[2]) * t]);
+      for (let c = 0; c < 3; c++) out[3 * i + c] = a.pos[c] + (b.pos[c] - a.pos[c]) * t + away[c] * y;
+    }
+  }
 }
 
 /**
@@ -181,7 +242,9 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
   // (bodyMeasures.ts shoulderWidth): the sleeve starts as much further down the arm.
   let shoulderX = 0;
   for (const e of mesh.edges) if (e.piece === "front" && e.edge === "shoulder+") for (const v of e.vertices) shoulderX = Math.max(shoulderX, Math.abs(r[2 * v]));
-  const sleeveStart = Math.max(0, shoulderX - (Math.abs(shape.joints["upperarm01.L"][0]) + 0.05));
+  // A child's shoulder point is nearer its joint, its sleeve cap shorter (bodyMeasures.ts shoulderScale).
+  const small = shoulderScale(shape.joints);
+  const sleeveStart = Math.max(0, shoulderX - (Math.abs(shape.joints["upperarm01.L"][0]) + 0.05 * small));
   const hoodX = torso.headHalfWidth + 0.025, faceZ = torso.headFrontZ + 0.01;
   // A cape's pieces: flat above the shoulders, and its hood from there.
   const laid = mesh.zones.some(isFlat) ? laidHeight(mesh, shape, torso, (i) => isFlat(mesh.zones[mesh.piece[i]])) : null;
@@ -211,7 +274,7 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
       // Circumference = sleeve width, unless the arm is wider (tight sleeve).
       const radius = Math.max(hw / Math.PI, torso.upperArmRadius + 0.008);
       const phi = x / radius;
-      const { center, up, fwd } = arms[zone](-0.03 - y + sleeveStart);
+      const { center, up, fwd } = arms[zone](-0.03 * small - y + sleeveStart);
       const c = Math.cos(phi) * radius, sn = Math.sin(phi) * radius;
       for (let a = 0; a < 3; a++) out[o + a] = center[a] + up[a] * c + fwd[a] * sn;
     }

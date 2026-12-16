@@ -61,8 +61,13 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   Au passage : les mensurations étaient prises 150 ms après la demande d'image, donc sur l'ancien
   corps quand l'image tardait (page en arrière-plan, tombé en cours) — et le patron tracé pour
   lui ; elles sont prises après la mise à jour du corps.
-  *Limites* : pas de saisie d'une valeur en cm (seules poitrine, taille et hanches se fixent,
-  dans les mensurations) ; « Fessiers » et « Tour de hanches » affichent la même mesure.
+  **Saisie en cm** (2026-12-16, `localValueFor`) : chaque mesure se tape (« Tour de cou 45 ») ;
+  le réglage prend la valeur qui ajoute l'écart, lue à rebours sur les paraboles de son étendue
+  (la plus proche qu'il atteigne au-delà de −1…1). Vérifié dans l'app : tour de cou 42,9 → 45
+  tapé, réglage à 0,5, 45,0 cm remesuré. L'étiquette ne nomme plus que le curseur
+  (`RangeField` : `<label htmlFor>`), le champ a la sienne.
+  *Limites* : « Fessiers » et « Tour de hanches » affichent la même mesure ; la valeur atteinte
+  est à quelques millimètres près (interpolation de l'étendue).
 - [x] **Marges de couture et repères** (`lib/pattern/markings.ts`, onglet Patron « Marges et export ») :
   marges réglables (coutures et encolure 1 cm, ourlets 2,5 cm par défaut) ajoutées hors du patron net
   (= le patron simulé, inchangé). Coins en onglet ; coins d'ourlet **en miroir** (la marge de côté est
@@ -78,12 +83,34 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
     vides omises. Mise en page cherchée pour le minimum de pages (largeur en tuiles × pièces tournées
     d'un quart de tour, rangement par étagères) : 14 pages + garde au pli, 20 + garde en pièces entières
     (mesures moyennes).
+  - **Grand format et traceur** (2026-12-16, `PAPERS` de `pdf.ts`) : le papier du PDF se choisit en
+    trois groupes — imprimante (A4, A3, Lettre, Legal, Tabloïd : pages à assembler), grand format
+    (A2, A1, A0, Arch D 24 × 36 po, Arch E 36 × 48 po : moins de pages) et traceur (rouleaux de
+    61, 91,4, 106,7 et 152,4 cm, soit 24, 36, 42 et 60 po). Sur un rouleau, le patron est posé
+    sur une seule colonne, la plus courte possible (longueur avant pièces tournées), et la page
+    est coupée à sa longueur : une seule page, rien à scotcher ni à couper. Une pièce plus large
+    que le rouleau (la cape sur 61 ou 91 cm) se met en bandes côte à côte, comme des pages ; une
+    page ne dépasse pas 5 m (les lecteurs PDF refusent au-delà de 508 cm). La garde et l'ordre
+    de montage d'un grand format ou d'un rouleau sont en A3 (consigne : « envoyer au traceur à
+    100 % »). Plus de nom de case (« A1 ») sur une page seule, il se lisait comme le papier.
+    Mesuré (mesures par défaut, sans le pli) : t-shirt A4 22 pages + garde → A0 2, rouleau 91 cm
+    une page de 1,50 m, rouleau 152 cm une de 0,86 m ; jupe femme rouleau 91 cm 1,70 m ; pantalon
+    rouleau 152 cm 0,91 m ; cape A4 70 pages → rouleau 152 cm une de 4,66 m. Pages vérifiées au
+    rendu (PDFKit).
   - SVG d'une seule planche à l'échelle 1 (unités en cm), carré test inclus.
   - DXF AAMA (R12 ASCII, mm) : un BLOCK par pièce entière, calques 1 contour de coupe + textes
     (`Piece Name`, `Quantity`…), 2 points d'angle, 3 points de courbe, 4 crans (segments), 7 droit-fil,
     14 ligne de couture. Validé par ezdxf (lecture stricte, audit sans erreur) ; pas encore essayé dans
-    CLO / Gerber. *À faire* : variante ASTM D6673 (crans en POINT + angle, calques 80+), demi-pièces
-    avec ligne miroir (calque 6).
+    CLO / Gerber.
+  - **DXF ASTM D6673** (2026-12-16, bouton « DXF ASTM », `dxf.ts` `DxfStandard`) : crans en
+    POINT sur la ligne de coupe, leur direction vers l'intérieur en code 50 ; demi-pièces au pli
+    avec leur ligne miroir (calque 6) quand l'option « au pli » est cochée ; courbes de
+    validation (calques 84, 85, 87 : copies des polylignes 1, 8, 14). Communs aux deux : lignes
+    intérieures (calque 8 : ceinture, ouverture), trous (calque 13 : fermoirs) et leurs textes
+    (calque 15), notes de coupe en annotation. Écrit en R12 (AC1009) : la norme nomme R13, dont
+    ce sont les entités. Validé par ezdxf 1.4.5 (audit sans erreur) sur jupe, t-shirt (entier
+    et au pli), cape, coussins, cœur, lingette ; pas essayé dans CLO / Gerber (norme retirée en
+    2019, détails des crans lus dans une documentation secondaire).
 
 ## 2. Cœur de l'outil de conception
 
@@ -111,7 +138,7 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   contrainte sur certaines formes (arête contrainte sur l'enveloppe convexe : cadre de 4 points ajouté,
   maillage inchangé pour le tracé d'origine). Essai : 300 jeux de modifications aléatoires, 0 échec de
   maillage ou de marges sur les contours valides.
-  *À faire* : édition libre de la manche (devant ≠ dos), ajout / suppression de points, pinces.
+  *À faire* : édition libre de la manche (devant ≠ dos), ajout / suppression de points.
 - [x] **Patron dessiné sur le vêtement, points déplaçables en 3D** (2026-11, `lib/viewer/PatternOverlay.ts`),
   seulement quand l'éditeur 2D est ouvert :
   - chaque bord de pièce est tracé sur le vêtement simulé, dans la couleur de sa couture (celles
@@ -181,8 +208,37 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   fin d'essai monte (27 → 52 %, le pire de l'essai 48 → 53 %) ; les croisements du jersey à
   l'ourlet des côtés restent là (1 176 au repos ; 950 à 1 760 selon les versions, 359 une fois) :
   la cape tombe d'un mètre à plat avant que l'auto-collision ne s'active.
-  *À faire* : repère du fermoir sur les exports (PDF, SVG, DXF) et sur le vêtement en 3D ;
+  **Repère sur les exports** (2026-12-16) : un cercle barré et « FERMOIR » à chaque bout, sur
+  la pièce (PDF, SVG, aperçu de la découpe ; trou au calque 13 du DXF).
+  *À faire* : repère du fermoir sur le vêtement en 3D ;
   fermoir avec du jeu (cordon, chaînette) ; vignette de la cape à refaire (`tools/thumbnails`).
+- [x] **Fermetures : boutons, pressions, fermeture à glissière** (2026-12-16, `lib/pattern/fastener.ts`,
+  `components/FastenerTool.tsx`, `lib/viewer/FastenerDecal.ts`) : outil « Fermeture » de l'éditeur 2D,
+  un menu de trois sortes. Une fermeture est un fermoir avec une rangée (`Clasp.row` : sorte, derniers
+  points, nombre, diamètre, boutonnières verticales, part ouverte d'un zip) : elle est donc gardée,
+  annulée, enregistrée et copiée comme les fermoirs.
+  - pose : deux clics sur le côté qui croise (premier et dernier bouton / haut et bas du zip) ; l'autre
+    côté se déduit seul — à travers la couture pour un zip posé dans une couture, aux mêmes places sur
+    l'autre exemplaire d'une pièce coupée en double —, sinon (ou avec Alt) deux clics de plus. Un clic
+    sur un bord met un bouton à son retrait (son diamètre, 1,2 cm au moins), un zip sur le bord ;
+    nombre de boutons d'office selon l'écart (8 cm, pressions 6 cm), réglable (−/+), comme le diamètre ;
+  - patron et exports (PDF, SVG, DXF) : boutonnière tracée de 0,3 cm au-delà du centre du bouton vers le
+    bord, puis son diamètre vers l'intérieur (ou verticale) ; bouton et pression en cercle croisé ;
+    ruban du zip à 0,6 cm du trait de couture, arrêt en barre et cran d'arrêt sur la couture. Sur une pièce
+    coupée en double, les marques des deux exemplaires sont portées sur la seule pièce tracée ; au pli,
+    ce qui est sur la moitié gauche est reporté sur la droite. Notes de la pièce (« 5 boutonnières de
+    1,8 cm (côté dessus) ») ; DXF : boutonnières et zip en calque 8 (lignes internes), boutons en 13
+    (trous de perçage) ; mini-patron réduit avec le reste ;
+  - ordre de montage : zip dans une couture juste avant l'étape qui la ferme, zip entre bords libres avant
+    les finitions, boutonnières / boutons / pressions après ;
+  - 3D : chaque bouton, chaque pression est agrafé comme un fermoir ; un zip entre bords libres, tous les
+    1,5 cm de sa partie fermée (ouvert de 0 à 100 % par pas de 25 %, recousu à chaque pas). Boutons
+    (disque, rebord, quatre trous, ombre ; foncés sur tissu clair, clairs sur tissu foncé), dents et
+    ruban du zip, curseur dessinés sur le tissu comme les poches. Vérifié sur le GPU réel : cape fermée par
+    8 boutons, puis par un zip de 83 cm fermé et ouvert à 50 %.
+  *Limites* : un zip posé dans une couture n'est pas simulé (la couture le tient fermé), ni ouvert ; les
+  pressions ne se voient pas en 3D ; l'assistant ne pose pas de fermetures (il garde celles qui sont là
+  quand il retouche le patron) ; pas encore de patte de boutonnage ni de braguette dessinées d'office.
 - [x] **Ceinture** (2026-11, `lib/pattern/belt.ts`, outil « Ceinture ») : un élastique le long d'un
   bord libre existant du patron — on clique le bord (taille, bas, encolure, bas de manche,
   emmanchure d'un débardeur ; pas une couture), il devient ceinture **sur tout son tour** : les
@@ -215,6 +271,45 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   simulation en fait.
   Avec l'outil, le bord survolé — et tout son tour — prend la couleur de la ceinture s'il peut la
   recevoir (rien sur une couture).
+- [x] **Pinces, plis et fronces** (2026-12, `lib/pattern/shaping.ts`, outils « Pince », « Pli » et
+  « Fronces » de l'éditeur 2D, liste « Pinces et plis ») : on choisit l'outil, on clique un bord.
+  - **Pince** : un V pris sur le bord (ouverture 2 cm, longueur 10 cm ou ce que la pièce permet),
+    réglé en glissant le milieu le long du bord, les côtés de l'ouverture, la pointe (longueur et
+    décalage hors de la perpendiculaire), ou dans la liste (− / +) ; sens de repassage inversable.
+  - **Pli** couché ou creux : le tissu pris (6 cm), bâti au bord ou piqué sur une longueur
+    (poignée sur la ligne de piqûre ; remontée au bord : bâti), sens du pli inversable.
+  - **Fronces** : sur un bord **cousu** plus long que celui d'en face, la partie froncée (tout le
+    bord, ses deux bouts déplaçables) prend tout le surplus, le reste de la couture est cousu à
+    plat ; la liste dit « 60 → 30 cm » ou « rien à froncer ». Sur un bord libre : la ceinture
+    froncée existe déjà.
+  - Posés sur un bord (fraction de sa longueur) : ils suivent les modifications du patron. Sur une
+    pièce symétrique, reportés en miroir sur l'autre moitié ; sur une pièce coupée deux fois (les
+    manches), sur l'autre exemplaire. Un qui ne tient plus (bord disparu, pointe hors de la pièce)
+    est grisé dans la liste. Enregistrés avec le patron (projets, Ma bibliothèque), annulables.
+  - Patron dessiné comme un patron imprimé : le contour continue par-dessus ; pince = ses deux
+    jambes, un cran à chaque, trou de perçage 1 cm avant la pointe, flèche du sens de repassage ;
+    pli = ligne de pli pleine, ligne de placement en tirets, flèche, trait de fin de piqûre ;
+    fronces = ligne ondulée entre deux crans. Pareil dans l'aperçu, le PDF et le SVG ; DXF :
+    calque 8 (lignes internes) et 13 (trous de perçage). Au pli, seulement la moitié coupée.
+    Longueurs des coutures comparées sans ce que prennent pinces et plis ; une couture froncée
+    n'est pas signalée.
+  - Ordre de montage : pinces, puis plis, puis fronces (« froncer Jupe (1) de 60 à 30 cm »), avant
+    toute couture.
+  - **3D** (`openPattern`) : le V de chaque pince est découpé et ses jambes cousues ensemble,
+    comme les pinces des jupes du catalogue ; un pli, de même (côtés parallèles jusqu'où il est
+    piqué, puis fermé en V court) : sous un pli bâti, le tissu est entier et s'ouvre. Les bords
+    coupés sont recoupés, et le bord cousu en face aux mêmes endroits le long de la couture (chaque
+    tronçon cousu au sien) ; une partie froncée compte pour la longueur du bord d'en face moins ce
+    qui est cousu à plat. Les tronçons gardent la couleur de leur couture, les jambes ont celle
+    des pinces (vert) ou des plis (rose). Bancs : rien ne change sans pince (même patron) ;
+    t-shirt femme au repos + pinces de poitrine : étirement p99 10,8 → 11,0 %, croisements
+    136 → 153 ; jupe en toile qui marche + pli creux à l'ourlet et pli piqué à la taille : p99
+    16,2 → 18,6 %, croisements 0 → 1 en moyenne (9 au plus).
+  *Limites* : le sens de repassage et le pli sous la piqûre ne sont pas simulés (le tissu replié
+  est retiré) ; pas de pince fermée à l'intérieur d'une pièce (pince de taille d'une robe d'une
+  pièce) ni de pivot de pince ; pas de « dart cap » sur le contour coupé ; fronces froncées des
+  deux côtés d'une couture : cousues sans fronces ; l'assistant ne pose pas encore de pinces ;
+  ajouter un point sur un bord d'un patron libre fait tomber ce qui y était posé.
 - [x] **Patron libre** (2026-11, `lib/pattern/free.ts`) : dessiner son propre patron. Dans le
   choix du vêtement, « Dessiner son propre patron » : partir de formes simples (une tunique sans
   manches : devant et dos avec encolure et emmanchures, cousus aux épaules et sur les côtés) ou
@@ -491,8 +586,13 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   ni authentification ni limite de débit : n'importe qui peut épuiser ce budget, pas plus.
   **Fait (2026-12-14)** : la route demande un compte et tient un quota de jetons par jour et par
   personne, et un plafond pour toute l'application (`lib/ai/guard.ts`).
-  *À faire* : repartir du patron en cours (« rallonge les manches ») ; réponse en flux pour voir
-  les pièces arriver.
+  Repartir du patron en cours : fait par la retouche libre (`reshapeGarment`, ci-dessous).
+  **Réponse en flux** (2026-12-16) : la route répond ligne par ligne (`PatternStreamEvent`,
+  `streamText` + `partialOutputStream`) : les pièces au fur et à mesure (toutes les 300 ms, une
+  pièce dès trois points), puis le patron ou l'erreur ; l'assistant les dessine pendant qu'il
+  attend (« Le patron arrive : 3 pièces », `lib/pattern/drawingProgress.ts`). Les refus d'avant
+  le dessin (compte, quota, hors sujet) restent des réponses JSON. *Pas essayé avec un vrai
+  dessin* (il coûte des jetons) : vérifié au typage seulement.
 - [x] **Variantes du t‑shirt** (2026-12-15, `lib/pattern/tshirt.ts`, `garments.ts`) : deux
   styles de plus sur le bloc t‑shirt, en coupe homme et femme.
   - **Col V** (`vNeck`, réglage « Profondeur du V », 8 cm homme, 11 cm femme) : le milieu
@@ -555,6 +655,11 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
     coûteuse (~300 candidates par arête), ne porte que sur les arêtes proches d'une autre couche
     (marquées par le passage sommet ↔ triangle) et seules celles-ci sont hachées : sans ce tri, la
     marche tombait à ~27 i/s ; avec, 120 i/s ;
+  - **listes de candidats par image** (2026-12-16, GPU) : le hachage n'est plus refait à chaque
+    passe mais une fois par image, et il sert à écrire, pour chaque sommet, la liste des
+    triangles qu'il peut rencontrer pendant l'image, et pour chaque arête proche d'une autre
+    couche, celle des arêtes ; les dix passes de l'image ne lisent que ces listes (voir
+    « Performance », point 5) ;
   - **démêlage** (analyse globale des intersections, Baraff et al. 2003) toutes les 0,2 s simulées :
     arêtes qui traversent un triangle coupées, le vêtement découpé le long ; une petite île
     (contour fermé) est du mauvais côté → côté imposé par une direction de correction, elle est
@@ -767,8 +872,44 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
      pas encore d'intégration continue ; le budget de temps (solveur CPU) est lâche, 30 à 70 %
      selon le scénario — celui du GPU attend la sonde (1).
   3. ~~Mode mouvement~~ : fait, voir ci-dessous.
-  4. Pour la marche de la cape (13 ms, près du budget) : auto-collision tous les 3 sous-pas
-     (−25 % mesuré), et les pistes ci-dessous.
+  4. ~~Pour la marche de la cape (13 ms, près du budget)~~ : fait par le point 5. (L'essai
+     « auto-collision tous les 3 sous-pas » est écarté : 7 × plus de croisements, sommets sous
+     la peau.)
+  5. ~~Listes de candidats par image~~ : fait (2026-12-16, `lib/sim/selfCollision.ts` `detect`,
+     noyaux `selfListTriWGSL` / `selfListEdgeWGSL`). Mesure d'abord (`npm run bench:gpu --
+     --kernels`, cape au repos, 8,9 ms d'auto-collision sur 13,3) : arête ↔ arête 3,9 ms,
+     sommet ↔ triangle 1,9, hachage des triangles 1,6 et des arêtes 1,0, application 0,5 — la
+     phase étroite pèse le double du hachage. Désormais, une fois par image : hachage, puis
+     pour chaque sommet la liste (32 au plus) des triangles à moins de `reach` + 1 cm de leur
+     plan et dans lesquels il se projette, ou presque (marge barycentrique 0,9 : sous 1, les
+     triangles voisins de sa propre couche restent en général dehors) ; pour chaque arête d'un
+     sommet près d'une autre couche, la liste (48 au plus) des arêtes à moins de `reach` +
+     8 mm. Les dix passes de l'image ne font que la phase étroite sur ces listes, mêmes
+     formules qu'avant. Coût par image sur le GPU (ms ; M3 Pro, avant → après) : cape au repos
+     13,3 → 7,8, en marche 12,8 → 8,5, course en simulation entière 13,8 → 8,0 ; t-shirt au
+     repos 8,7 → 5,9, en marche 9,8 → 6,5, course en simulation entière 9,6 → 6,7.
+     L'auto-collision de la cape au repos passe de 8,9 à ~3 ms.
+     Tenue, comparée au banc avec les réglages du GPU sur le solveur CPU (listes à chaque passe
+     sans marge = l'algorithme d'avant, `--cloth '{"selfLists":false}'`) : t-shirt denim au
+     repos et jersey en marche identiques (0 et 37 croisements en moyenne) ; cape en jersey au
+     repos 5 croisements en moyenne contre 6 ; cape en laine en marche 6 contre 5 (17 au pire
+     contre 12) ; jupe en marche 15 contre 8 (dans la plage de sa référence, 10 à 18).
+     *La marge des arêtes compte* : à 4 mm, la cape au repos gardait 63 croisements en fin
+     d'essai (103 en moyenne) — pendant sa chute les plis se rejoignent plus vite ; à 8 mm, 5.
+     Élargir la marge des triangles (2,5 cm) ne changeait rien ; refaire les listes deux fois
+     par image corrigeait aussi, pour plus cher.
+     Le repli CPU ne fait que deux passes par image : la liste par image y coûtait plus qu'elle
+     ne rapportait (cape : 3 × plus lent). Il refait donc ses listes à chaque passe, sans
+     marge (`SELF_LISTS`, `ClothParams.selfLists`) — l'algorithme d'avant, écrit autrement :
+     sur 7 scénarios du banc (t-shirt en marche et accroupi, capes au repos, en marche et en
+     course, jupe assise et sans ceinture), mesures identiques au dernier chiffre à celles de
+     l'ancien code sur le même mannequin, et même temps (cape au repos 60 ms contre 61).
+     Les sommets que le démêlage a « libérés » n'entrent dans aucune liste (sans cela, le repli
+     CPU était 2 à 4 × plus lent là où le tissu est écrasé : course, accroupi).
+     *Limites* : deux couches qui se rapprochent de plus de 1 cm (triangles) ou 8 mm (arêtes)
+     pendant une image ne sont vues qu'à l'image suivante ; listes pleines dans un tissu écrasé
+     en boule (candidats au-delà de 32 / 48 ignorés, comme le plafond de 256 d'avant) ; deux
+     scénarios de cape aux réglages du GPU ajoutés au banc (`--full`) pour surveiller ce point.
 - [x] **Mode mouvement, à la manière d'un jeu vidéo** (2026-11-22, `lib/sim/tether.ts`) : quand le
   corps court (`Animator.running` : allure de course établie), le vêtement est tenu par des
   attaches au squelette et l'auto-collision n'est plus résolue ; à l'arrêt ou à la marche, retour
@@ -798,13 +939,15 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   vêtement mis en course avant son premier repos n'a pas d'attaches et court en simulation
   complète ; la marche reste en simulation complète (cape : 13 ms).
 - [ ] **Pistes d'optimisation (littérature)** :
-  - reconstruire le hachage une fois par image au lieu de chaque passe, avec une marge, et ne refaire
-    la détection que quand assez de sommets sortent de leur borne de déplacement (Offset Geometric
-    Contact, Chen et al. SIGGRAPH 2025 : borne ≈ 0,45 × distance au plus proche, nouvelle détection
-    quand > 1 % des sommets la dépassent) ; préfixe parallèle multi-groupes ;
+  - ~~reconstruire le hachage une fois par image au lieu de chaque passe, avec une marge~~ : fait
+    (« Performance », point 5). *Reste* : ne refaire la détection que quand assez de sommets
+    sortent de leur borne de déplacement (Offset Geometric Contact, Chen et al. SIGGRAPH 2025 :
+    borne ≈ 0,45 × distance au plus proche, nouvelle détection quand > 1 % des sommets la
+    dépassent) ; préfixe parallèle multi-groupes (le préfixe ne coûte plus que ~0,3 ms par image) ;
   - taille de case sur la moyenne des boîtes des triangles plutôt que la plus grande arête (PSCC,
     Tang et al. I3D 2018) ; culling par cônes de normales pour les zones sans auto-contact possible ;
-  - auto-collision tous les 3 sous-pas pour les grands vêtements (−25 % mesuré, à valider en croisements) ;
+  - une passe d'auto-collision par sous-pas, que les listes rendent abordable (~0,15 ms la passe
+    pour la cape) : à mesurer en croisements ;
   - tissu pincé entre deux parties du corps : « collision flypapering » (Baraff, Witkin, Kass 2003).
 - [x] **Sol** (2026-11) : un vêtement qui tombait traversait le socle (aucune collision : la
   simulation s'arrêtait simplement au bout de sa durée). Le socle est maintenant un cylindre posé
@@ -932,6 +1075,28 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   coup l'allongement qu'XPBD laisse à l'habillage — et coûte 3 à 4 × les balayages remplacés.
   Aller plus loin serait un autre solveur : contacts et frottement dans le système, habillage
   sans XPBD. Mesures : `tools/sim-bench/README.md`.
+  **Précisé (2026-12-16)** : où est l'allongement, et trois hypothèses écartées par la mesure.
+  T-shirt en denim au repos (repli CPU) : le centième d'arêtes le plus étiré (10 à 27 %) est
+  aux épaules (hauteur médiane 0,76 m pour un vêtement qui monte à 0,82), à 71 % entre deux
+  sommets posés sur la peau, à 36 % sur une couture (7 % des arêtes le sont). C'est là que le
+  vêtement porte et que la tension est la plus forte, pas un défaut réparti.
+  - *Contact projeté pendant les balayages* (après chacun des trois premiers, au lieu d'une
+    fois à la fin) — le mécanisme supposé plus haut : p99 10,2 → 10,8 %, contacts 4 × plus
+    chers. Écarté.
+  - *Sommets en appui alourdis* dans les balayages d'étirement et de couture (ils cèdent moins
+    sous la charge qu'ils portent) : à 0,3 × leur masse inverse, p99 10,2 → 8,6 % et pire arête
+    27 → 16,5 %, mais l'allongement passe aux arêtes voisines ; à 0,1, retour à 9,7 % ; à 0,03,
+    instable (375 %). Pas de réglage sûr.
+  - *Frottement sur la peau qui verrouillerait l'allongement de l'habillage* : sans frottement
+    du tout, p99 11,0 % (10,2 avec). Écarté.
+  - *30 sous-pas au lieu de 20 sur le GPU* (une passe d'auto-collision tous les 3 : même
+    cadence), que le gain des listes de candidats paie : sur le GPU, t-shirt au repos 7,4 ms
+    par image (8,7 avant les listes), cape 9,1 (13,3) ; allongement du t-shirt en jersey 0,68 →
+    0,48 % en moyenne, p99 6,3 → 4,6 % ; denim (réglages GPU au banc) 0,71 → 0,50 %, p99 7,3 →
+    5,5 %. Mais la jupe en marche se croise 2 à 4 fois plus (34 à 51 croisements en moyenne
+    contre 11 à 14, 117 à 159 au pire contre 21 à 39, sur trois lancements) et la cape n'y
+    gagne rien (p99 7,8 %). Non retenu ; reste la seule piste à coût connu (l'erreur décroît
+    bien avec le pas), à reprendre avec une passe d'auto-collision par sous-pas.
 
 ## 4. Autres vêtements
 
@@ -1011,8 +1176,16 @@ en place 3D par type dans `lib/garment/place.ts`.
   conservés ; déplacer les sommets le long du gradient de la longueur déchirait le contour).
   Mesures : en marche (9 s, repli CPU) descente de 2,5 cm (denim) et 4,2 cm (jersey), oscillation du
   bassin comprise ; sur le GPU, ceinture rigide à la taille, 10 % : 11 cm plus bas, sur les hanches ;
-  sans ceinture : la jupe tombe. *À faire* : dessiner la ceinture sur le patron et dans les exports
-  (largeur, élastique plus court que la taille) ; image du sélecteur à recapturer.
+  sans ceinture : la jupe tombe. **Dessinée sur le patron et dans les exports** (2026-12-16,
+  `belt.ts` `beltPieces`, `markings.ts` `CutMark`) : sur chaque pièce, une ligne le long des
+  bords qu'elle borde et « CEINTURE · élastique +10 % » ; ces bords prennent une marge de
+  couture ; et une pièce de plus à couper par ceinture (les deux bas de manche : une, ×2) —
+  rigide : une ceinture pliée en deux, 3 cm finis, longueur des bords + 3 cm pour boutonner,
+  à entoiler ; élastique : une coulisse de la longueur des bords et un élastique de 2,5 cm de
+  la même longueur ; froncée : la coulisse et un élastique plus court d'autant (« … plus court
+  que le bord : il fronce »). Largeur fixe (3 cm). Vérifié sur les exports de la jupe et du
+  t-shirt froncé de 20 % au bas (SVG rendus, DXF lus par ezdxf).
+  *À faire* : image du sélecteur à recapturer ; largeur réglable.
 - [x] **Pantalon et short** (2026-12-14, `lib/pattern/trousers.ts`) : homme et femme, deux devants
   et deux dos, cousus entre les jambes (entrejambe, fourche), pinces et ceinture à la taille ;
   jambe redressée, poches plaquées dessinées en volume en 3D (`lib/pattern/pocket.ts`). Placés
@@ -1066,10 +1239,23 @@ en place 3D par type dans `lib/garment/place.ts`.
     coussin trop garni en satin (frottement 0,15) tournait sur lui-même, 6° par seconde, sans
     jamais s'arrêter — les balayages du solveur ne sont pas exempts de couple là où le tissu est
     tendu. Cela arrête la rotation, pas sa cause.
-  *Limites* : l'ouverture pour retourner et garnir n'est pas tracée ; une lingette a deux faces
+  **Ouverture de retournement** (2026-12-16, `lib/pattern/opening.ts`) : tracée sur les deux
+  faces d'un objet cousu tout autour (ni glissière, ni bord libre) — sur le tronçon le plus droit
+  du contour, le plus bas à égalité (le bas d'un coussin), 10 cm (4 po), un sixième du tour au
+  plus (lingette) : crans aux deux bouts, ligne et « OUVERTURE 10 cm · NE PAS COUDRE » sur la
+  découpe et les exports, pointillé dans l'éditeur 2D ; l'ordre de montage dit de la laisser
+  entre ses crans. Pas simulée (l'objet 3D est cousu fermé).
+  **Au banc** (`npm run bench`, scénarios « object: ») : coussin jersey ouate (41,1 × 41,0 ×
+  12,1 cm, repos à 3,8 s), coussin denim balles d'épeautre à 120 % (42,2 × 41,8 × 14,1, p99
+  22 %), coussin rond satin plumes (37,4 × 8,0), cœur jersey mousse (36,9 × 34,3 × 9,5),
+  lingette lin. Mesures du corps sautées, taille finale au budget (`height`, `width`).
+  *Constaté* : la lingette ne se pose jamais (115 croisements du début à la fin, 16 mm/s,
+  auto-collision 40 ms par image sur le CPU) : ses deux faces, à 3 cm l'une de l'autre et
+  cousues, se traversent en se refermant.
+  *Limites* : une lingette a deux faces
   du même tissu ; un objet ne se copie pas en dessin et l'assistant ne sait pas en dessiner
   d'autres (les pièces d'un dessin se posent sur le corps) ni choisir la garniture ; pas d'image
-  dans le sélecteur (un pictogramme) ; pas de scénario dans `tools/sim-bench` ; l'encoche du cœur
+  dans le sélecteur (un pictogramme) ; l'encoche du cœur
   et les coins d'un tissé raide trop garni montrent 25 à 30 % d'étirement, le résidu connu du
   solveur. *Ensuite* : le sac banane (porté, garni : il lui faut une pièce cousue sur une ligne
   à l'intérieur d'une autre, que le patron ne sait pas dire).
@@ -1158,13 +1344,13 @@ plus tard. **Effort** : S (jours), M (1 à 2 semaines), L (plusieurs semaines, r
 | Blocs de base paramétriques, « Pattern Drafter » depuis des mesures | Oui : 16 modèles sur 5 blocs (t-shirt, cape, jupe, pantalon, objets), tracés sur les mesures du mannequin | Pas de chemise, veste, robe à découpes, col, manche montée à poignet |
 | Édition de points et courbes de Bézier | Oui (`PatternEditor`, modifications paramétriques qui survivent à la morphologie) | — |
 | Dessin libre de pièces, lignes ouvertes | Oui (`free.ts`) pour les pièces fermées | Pas de **lignes internes** libres |
-| **Pinces** (angle, forme, sens de repli) | Dans les tracés jupe et pantalon seulement | Pas d'outil pince dans l'éditeur, ni de pivot de pince |
-| **Lignes internes** : plis, pli creux, fronces, ligne de repassage, surpiqûre | Fronces simulées dans certains assemblages | Pas d'outil générique ; plis et fronces non dessinables |
+| **Pinces** (angle, forme, sens de repli) | Outil « Pince » de l'éditeur (bord, ouverture, longueur, pointe, sens) | Pas de pince intérieure ni de pivot de pince |
+| **Lignes internes** : plis, pli creux, fronces, ligne de repassage, surpiqûre | Outils « Pli » (couché, creux, piqué) et « Fronces » ; lignes sur les exports | Pas de ligne de repassage ni de surpiqûre libres |
 | Marges, crans, droit-fil | Oui (`markings.ts`), coins d'ourlet en miroir | Crans de position sur lignes internes (lignes internes : étape 4) |
 | **Gradation** multi-tailles, POM, tableau de mesures | Non : une taille, celle du mannequin | Volontaire (sur mesure) ; utile seulement pour publier un patron |
 | Mètre / mesure de longueurs de couture, comparaison de coutures | Longueurs de coutures comparées dans l'éditeur | Pas de **mètre ruban** sur le vêtement 3D ni de mesure d'aisance |
 | Import DXF / PLT, export DXF AAMA | Import et export DXF AAMA, PDF tuilé, SVG | PLT (peu utile aux amateurs) ; ASTM : § 1, Export du patron |
-| Stylo 3D, croquis sur l'avatar, aplatissement en patron | L'assistant reproduit un croquis 2D envoyé | Pas de dessin **sur le mannequin 3D** : voir § 8.3 |
+| Stylo 3D, croquis sur l'avatar, aplatissement en patron | L'assistant reproduit un croquis 2D envoyé | Pas de dessin sur le mannequin 3D : non retenu (§ 8.2) |
 
 #### 8.1.2 Construction 3D, fournitures
 
@@ -1223,8 +1409,8 @@ plus tard. **Effort** : S (jours), M (1 à 2 semaines), L (plusieurs semaines, r
 ### 8.2 Étapes priorisées
 
 Ordre : valeur pour l'amateur d'abord, à effort égal le moins cher. Chaque étape est livrable seule.
-Les deux grands chantiers « dessiner sur le corps » et « coudre directement » sont détaillés aux
-§ 8.3 et § 8.4 ; leurs étapes sont reprises ici à leur rang.
+Le chantier « coudre directement » est détaillé au § 8.4 ; ses étapes sont reprises ici à leur
+rang.
 
 #### Vague 1 — voir si ça va, coudre plus facilement
 
@@ -1255,24 +1441,21 @@ Les deux grands chantiers « dessiner sur le corps » et « coudre directement �
 3. **Coudre directement, premier lot** (§ 8.4, C1 à C4) — ★★★ / S→M.
    Coudre en cliquant sur le vêtement 3D, fils de couture visibles, couture vrillée détectée et
    redressée seule, longueurs et embu en couleur.
-4. **Lignes internes dans l'éditeur 2D : pinces, plis, fronces** — ★★★ / M.
+4. ~~**Lignes internes dans l'éditeur 2D : pinces, plis, fronces**~~ — fait (2026-12, § 2 « Pinces, plis et fronces »).
    Outil « pince » (deux jambes, pointe, sens de repli ; fermée à la couture pour la 3D, tracée
    ouverte sur le patron coupé avec ses crans), « pli » (couché, creux, piqué sur une longueur),
    « fronces » (longueur de départ → longueur d'arrivée). Une pince se simule comme une couture
-   interne. Rend possibles robe cintrée, jupe froncée, pantalon à plis. Les pinces suggérées par
-   l'aplatissement (§ 8.3, D4) s'en servent. *Banc physique après.*
+   interne. Rend possibles robe cintrée, jupe froncée, pantalon à plis. *Banc physique après.*
 5. **Coudre directement, second lot** (§ 8.4, C5 et C6) — ★★★ / M.
    Coutures partielles et 1:N par glisser, coutures proposées automatiquement.
 
 #### Vague 2 — dessiner son vêtement sur le corps
 
-6. **Tracer une découpe sur le vêtement porté** (§ 8.3, D1) — ★★★ / M.
-7. **Stylo 3D sur le mannequin** (§ 8.3, D2) — ★★ / M.
-8. **Aplatir des zones du corps en pièces de patron** (§ 8.3, D3) — ★★★ / L.
 9. **Boutons, boutonnières et fermeture à glissière** — ★★★ / M→L.
    Placement le long d'un bord (nombre, espacement, croisure), boutonnières dessinées sur le
    patron et dans l'export, bouton = petit objet rigide cousu ; zip = couture qu'on ouvre ou
    ferme par un curseur. Débloque chemise, veste, braguette. Dessin et export d'abord.
+   **Fait (2026-12-16)** : voir « Fermetures » au § 1.
 10. **Aimant : approcher deux pièces pour les coudre** (§ 8.4, C7) — ★★ / M→L.
 
 #### Vague 3 — préparer et réussir la couture
@@ -1286,7 +1469,6 @@ Les deux grands chantiers « dessiner sur le corps » et « coudre directement �
 14. **Entoilage** — ★★ / S. Propriété d'une pièce ou d'une zone (col, ceinture, parementure).
 15. **Nouveaux blocs : chemise (col, pied de col, poignet, boutonnage) et veste simple** — ★★ / L.
     Dépend de 4 et 9.
-16. **Croquis à main levée sur le mannequin** (§ 8.3, D5) — ★★ / M.
 
 #### Vague 4 — montrer et partager
 
@@ -1299,112 +1481,13 @@ Les deux grands chantiers « dessiner sur le corps » et « coudre directement �
 
 #### Non retenu
 
+Dessin sur le corps (découpe tracée sur le vêtement porté, stylo et crayon 3D sur le mannequin,
+aplatissement des zones en pièces, pinces proposées) : fait puis retiré le 2026-12-16, à la
+demande d'alexis.
+
 Rendu V-Ray, fourrure, toon, MetaHuman, éditeur d'animation, automobile, chaussures, embossage,
 effilochage, NURBS : servent la production industrielle ou le rendu marketing, pas la couture
 d'une pièce chez soi.
-
----
-
-### 8.3 Dessiner un patron sur le corps
-
-#### 8.3.1 Ce que fait CLO
-
-- **Stylo 3D (avatar)** : on clique des points sur le mannequin ; un point noir suit la souris
-  sur la peau ; Ctrl-clic fait un point de courbe ; un clic sur le point de départ ferme la
-  forme. Mode **symétrie** : une ligne pointillée au milieu, chaque point a son reflet de
-  l'autre côté. On peut aussi poser des points dans le vide (guides X/Y/Z, touche D pour la
-  distance au corps, Maj pour des angles de 45°). Les lignes restent sur l'avatar et sont
-  enregistrées avec lui.
-- **Aplatir (Flatten)** : on survole une forme fermée (surlignée), on clique, Entrée : elle
-  devient une pièce, dans la vue 2D et en 3D, en tissu par défaut. **Les pièces voisines sont
-  cousues entre elles automatiquement.**
-- **Croquis sur l'avatar** (CLO 2026.0, « 3D Pencil » dans Marvelous Designer 2026.0) : on
-  dessine à main levée, par glisser, la vue bloquée de face ou de dos, avec une gomme. Le
-  croquis est converti en lignes de stylo 3D modifiables, puis aplati ; dessiner le devant et
-  le dos et aplatir les deux les coud ensemble. L'éditeur le présente comme un point de départ,
-  pas un vêtement en un clic.
-- **Limites signalées** par les tutoriels : une zone doit être bien fermée, sinon l'aplatissement
-  échoue ; une ligne trop près de la peau s'y enfonce ; la pièce aplatie reste à reprendre
-  (courbes, longueurs de couture, droit-fil, aisance).
-
-#### 8.3.2 Ce que Couture a déjà pour le faire
-
-- **Viser le corps** : `raycast` de `lib/viewer/ClothGrab.ts` touche déjà la peau
-  (`PickMesh` du corps) ; `EmbroideryDecal` s'en sert pour poser une broderie.
-- **Distance au corps et normale** : `BodySdf` (`lib/sim/bodySdf.ts`) donne la distance signée
-  et `gradient()` la direction vers l'extérieur, de quoi coller une ligne à la peau ou la
-  décoller d'une aisance donnée.
-- **Un corps à topologie fixe** : Anny (`lib/avatar/anny.ts`) est une base + des déformations sur
-  les mêmes sommets. Une ligne retenue en (triangle, coordonnées barycentriques) **suit le corps
-  quand on change la morphologie** : le dessin reste paramétrique, comme les patrons du catalogue.
-- **Bras écartés** : `armIK.ts` peut lever les bras le temps du dessin (sous le bras est caché
-  bras le long du corps).
-- **Du vêtement vers le patron** : chaque sommet du maillage simulé garde ses coordonnées 2D de
-  pièce (`meshPattern`), et `PatternOverlay` trace déjà les bords du patron sur le vêtement et
-  repère le bord visé en 3D.
-- **Le patron libre** (`lib/pattern/free.ts`) reçoit des pièces dessinées : points, bords courbes
-  (`shapeOf` met n'importe quelle courbe en forme de bord), coutures bord à bord avec leur sens
-  calculé, pièces symétriques coupées au pli, et toute la suite (maillage, simulation, marges,
-  exports, plan de coupe, ordre de montage) ne fait pas de différence.
-
-Ce qui manque : tracer sur une surface, découper une surface en zones, aplatir une zone, et
-poser une pièce là où elle a été dessinée plutôt que sur le cylindre de sa zone (`place.ts`).
-
-#### 8.3.3 Étapes
-
-**D1. Tracer une découpe sur le vêtement porté** — ★★★ / M. Le plus utile et le moins risqué.
-On dessine une ligne sur le vêtement simulé (une découpe princesse, un empiècement, une
-poche passepoilée plus tard) ; chaque point visé tombe dans un triangle du maillage, donc
-en un point de la pièce 2D. La pièce est coupée en deux le long de cette ligne dans le patron
-libre, et les deux bords neufs sont cousus l'un à l'autre. Le vêtement ne change pas d'allure ;
-on peut ensuite écarter les deux bords pour cintrer. Si le vêtement vient du catalogue, il est
-d'abord copié en dessin (« copier le vêtement porté » existe). *À écrire* : couper un
-`FreePiece` par une polyligne (deux points neufs sur le contour, deux pièces), mettre la ligne
-en courbe (`shapeOf`).
-
-**D2. Stylo 3D sur le mannequin** — ★★ / M.
-Outil « Tracer sur le corps » : clic = point posé sur la peau, Maj-clic = point de courbe,
-clic sur le premier point ou Entrée = fin. Entre deux points, la ligne suit la peau : le segment
-est échantillonné tous les 5 mm et chaque échantillon ramené sur la surface par le champ de
-distance (quelques pas de Newton le long de `gradient`). **Symétrie** activée par défaut :
-reflet en x, reprojeté sur la peau. **Aimantation** : aux points et lignes déjà tracés, à la
-ligne milieu devant / dos (x = 0), et aux repères du corps que Couture mesure déjà (ligne
-d'épaule, de poitrine, de taille, de hanches, encolure). Points déplaçables ensuite comme ceux de
-l'éditeur 2D. Lignes gardées en coordonnées du corps (triangle + barycentriques) : elles suivent
-la morphologie. Seul, c'est déjà un outil de repérage (« où tombe ma ligne de taille ? »).
-
-**D3. Aplatir des zones en pièces** — ★★★ / L. Le cœur du chantier.
-1. *Zones* : le maillage du corps est recoupé le long des lignes (un sommet à chaque croisement
-   d'arête, triangles redécoupés) ; les zones sont les groupes de triangles qu'aucune ligne ne
-   sépare. Au survol, la zone s'éclaire ; une zone ouverte (une ligne qui ne rejoint rien) est
-   signalée en rouge à l'endroit du trou, au lieu d'un échec muet.
-2. *Aisance* : chaque zone est poussée hors du corps de son aisance (réglage par zone : près du
-   corps 0 cm, ajusté 2 cm, ample 6 cm), en suivant le champ de distance plutôt que les normales,
-   ce qui évite les replis dans les creux (aisselle, bas du dos). Pour un jersey, aisance
-   négative : la pièce est réduite du pourcentage voulu.
-3. *Aplatissement* : LSCM (moindres carrés conformes, un système linéaire creux, résolu par
-   gradient conjugué en JavaScript : quelques milliers de triangles, une fraction de seconde),
-   puis quelques itérations ARAP (« aussi rigide que possible ») pour que les longueurs soient
-   justes. Droit-fil : la verticale du corps.
-4. *Pièce* : le contour devient un `FreePiece` ; il est coupé en bords aux points où trois lignes
-   se rencontrent ; chaque ligne commune à deux zones devient une **couture**, son sens déjà juste.
-   Une zone traversée par le milieu du corps est symétrique (coupée au pli par ce qui existe).
-5. *Pose* : la pièce est posée là où elle a été dessinée, décollée de son aisance. Il faut un mode
-   de placement de plus dans `place.ts` (positions 3D données par la pièce), le reste de la
-   préparation (`prepare.ts`) ne change pas. Les bords cousus partent déjà l'un contre l'autre.
-*Risques* : aisselle et entrejambe (une zone qui passe dessous s'aplatit mal : découper là) ;
-une zone trop bombée (poitrine, fesses, épaule) ne s'aplatit pas sans déformation, voir D4.
-
-**D4. Pinces suggérées** — ★★ / M, après D3 et l'étape 4 (pinces).
-L'aplatissement dit où le tissu devrait s'étirer ou se froncer pour épouser le corps : carte
-de déformation affichée sur la zone, et au-delà d'un seuil, une **pince proposée** à l'endroit où
-elle absorbe le plus (vers l'apex de poitrine, l'omoplate, la fesse), que l'on accepte ou non.
-C'est ce que fait un patronnier par moulage ; CLO ne le propose pas tel quel.
-
-**D5. Croquis à main levée** — ★★ / M, après D2.
-Comme le crayon 3D : glisser pour dessiner, vue bloquée devant ou dos, gomme. Le trait est
-simplifié (Ramer-Douglas-Peucker) puis ajusté en courbes, et devient des lignes du stylo 3D,
-modifiables. Fonctionne au doigt sur tablette, ce qui convient bien à une application web.
 
 ---
 
@@ -1440,50 +1523,77 @@ modifiables. Fonctionne au doigt sur tablette, ce qui convient bien à une appli
 
 #### 8.4.3 Étapes
 
-**C1. Coudre en 3D** — ★★★ / S.
+**C1. Coudre en 3D** — ★★★ / S. **Fait (2026-12-16).**
 L'outil « Couture » marche aussi sur le vêtement : survol d'un bord = il s'allume ; clic = un
 **fil** élastique part du milieu du bord et suit la souris ; second clic sur un autre bord = cousu,
 et la couture progressive le referme sous les yeux. Échap ou clic dans le vide annule.
 Réutilise `pickEdge` et `addSeam`.
 
-**C2. Fils de couture visibles** — ★★ / S.
+**C2. Fils de couture visibles** — ★★ / S. **Fait (2026-12-16)** : faufils de toutes les coutures
+pendant que le vêtement se coud, puis de la couture survolée et de celle que l'outil prépare.
 Avant et pendant la couture, des fils pointillés relient les points appariés des deux bords
 (un tous les 3 à 5 cm), comme un faufil. Survoler une couture dans la liste fait apparaître ses
 fils. Ils rendent visible ce qui sera cousu à quoi.
 
-**C3. Couture vrillée détectée et redressée** — ★★★ / S.
+**C3. Couture vrillée détectée et redressée** — ★★★ / S. **Fait (2026-12-16)** : une couture faite
+à l'outil (2D ou 3D) prend le sens lu sur le vêtement ; une couture existante qui vrille est
+repérée là où les pièces sont posées (sens des deux bords, vus de part et d'autre de l'écart qui
+les sépare : la somme des distances ne tranche pas quand devant et dos sont posés à quelques
+centimètres), fils en rouge et bouton « vrille » qui l'inverse dans la liste.
 Une couture dans le mauvais sens se voit : ses fils se croisent. On compare, en 3D, la somme des
 écarts entre points appariés dans un sens et dans l'autre ; si l'autre sens est nettement plus
 court, la couture est inversée d'elle-même (ou proposée, fils en rouge). Le bouton « inverser »
 devient l'exception.
 
-**C4. Longueurs et embu en couleur** — ★★ / S.
+**C4. Longueurs et embu en couleur** — ★★ / S. **Fait (2026-12-16)** : l'étiquette suit le pointeur en 2D
+comme en 3D ; dans la liste, l'écart d'une couture d'un patron dessiné prend la même couleur,
+et un bouton « ajuster » fait reculer le dernier point du bord le plus long (`trimEdge`) ;
+laissé tel quel, l'écart est réparti en embu par la simulation.
 Pendant qu'on choisit le second bord, l'écart de longueur s'affiche près du curseur : vert sous
 3 mm, orange dans la plage d'un embu normal (tête de manche 1 à 3 cm plus longue que
 l'emmanchure), rouge au-delà. Sur une couture rouge, deux propositions : « répartir en embu »
 ou « ajuster le bord le plus long » (son dernier point recule de l'écart).
 
-**C5. Couture partielle et 1:N par glisser** — ★★★ / M.
+**C5. Couture partielle et 1:N par glisser** — ★★★ / M. **1:N fait (2026-12-16)** : avec l'outil
+« Couture », Maj-clic ajoute des bords en face du premier (en 2D comme sur le vêtement), puis un
+clic sans Maj ou Entrée coud : le premier bord est coupé en parts proportionnelles (`splitEdge`),
+dans l'ordre où les bords se suivent le long de lui sur le vêtement, chacune dans le bon sens.
+**Couture partielle faite (2026-12-16)** : glisser le long d'un bord (2D ou 3D) en choisit un
+morceau, aimanté aux extrémités du bord, au demi-centimètre et à la longueur du premier bord
+(1,5 cm près) ; longueur affichée près du curseur ; le morceau n'est découpé (`splitEdge`) qu'au
+moment de coudre, pour que le vêtement ne se recouse pas entre les deux choix.
 Appuyer sur un bord et glisser le long de lui choisit un morceau (aimanté aux points, aux crans,
 au centimètre ; longueur affichée en direct). Côté second bord, un repère montre où tombe la même
 longueur, et le curseur s'y aimante. Maj-clic enchaîne plusieurs bords en face d'un seul (une
 ceinture cousue au devant et au dos) : le bord unique est coupé aux bonnes proportions. Tout se
 fait par `insertPoint` puis des coutures bord à bord.
 
-**C6. Coutures proposées** — ★★ / M.
+**C6. Coutures proposées** — ★★ / M. **Fait (2026-12-16)** : les bords libres sont appariés là où
+les pièces sont posées (longueurs à 15 % près, distance moyenne entre points appariés ≤ 20 % de
+la longueur : côtés 0, dessous de manche 0,15, emmanchures devant/dos 0,3) et les épaules par
+leur dessin (devant/dos, même côté, à 10 cm de la ligne d'épaule) ; jamais un bord qui traverse
+le milieu de sa pièce (bas, encolure, taille, tête de manche). Fils gris, liste « Coutures
+proposées » avec « Tout coudre » ou une à une. Testé : un t-shirt importé sans coutures reçoit
+ses 6 coutures (côtés, épaules, dessous de manche), aucune vrillée.
 Pour un patron dessiné : chaque bord libre cherche un partenaire selon la longueur, la
 proximité de ses extrémités une fois posé autour du corps, et des règles simples (côté devant ↔
 côté dos, épaule ↔ épaule, dessous de manche ↔ lui-même). Les propositions s'affichent en fils
-gris ; « tout coudre » ou une par une. Pour les pièces aplaties depuis le corps (§ 8.3, D3), les
-coutures sont exactes et n'ont pas besoin de cette étape.
+gris ; « tout coudre » ou une par une.
 
-**C7. Aimant** — ★★ / M→L.
+**C7. Aimant** — ★★ / M→L. **Fait en partie (2026-12-16)** : sans mode placement à part ; en
+tenant le tissu (la saisie existante), un bord libre de la pièce tenue amené à moins de 5 cm en
+moyenne d'un bord libre de longueur voisine (20 %) se faufile en aperçu, et lâcher coud. Les
+paires déjà proches quand on a saisi le tissu sont ignorées (pas de couture par accident). Reste
+le déplacement des pièces encore à plat avant la couture.
 Un mode « placement » où les pièces, encore à plat, se déplacent à la main autour du mannequin
 (la saisie du tissu existe déjà). Quand un bord libre arrive près d'un bord libre d'une autre
 pièce, de longueur voisine, ses fils apparaissent en aperçu ; relâcher coud. Le plus ludique,
 et aussi le placement manuel qui manque aujourd'hui (une pièce mal posée par sa zone).
 
-**C8. Rejouer le montage** — ★★ / S.
+**C8. Rejouer le montage** — ★★ / S. **Fait (2026-12-16)** : bouton « Monter pas à pas » dans
+la liste des coutures ; chaque étape recoud le vêtement avec les coutures des étapes jusque-là
+(`seamStages` de `assembly.ts`), le texte de l'étape s'affiche et ses coutures sont faufilées.
+Sans toucher au solveur : chaque étape repart des pièces posées.
 Un bouton « Monter pas à pas » : les coutures se ferment dans l'ordre de `assembly.ts`, une étape
 à la fois, avec son texte (« 3. Coudre les épaules »). Pédagogique, et c'est le pas à pas de la
 fiche de fournitures (étape 11).
@@ -1494,16 +1604,12 @@ fiche de fournitures (étape 11).
 
 1. **Mètre ruban et aisance** (S) : gain immédiat, peu de risque.
 2. **Coudre en 3D avec fils visibles et coutures vrillées redressées** (§ 8.4, C1 à C3, S) : rend
-   le patron libre agréable, et sert ensuite au dessin sur le corps.
+   le patron libre agréable.
 3. **Carte d'ajustement « Serrage »** avec seuil par tissu (S→M).
-4. **Tracer une découpe sur le vêtement porté** (§ 8.3, D1, M) : premier pas concret du dessin
-   sur le corps, avec peu de risque technique.
-5. **Pinces, plis et fronces dans l'éditeur 2D** (M) : nécessaires aux vêtements cintrés, et
-   aux pinces que l'aplatissement proposera.
+5. ~~**Pinces, plis et fronces dans l'éditeur 2D**~~ (fait, 2026-12) : nécessaires aux vêtements cintrés.
 
-Ensuite : stylo 3D (D2) puis aplatissement (D3), le plus gros morceau. Il vaut mieux le faire
-après C1 à C6, qu'il réutilise. Tout ce qui touche la simulation (pinces, aplatissement,
-placement) : banc physique (`npm run bench:check`) après chaque étape.
+Tout ce qui touche la simulation (pinces, placement) : banc physique (`npm run bench:check`)
+après chaque étape.
 
 ## Repères techniques
 

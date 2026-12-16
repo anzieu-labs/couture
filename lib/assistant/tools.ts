@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LOCAL_CHANGE_LABELS, MORPHOLOGY_SLIDERS } from "../avatar/morphology";
+import { formatAge, LOCAL_CHANGE_LABELS, MORPHOLOGY_SLIDERS } from "../avatar/morphology";
 import { CADENCE, RUN_CADENCE } from "../avatar/motion";
 import { BELT_STRETCH } from "../pattern/belt";
 import { POCKET, POCKET_SIZE } from "../pattern/pocket";
@@ -36,6 +36,7 @@ export const assistantInputs = {
     muscle: z.number().optional(),
     cupsize: z.number().optional(),
     firmness: z.number().optional(),
+    pregnancyMonths: z.number().optional(),
   }),
   setGirths: z.object({
     bust: z.number().nullable().optional(),
@@ -90,7 +91,7 @@ const F = TEXTILE_FIELDS;
 /** The tools as the model is given them: no `execute` — the page runs them. */
 export const assistantTools = {
   setMorphology: {
-    description: `Set the mannequin's overall build. Only the fields given change. statureCm ${slider("statureCm").min}–${slider("statureCm").max}; ageYears ${slider("ageYears").min}–${slider("ageYears").max}; weight (corpulence), muscle, cupsize (bust) and firmness from 0 to 1, 0.5 being average (weight 0 thin, 1 heavy).`,
+    description: `Set the mannequin's overall build. Only the fields given change. statureCm ${slider("statureCm").min}–${slider("statureCm").max}; ageYears ${slider("ageYears").min}–${slider("ageYears").max}; weight (corpulence), muscle, cupsize (bust) and firmness from 0 to 1, 0.5 being average (weight 0 thin, 1 heavy). Children from birth: ageYears may be a fraction (0.5 = 6 months); a child's stature follows its age (the median of the WHO tables, keeping the body's percentile) unless statureCm is given, and its girths follow the children's size charts. pregnancyMonths 0–9 for a woman of 16 or more (0 = not pregnant).`,
     inputSchema: assistantInputs.setMorphology,
   },
   setGirths: {
@@ -118,7 +119,7 @@ export const assistantTools = {
   },
   setGarment: {
     description:
-      "Wear a garment of the catalogue (id) and/or change settings of the garment (params: key and value in cm, as listed for each garment; 0 for a length means automatic). Without id, the settings are those of the garment worn.",
+      "Wear a garment of the catalogue (id) and/or change settings of the garment (params: key and value in cm, as listed for each garment; 0 for a length means automatic). Without id, the settings are those of the garment worn. On a child's body (shorter than about 147 cm) a garment is graded with the body: the settings keep an adult garment's values, and every length of the pattern, the settings included, is scaled down by the child's size (a 21 cm sleeve setting gives about 16 cm at 6 years old).",
     inputSchema: assistantInputs.setGarment,
   },
   drawGarment: {
@@ -168,7 +169,7 @@ export const assistantTools = {
 export interface AssistantState {
   /** The language of the app (the settings): the one the user reads, and the assistant answers in. */
   language?: "fr" | "en" | "es" | "de";
-  morphology: { gender: "homme" | "femme"; statureCm: number; ageYears: number; weight: number; muscle: number; cupsize: number; firmness: number; details: Record<string, number> };
+  morphology: { gender: "homme" | "femme"; statureCm: number; ageYears: number; weight: number; muscle: number; cupsize: number; firmness: number; pregnancyMonths?: number; details: Record<string, number> };
   /** As measured on the mannequin (cm); missing while it is being measured. */
   measures: { stature: number; bust: number; waist: number; hips: number } | null;
   pinnedGirths: { bust?: number; waist?: number; hips?: number };
@@ -183,7 +184,8 @@ export interface AssistantState {
     name: string;
     params: Record<string, number>;
     pieces: { id: string; name: string; edges: { id: string; sewn: boolean; from: [number, number]; to: [number, number] }[] }[];
-    clasps: { a: string; b: string }[];
+    /** A row of buttons or snaps, or a zip (set in the 2D editor), says its kind; a clasp, none. */
+    clasps: { a: string; b: string; kind?: string }[];
     belts: { edge: string; stretch: number }[];
     /** Patch pockets: the piece each is on, the middle of its opening there (cm), its size. */
     pockets?: { piece: string; at: [number, number]; width: number; height: number }[];
@@ -250,6 +252,7 @@ const L = messages({
     automatic: "automatique",
     stature: "stature",
     years: "ans",
+    pregnancy: (n: number) => `enceinte de ${n} mois`,
     weight: "corpulence",
     muscle: "musculature",
     cupsize: "poitrine",
@@ -302,6 +305,7 @@ const L = messages({
     automatic: "automatic",
     stature: "height",
     years: "years old",
+    pregnancy: (n: number) => `${n} months pregnant`,
     weight: "build",
     muscle: "muscle",
     cupsize: "bust",
@@ -354,6 +358,7 @@ const L = messages({
     automatic: "automático",
     stature: "estatura",
     years: "años",
+    pregnancy: (n: number) => `embarazada de ${n} meses`,
     weight: "complexión",
     muscle: "musculatura",
     cupsize: "pecho",
@@ -406,6 +411,7 @@ const L = messages({
     automatic: "automatisch",
     stature: "Höhe",
     years: "Jahre alt",
+    pregnancy: (n: number) => `im ${n}. Monat schwanger`,
     weight: "Statur",
     muscle: "Muskeln",
     cupsize: "Brust",
@@ -472,7 +478,8 @@ export function callLabel(tool: string, input: unknown, output?: unknown): strin
         [
           i?.gender && t.gender[i.gender],
           i?.statureCm !== undefined && `${t.stature} ${cm(i.statureCm)}`,
-          i?.ageYears !== undefined && `${Math.round(i.ageYears)} ${t.years}`,
+          i?.ageYears !== undefined && formatAge(i.ageYears),
+          !!i?.pregnancyMonths && t.pregnancy(i.pregnancyMonths),
           i?.weight !== undefined && `${t.weight} ${Math.round(i.weight * 100)} %`,
           i?.muscle !== undefined && `${t.muscle} ${Math.round(i.muscle * 100)} %`,
           i?.cupsize !== undefined && `${t.cupsize} ${Math.round(i.cupsize * 100)} %`,

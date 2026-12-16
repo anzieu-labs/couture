@@ -7,6 +7,7 @@ import { CAPE, CAPE_CLASPS, capeAutoLength, capeletAutoLength, DEFAULT_CAPE, dra
 import { DEFAULT_SKIRT, draftSkirt, longSkirtAutoLength, SKIRT, SKIRT_BELTS, skirtAutoLength, type SkirtParams, type SkirtStyle } from "./skirt";
 import { DEFAULT_TROUSERS, draftTrousers, hemAuto, kneeAuto, SHORTS, shortsAutoLength, shortsHemAuto, TROUSERS, TROUSERS_BELTS, trousersAutoLength, type TrousersParams, type TrousersStyle } from "./trousers";
 import { DEFAULT_TSHIRT, draftTShirt, dressAutoLength, sleeveAutoLength, TSHIRT, tshirtAutoLength, type TShirtParams, type TShirtStyle } from "./tshirt";
+import { graded } from "./grade";
 import { type Belt, type BodyMeasures, type Clasp, type GarmentKind, type Pattern, type PatternEdits } from "./types";
 
 /**
@@ -495,7 +496,8 @@ export const OBJECTS: GarmentDef[] = [
 /** Every garment — each style in both cuts — then the things that are not worn. */
 export const GARMENTS: GarmentDef[] = [
   ...STYLES.flatMap(({ cuts, id, ...style }) =>
-    CUTS.map((cut): GarmentDef => ({ ...style, ...cuts[cut], features: WORN, id: garmentId(id, cut), style: id, cut, image: `/garments/${id}-${cut}.webp` })),
+    // Graded for a child's body (grade.ts): drafted at an adult's size, brought down to the child's.
+    CUTS.map((cut): GarmentDef => ({ ...style, ...cuts[cut], draft: graded(style.draft), features: WORN, id: garmentId(id, cut), style: id, cut, image: `/garments/${id}-${cut}.webp` })),
   ),
   ...OBJECTS,
 ];

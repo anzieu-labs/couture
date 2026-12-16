@@ -1,12 +1,12 @@
 import * as THREE from "three/webgpu";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import type { AnnyModel, BodyShape, LocalChanges, Phenotype } from "../avatar/anny";
+import { AnnyModel, type BodyShape, type LocalChanges, type Phenotype } from "../avatar/anny";
 import { measureForPattern, type TorsoFrame } from "../avatar/bodyMeasures";
 import { loadAnnyModel } from "../avatar/loadAnny";
 import { measureBody, type BodyMeasurement } from "../avatar/measure";
 import { garmentEase, type Ease } from "../garment/ease";
-import { Animator, CADENCE, MOTION_DELAY, standingBody, type Posture, type Side } from "../avatar/motion";
+import { Animator, CADENCE, MOTION_DELAY, NORMAL_GAIT, standingBody, type Gait, type Posture, type Side } from "../avatar/motion";
 import { BONE_STRIDE, Skeleton, skinVertices, type Vec3 } from "../avatar/skeleton";
 import { GarmentSimulator } from "../garment/GarmentSimulator";
 import { MeshSlicer } from "../geometry/slice";
@@ -23,21 +23,27 @@ import { selectGrab } from "../sim/grab";
 import type { ClothModel } from "../sim/model";
 import { ClothGrab, type PickMesh } from "./ClothGrab";
 import { ClothShell } from "./ClothShell";
-import { shellPieces } from "./shellTopology";
+import { shellPieces, shellValues } from "./shellTopology";
+import { finishLines, type Finish } from "../pattern/finish";
+import { FinishDecal, finishValues } from "./FinishDecal";
 import { materialColor } from "three/tsl";
 import { EmbroideryDecal, type EmbroideryPlacement } from "./EmbroideryDecal";
 import { PocketDecal } from "./PocketDecal";
+import { FastenerDecal } from "./FastenerDecal";
+import type { FastenerDecals } from "../pattern/fastener";
 import { GpuPocketShell, pocketBuffers, pocketGeometry, updatePockets } from "./PocketShell";
 import type { Design } from "../embroidery/pes";
 import type { FitMode } from "./fitMap";
 import { GpuClothShell } from "./GpuClothShell";
 import { HandHandles } from "./HandHandles";
 import { FabricMaterial } from "./FabricMaterial";
-import { PatternOverlay, type EdgeColor } from "./PatternOverlay";
+import { PatternOverlay, type EdgeColor, type SeamProposal } from "./PatternOverlay";
 
 export type ViewPreset = "face" | "profil" | "dos" | "buste" | "objet";
 
 const PLINTH_H = PLINTH.height;
+/** Stature down to which the views fit a body (m): a smaller one — a child — is framed by views scaled down with it. */
+const FRAMED_STATURE = 1.45;
 const VIEWS: Record<ViewPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
   face: { pos: [0, 1.2, 4.5], target: [0, 0.94, 0] },
   profil: { pos: [4.5, 1.2, 0.2], target: [0, 0.94, 0] },
@@ -116,6 +122,8 @@ interface Tween {
 
 /** How long the container must keep its size for the picture to be fitted to it again (ms): longer than a frame, shorter than a glance. */
 const RESIZE_REST = 140;
+/** How much wider than its container the picture is drawn when the container grows while it moves (resize). */
+const GROW_AHEAD = 1.6;
 
 /**
  * Three.js scene: WebGPU renderer (automatic WebGL 2 fallback), studio lighting,
@@ -151,6 +159,18 @@ export class GarmentViewer {
   onPatternEdge?: (key: string | null) => void;
   /** The piece of the pattern under the pointer on the garment changed (its id; null: none). */
   onPatternPiece?: (id: string | null) => void;
+  /** The "Couture" tool is on and an edge was clicked on the garment (PatternOverlay.onSeamPick). */
+  onSeamPick?: (key: string | null, reverse: boolean | null, add: boolean, range: [number, number] | null) => void;
+  /** A stretch of an edge is being chosen on the garment with the "Couture" tool (PatternOverlay.onSeamStretch). */
+  onSeamStretch?: (stretch: { key: string; range: [number, number]; x: number; y: number } | null) => void;
+  /** The "Couture" tool's second edge is pointed at on the garment (PatternOverlay.onSeamAim). */
+  onSeamAim?: (at: { x: number; y: number } | null) => void;
+  /** The cloth was let go with two free edges near each other: to be sewn (PatternOverlay.onMagnet). */
+  onSeamMagnet?: (seam: SeamProposal) => void;
+  /** Seams proposed for the garment just put on (PatternOverlay.onProposals). */
+  onSeamProposals?: (proposals: SeamProposal[]) => void;
+  /** The seams that twist on the garment just put on (PatternOverlay.onTwisted). */
+  onSeamsTwisted?: (seams: ReadonlySet<string>) => void;
   /** The embroidery was dragged on the garment (`done` once released). */
   onEmbroideryPlace?: (placement: EmbroideryPlacement, done: boolean) => void;
 
@@ -167,12 +187,20 @@ export class GarmentViewer {
   private readonly embroidery: EmbroideryDecal;
   /** Patch pockets, drawn on the cloth (PocketDecal.ts). */
   private readonly pockets = new PocketDecal();
+  /** The free edges' finishes drawn on the cloth (FinishDecal.ts): as chosen, and the garment's geometry they are told to. */
+  private readonly finishDecal = new FinishDecal();
+  private finishChoice: { finishes: readonly Finish[]; hem: number } = { finishes: [], hem: 2.5 };
+  private finished: { attributes: { at: THREE.BufferAttribute; kind: THREE.BufferAttribute }; g: GarmentGeometry; pattern: Pattern | null } | null = null;
+  /** Buttons and zips, drawn on the cloth (FastenerDecal.ts). */
+  private readonly fasteners = new FastenerDecal();
   /** Pattern coordinates of the garment on screen (its UVs), for placing the embroidery. */
   private garmentRest: Float32Array | null = null;
   /** An embroidery is shown and waits for cloth under the middle of the view to be placed on. */
   private embroideryUnplaced = false;
   /** Pattern of the latest garment asked for: the one on screen once its mesh arrives. */
   private dressing: Pattern | null = null;
+  /** The pattern whose free edges are finished: the whole garment, also while it is sewn step by step. */
+  private finishing: Pattern | null = null;
   private cursor = "";
   private readonly bodyGeo = new THREE.BufferGeometry();
   private readonly body: THREE.Mesh;
@@ -207,6 +235,10 @@ export class GarmentViewer {
   private cpuBones: Float32Array | null = null;
   private slicer: MeshSlicer | null = null;
   private tween: Tween | null = null;
+  /** Scale of the views for the body shown (setBody): 1 for an adult. */
+  private viewScale = 1;
+  /** What the morphology shown changes in the walk (setBody). */
+  private gait: Gait = NORMAL_GAIT;
   private lastFrameTime = 0;
 
   static async create(container: HTMLElement): Promise<GarmentViewer> {
@@ -267,7 +299,8 @@ export class GarmentViewer {
     const skin = () => (this.body.visible ? { positions: this.bodyGeo.getAttribute("position").array, triangles: anny.indices } : null);
     // Before the pattern overlay and the cloth's hold: a press on the embroidery moves it.
     this.embroidery = new EmbroideryDecal(this.camera, renderer.domElement, this.figure, this.controls, () => this.pickable(), skin, () => this.garmentRest);
-    this.embroidery.onPlace = (p, done) => {
+    this.embroidery.onPlace = (shown, done) => {
+      const p = this.scalePlacement(shown, 1 / this.patternScale);
       if (done) this.embroideryPlacement = p;
       this.onEmbroideryPlace?.(p, done);
     };
@@ -277,6 +310,12 @@ export class GarmentViewer {
     this.overlay.onFocus = (key) => this.onPatternFocus?.(key);
     this.overlay.onEdge = (key) => this.onPatternEdge?.(key);
     this.overlay.onPiece = (id) => this.onPatternPiece?.(id);
+    this.overlay.onSeamPick = (key, reverse, add, range) => this.onSeamPick?.(key, reverse, add, range);
+    this.overlay.onSeamStretch = (stretch) => this.onSeamStretch?.(stretch);
+    this.overlay.onProposals = (proposals) => this.onSeamProposals?.(proposals);
+    this.overlay.onMagnet = (seam) => this.onSeamMagnet?.(seam);
+    this.overlay.onTwisted = (seams) => this.onSeamsTwisted?.(seams);
+    this.overlay.onSeamAim = (at) => this.onSeamAim?.(at);
     this.grabber = new ClothGrab(this.camera, renderer.domElement, this.figure, this.controls, () => this.pickable(), skin);
     this.grabber.onStart = (triangle, point) => this.startGrab(triangle, point);
     this.grabber.onMove = (target) => {
@@ -292,7 +331,7 @@ export class GarmentViewer {
     };
 
     this.fabric = new FabricMaterial(renderer.getMaxAnisotropy());
-    this.embroidery.apply(this.fabric.material, this.pockets.color(materialColor.rgb));
+    this.embroidery.apply(this.fabric.material, this.fasteners.color(this.pockets.color(this.finishDecal.color(materialColor.rgb))));
     this.simulator = new GarmentSimulator({
       onMesh: (m) => this.showCpuGarment(m),
       onModel: (m) => this.startGpuGarment(m, m.model, m.sdf),
@@ -314,7 +353,8 @@ export class GarmentViewer {
   // --- Body -----------------------------------------------------------------
 
   /** Recomputes the mannequin for a morphology and stands it on the plinth. */
-  setBody(phenotype: Phenotype, localChanges: LocalChanges = {}) {
+  setBody(phenotype: Phenotype, localChanges: LocalChanges = {}, gait: Gait = NORMAL_GAIT) {
+    this.gait = gait;
     const attr = this.bodyGeo.getAttribute("position") as THREE.BufferAttribute;
     const normals = this.bodyGeo.getAttribute("normal") as THREE.BufferAttribute;
     const shape = this.anny.compute(phenotype, localChanges, this.restPositions);
@@ -326,6 +366,14 @@ export class GarmentViewer {
     this.restNormals.set(normals.array as Float32Array);
     this.shape = shape;
     this.slicer = null;
+    // A child is framed as an adult is: the views shrink with the body, and the camera follows when it changes size.
+    const scale = Math.min(1, Math.max(0.3, AnnyModel.stature(shape.positions) / FRAMED_STATURE));
+    if (Math.abs(scale - this.viewScale) > 0.04) {
+      const old = this.viewScale, target = this.controls.target, offset = this.camera.position.clone().sub(target);
+      this.viewScale = scale;
+      const y = PLINTH_H + ((target.y - PLINTH_H) * scale) / old;
+      this.moveTo(offset.multiplyScalar(scale / old).add(new THREE.Vector3(target.x, y, target.z)).toArray(), [target.x, y, target.z]);
+    }
 
     const { labels, parents } = this.anny.meta.bones;
     this.skeleton = new Skeleton(labels, parents, shape.joints, shape.positions, this.anny.skin);
@@ -333,6 +381,8 @@ export class GarmentViewer {
       this.animator.skeleton = this.skeleton;
       this.animator.restore(this.clock);
     } else this.animator = new Animator(this.skeleton);
+    // The steps and the cadence follow the legs and the morphology (motion.ts).
+    this.animator.setGait(gait, this.clock);
     // Shown standing (arms along the body), never in the rest pose.
     this.stand = standingBody(this.animator, { positions: shape.positions, normals: this.restNormals, joints: shape.joints }, this.anny.skin);
     (attr.array as Float32Array).set(this.stand.positions);
@@ -341,6 +391,7 @@ export class GarmentViewer {
     this.bodyGeo.computeBoundingSphere();
     this.posed = false;
   }
+
 
   /** Poses the rendered body by bone transforms from the standing pose (null: standing still). */
   private poseBody(bones: Float32Array | null) {
@@ -373,6 +424,11 @@ export class GarmentViewer {
     if (posture !== "standing") this.walkWanted = false;
     this.animator.setPosture(posture, this.clock);
     if (this.garment?.cpu) this.simulator.motion({ posture });
+  }
+
+  /** What the cadence set (an adult's) is multiplied by for the body shown (motion.ts: its legs, its gait). */
+  get cadenceScale(): number {
+    return this.animator.cadenceScale;
   }
 
   /** Walking cadence (steps per minute). */
@@ -473,9 +529,10 @@ export class GarmentViewer {
   // --- Garment --------------------------------------------------------------
 
   /** Sews and drapes a pattern on the current mannequin (in a worker). */
-  dress(pattern: Pattern, torso: TorsoFrame, cloth: Partial<ClothParams> = {}) {
+  dress(pattern: Pattern, torso: TorsoFrame, cloth: Partial<ClothParams> = {}, finishing: Pattern = pattern) {
     if (!this.shape) return;
     this.dressing = pattern;
+    this.finishing = finishing;
     // The new garment is placed on the body standing still: ease back to that meanwhile.
     this.animator.fadeToRest(this.clock);
     const { labels, parents } = this.anny.meta.bones;
@@ -492,7 +549,7 @@ export class GarmentViewer {
         skin: this.anny.skin,
         rig: { labels, parents },
       },
-      motion: { walking: this.walkWanted, cadence: this.cadence, hands: this.animator.handTargets, posture: this.posture },
+      motion: { walking: this.walkWanted, cadence: this.cadence, hands: this.animator.handTargets, posture: this.posture, gait: this.gait },
     });
     this.onSimProgress?.(0);
   }
@@ -532,6 +589,31 @@ export class GarmentViewer {
     this.overlay.setPieces(pieces);
   }
 
+  /** The 2D editor's "Couture" tool, on the garment too (null: off); `from`: its first edge (`piece/edge`), once chosen. */
+  setSeamTool(tool: { from: string | null; more?: readonly string[] } | null) {
+    this.overlay.setSeamTool(tool);
+  }
+
+  /** How edge `b` is best sewn to edge `a` (`piece/edge`) as they lie on the garment now: against its direction or along it; null if they are not on it. */
+  /** One edge sewn to several, as they lie on the garment (PatternOverlay.seamPlan). */
+  seamPlan(a: string, bs: string[]): { b: string; reverse: boolean }[] | null {
+    return this.overlay.seamPlan(a, bs);
+  }
+
+  orientSeam(a: string, b: string, ra?: [number, number] | null, rb?: [number, number] | null): boolean | null {
+    return this.overlay.orientation(a, b, ra, rb);
+  }
+
+  /** The seams proposed shown on the garment, in grey basting threads. */
+  setSeamProposals(proposals: readonly SeamProposal[]) {
+    this.overlay.setProposals(proposals);
+  }
+
+  /** The seams shown as twisting on the garment (their ids), their basting threads in red. */
+  setTwistedSeams(seams: ReadonlySet<string>) {
+    this.overlay.setTwisted(seams);
+  }
+
   /** The new garment on screen, for the overlay: drawn on it once it has fallen into its drape. */
   private overlayGarment(g: GarmentGeometry) {
     this.overlay.hold(true);
@@ -557,16 +639,18 @@ export class GarmentViewer {
       g.gpu.solver.setGrab(patch, point);
       g.gpu.done = false; // wakes the simulation up
     } else this.simulator.grab({ start: { triangle, point } });
+    this.overlay.takenAt(triangle); // the magnet sews an edge of the piece held
     return true;
   }
 
   /**
    * GPU mode: keeps the positions known on this side up to date (read back: a few frames late
-   * while the cloth moves) — for picking, and every frame for the pattern drawn on the garment.
+   * while the cloth moves) — for picking, and every frame for the pattern drawn on the garment
+   * (its basting threads even while it is being sewn).
    */
   private refreshPick(g: Garment, now: number) {
     const gpu = g.gpu;
-    const drawn = this.overlay.visible;
+    const drawn = this.overlay.following;
     if (!gpu || (this.grabber.holding && !drawn)) return;
     const time = gpu.solver.time;
     if (time === gpu.readTime || (!drawn && (time < g.grabFrom || now - gpu.readAt < PICK_REFRESH))) return;
@@ -638,7 +722,7 @@ export class GarmentViewer {
    */
   setEmbroideryPlacement(placement: EmbroideryPlacement | null) {
     this.embroideryPlacement = placement;
-    if (!this.embroidery.dragging) this.embroidery.setPlacement(placement);
+    if (!this.embroidery.dragging) this.embroidery.setPlacement(placement && this.scalePlacement(placement, this.patternScale));
     this.embroideryUnplaced = this.embroidery.hasDesign && !placement;
   }
   private embroideryPlacement: EmbroideryPlacement | null = null;
@@ -653,6 +737,38 @@ export class GarmentViewer {
     this.garmentPieces = { piece: g.piece, ids: g.pieceIds };
     this.embroidery.setPieces(this.garmentPieces);
     this.pockets.setPieces(g.pieceIds);
+    this.fasteners.setPieces(g.pieceIds);
+    // The pattern being dressed is this mesh's: the simulator drops the meshes of the requests before the latest (GarmentSimulator.ts).
+    const pattern = this.finishing;
+    const values = this.finishArrays(g, pattern);
+    const attributes = { at: new THREE.BufferAttribute(values.at, 4), kind: new THREE.BufferAttribute(values.kind, 4) };
+    geometry.setAttribute("finish", attributes.at);
+    geometry.setAttribute("finishKind", attributes.kind);
+    // Kept for the garment shown last (the one it replaces is taken off after: its finishes are not drawn again).
+    this.finished = { attributes, g, pattern };
+  }
+
+  /** The finish attributes of the garment's solid (FinishDecal.ts finishValues), for the finishes chosen. */
+  private finishArrays(g: GarmentGeometry, pattern: Pattern | null): { at: Float32Array; kind: Float32Array } {
+    const lines = pattern ? finishLines(pattern, this.finishChoice.finishes, this.finishChoice.hem) : [];
+    const v = finishValues(g.rest, g.piece, g.pieceIds, lines);
+    return { at: shellValues(g.rest, g.triangles, v.at, 4), kind: shellValues(g.rest, g.triangles, v.kind, 4) };
+  }
+
+  /**
+   * How the free edges are finished (lib/pattern/finish.ts: the finishes chosen, the others each
+   * edge's default) and the hem allowance (cm) a turned hem is stitched at: drawn on the cloth.
+   */
+  setFinishes(finishes: readonly Finish[], hem: number) {
+    const was = this.finishChoice;
+    if (was.hem === hem && was.finishes.length === finishes.length && was.finishes.every((f, i) => f.piece === finishes[i].piece && f.edge === finishes[i].edge && f.kind === finishes[i].kind)) return;
+    this.finishChoice = { finishes, hem };
+    const f = this.finished;
+    if (!f) return;
+    const values = this.finishArrays(f.g, f.pattern);
+    (f.attributes.at.array as Float32Array).set(values.at);
+    (f.attributes.kind.array as Float32Array).set(values.kind);
+    f.attributes.at.needsUpdate = f.attributes.kind.needsUpdate = true;
   }
   private garmentPieces: { piece: Uint8Array; ids: string[] } | null = null;
 
@@ -660,10 +776,31 @@ export class GarmentViewer {
     const at = this.embroidery.centerOfView();
     if (!at) return;
     this.embroideryUnplaced = false;
-    const placement = { center: at.center, piece: at.piece, angle: 0 };
+    const shown = { center: at.center, piece: at.piece, angle: 0 };
+    const placement = this.scalePlacement(shown, 1 / this.patternScale);
     this.embroideryPlacement = placement;
-    this.embroidery.setPlacement(placement);
+    this.embroidery.setPlacement(shown);
     this.onEmbroideryPlace?.(placement, true);
+  }
+
+  /**
+   * The pattern's grading (lib/pattern/grade.ts: 1 for an adult, less on a child): the
+   * embroidery's place is kept as on the adult's pattern, and shown where it falls on the
+   * child's — the design itself keeps its size, the stitches being what the machine sews.
+   */
+  setPatternScale(scale: number) {
+    if (!(scale > 0) || scale === this.patternScale) return;
+    this.patternScale = scale;
+    if (this.embroideryPlacement && !this.embroidery.dragging) this.embroidery.setPlacement(this.scalePlacement(this.embroideryPlacement, scale));
+  }
+  private patternScale = 1;
+  private scalePlacement(p: EmbroideryPlacement, k: number): EmbroideryPlacement {
+    return k === 1 ? p : { ...p, center: [p.center[0] * k, p.center[1] * k] };
+  }
+
+  /** The buttons and zips to draw on the garment (pattern coordinates, cm; lib/pattern/fastener.ts fastenerDecals). */
+  setFasteners(decals: FastenerDecals) {
+    this.fasteners.setFasteners(decals);
   }
 
   /** The patch pockets to draw on the garment (pattern coordinates, cm; lib/pattern/pocket.ts): in relief over the cloth, their topstitching drawn on them. */
@@ -894,7 +1031,11 @@ export class GarmentViewer {
 
   /** Smoothly orbits the camera to a preset view. */
   goTo(view: ViewPreset) {
-    this.moveTo(VIEWS[view].pos, VIEWS[view].target);
+    const { pos, target } = VIEWS[view];
+    if (view === "objet" || this.viewScale === 1) return this.moveTo(pos, target);
+    // Scaled about the top of the plinth, the body standing on it (setBody).
+    const k = this.viewScale, at = (p: readonly [number, number, number]) => [p[0] * k, PLINTH_H + (p[1] - PLINTH_H) * k, p[2] * k] as const;
+    this.moveTo(at(pos), at(target));
   }
 
   /** Smoothly orbits the camera to `pos`, looking at `target`. */
@@ -915,6 +1056,7 @@ export class GarmentViewer {
     else if (interval > 0) this.clock += Math.min(interval, 100) / 1000;
     if (garment) this.refreshPick(garment, time);
     this.grabber.update();
+    this.overlay.grab(this.grabber.holding);
     this.overlay.frame();
     // A pattern point wins over the cloth under it.
     this.embroidery.update();
@@ -998,6 +1140,11 @@ export class GarmentViewer {
     this.resized.at = now;
     if (this.resized.timer) clearTimeout(this.resized.timer);
     if (!moving) return this.fit(w, h);
+    // Grown wider than the picture (the 2D editor opening widens the view by half): drawn again
+    // once, wider still, so that the page's background, lighter than the scene's, does not show
+    // at its sides while it slides. Only wider: the field of view being vertical, the figure
+    // keeps its size.
+    if (w > this.resized.w) this.fit(Math.ceil(w * GROW_AHEAD), h, w / h);
     Object.assign(this.renderer.domElement.style, { position: "absolute", left: "50%", top: "50%", width: `${this.resized.w}px`, height: `${this.resized.h}px`, transform: "translate(-50%, -50%)" });
     this.resized.timer = setTimeout(() => {
       this.resized.timer = null;
@@ -1031,14 +1178,14 @@ export class GarmentViewer {
     }
   }
 
-  /** The picture drawn at the container's size. */
-  private fit(w: number, h: number) {
+  /** The picture drawn at the container's size (or wider, `shape`: the container's own proportions, while it moves). */
+  private fit(w: number, h: number, shape = w / h) {
     this.resized.w = w;
     this.resized.h = h;
     Object.assign(this.renderer.domElement.style, { position: "", left: "", top: "", width: "100%", height: "100%", transform: "" });
     this.camera.aspect = w / h;
     // keep the whole figure in frame on narrow (portrait) screens
-    this.camera.fov = w / h < 0.8 ? 38 : 28;
+    this.camera.fov = shape < 0.8 ? 38 : 28;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
   }
@@ -1086,6 +1233,7 @@ export class GarmentViewer {
     this.handles.dispose();
     this.grabber.dispose();
     this.overlay.dispose();
+
     this.embroidery.dispose();
     this.fitMaterial.dispose();
     this.fabric.dispose();

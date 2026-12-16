@@ -68,7 +68,7 @@ window.coutureProbe = async function coutureProbe(frames = 120) {
 // The page's own frame loop is stopped meanwhile (the bench drives the solver, so that a hidden
 // or throttled page measures the same), then started again, the mannequin standing; the garment
 // worn at the start is put back if it is one of the catalogue.
-window.coutureBench = async function coutureBench({ garments = ["tshirt", "dress", "cape"], cut = "homme", frames = 10, batches = 7, log = console.log } = {}) {
+window.coutureBench = async function coutureBench({ garments = ["tshirt", "dress", "cape"], cut = "homme", frames = 10, batches = 7, kernels = false, log = console.log } = {}) {
   const v = window.__couture;
   if (!v?.gpuDevice) return { error: "no WebGPU device: the app simulates on the CPU here" };
   const DT = 1 / 60;
@@ -146,6 +146,29 @@ window.coutureBench = async function coutureBench({ garments = ["tshirt", "dress
     return +times[times.length >> 1].toFixed(2);
   };
 
+  /**
+   * What each self-collision kernel costs at rest (ms per frame): the kernels are added one by
+   * one, in the order they run (GpuClothSolver selfKernels), and each is charged what it adds.
+   * The cloth is simulated without its self-collisions meanwhile: the measures that follow
+   * are not those of the app.
+   */
+  const perKernel = async (gpu, bare) => {
+    const { solver } = gpu, out = [];
+    let before = bare;
+    try {
+      for (const list of ["frame", "pass"])
+        for (let k = 1; k <= solver.selfKernels[list].length; k++) {
+          solver.selfLimit = { frame: list === "frame" ? k : Infinity, pass: list === "frame" ? 0 : k };
+          const ms = await cost(gpu);
+          out.push({ kernel: `${list}: ${solver.selfKernels[list][k - 1]}`, ms: +(ms - before).toFixed(2) });
+          before = ms;
+        }
+    } finally {
+      solver.selfLimit = { frame: Infinity, pass: Infinity };
+    }
+    return out;
+  };
+
   const shown = picker() ?? (await openPicker());
   const start = [...shown.querySelectorAll('li > button[aria-pressed="true"] img')].map((img) => /\/garments\/([\w]+)-(\w+)\./.exec(decodeURIComponent(`${img.getAttribute("src")}`)))[0];
   closePicker();
@@ -168,6 +191,7 @@ window.coutureBench = async function coutureBench({ garments = ["tshirt", "dress
       row.bound = solver.bound;
       row.rest = await cost(gpu);
       row.restNoSelf = await cost(gpu, { self: false });
+      if (kernels) row.kernels = await perKernel(gpu, row.restNoSelf);
       const strain = await window.coutureProbe(1);
       row.strain = strain.strain;
       v.setCadence(110);

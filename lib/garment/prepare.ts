@@ -30,6 +30,8 @@ export const SELF_INTERVAL = { gpu: 2, cpu: 5 };
  * mesh leaves none either way.
  */
 export const SELF_INTERVAL_HELD = { gpu: 1, cpu: 5 };
+/** Self-collision candidates listed once per frame (lib/sim/selfCollision.ts): ten passes share them on the GPU; with the CPU's two, listing before each pass is cheaper. */
+export const SELF_LISTS = { gpu: true, cpu: false };
 
 /**
  * Clearance kept between the skin and the cloth (ClothParams.skinGap, m) for a mesh of that
@@ -146,6 +148,7 @@ function prepareAlone(req: Pick<DressRequest, "mode" | "pattern" | "torso" | "cl
     substeps: SUBSTEPS[mode],
     selfInterval: SELF_INTERVAL[mode],
     selfIntervalHeld: SELF_INTERVAL_HELD[mode],
+    selfLists: SELF_LISTS[mode],
     skinGap: skinGapFor(spacing),
     ...req.cloth,
     ...(hints.damping !== undefined && { damping: hints.damping }),
@@ -180,6 +183,7 @@ export function prepareGarment(req: Pick<DressRequest, "mode" | "pattern" | "bod
     substeps: SUBSTEPS[mode],
     selfInterval: SELF_INTERVAL[mode],
     selfIntervalHeld: SELF_INTERVAL_HELD[mode],
+    selfLists: SELF_LISTS[mode],
     skinGap: skinGapFor(spacing),
     ...req.cloth,
     ...(hints.damping !== undefined && { damping: hints.damping }),

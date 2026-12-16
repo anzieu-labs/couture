@@ -206,6 +206,7 @@ npm run bench:gpu -- --label avant               # enregistre results/gpu-avant.
 npm run bench:gpu -- --compare avant             # … après la modification : affiche les écarts
 npm run bench:gpu -- --garments cape,longskirt --cut femme   # d'autres vêtements du catalogue (lib/pattern/garments.ts)
 npm run bench:gpu -- --headed                    # avec la fenêtre, si ce Chrome n'a pas WebGPU sans elle
+npm run bench:gpu -- --kernels                   # + ce que coûte chaque noyau de l'auto-collision
 ```
 
 Chaque vêtement est enfilé par le sélecteur, drapé jusqu'au repos, puis mis en marche (110
@@ -231,6 +232,27 @@ s'accordent. Relevé du 2026-12-07 (M3 Pro, Chrome sans fenêtre, ms par image) 
 D'un lancement à l'autre : ± 0,5 ms pour le t-shirt et la robe ; la cape au repos va de 13,4 à
 16,8 ms (son coût dépend de l'état où le drapé la laisse, comme sur le solveur CPU). Pas de
 budget ni de seuil ici : un relevé à lire, `--compare` à l'appui.
+
+`--kernels` ajoute, au repos, le coût de chaque noyau de l'auto-collision : ils sont ajoutés un
+à un dans l'ordre où ils tournent (`GpuClothSolver.selfKernels`, `selfLimit`) et chacun est
+compté pour ce qu'il ajoute — `frame:` une fois par image (hachage, listes de candidats),
+`pass:` à chaque passe. Le tissu est simulé sans ses auto-collisions pendant ce relevé : les
+lignes `walk` et `run` qui suivent ne sont plus celles de l'application.
+
+Relevé du 2026-12-16, après le passage aux listes de candidats par image
+(`lib/sim/selfCollision.ts` ; même machine, ms par image ; « sans auto-coll. » inchangé) :
+
+| Vêtement | repos | marche | course, simulation entière |
+| --- | --- | --- | --- |
+| cape, avant | 13,3 | 12,8 | 13,8 |
+| cape, après | 7,8 | 8,5 | 8,0 |
+| t-shirt, avant | 8,7 | 9,8 | 9,6 |
+| t-shirt, après | 5,9 | 6,5 | 6,7 |
+
+Par noyau, cape au repos (ms par image) — avant : hachage des triangles 1,6, sommet ↔
+triangle 1,9, hachage des arêtes 1,0, arête ↔ arête 3,9, application 0,5 (8,9 en tout, dix
+passes) ; après : hachage et liste des triangles 0,6, hachage et liste des arêtes 1,4 (une fois
+par image), puis sommet ↔ triangle 0,7, arête ↔ arête 0,7, application 0,1 (3,5 en tout).
 
 Sans dépendance : `gpu.mjs` lance Chrome (`CHROME=/chemin` pour un autre) avec un profil
 temporaire et le pilote par son protocole DevTools ; la mesure elle-même est `coutureBench()`

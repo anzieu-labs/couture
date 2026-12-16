@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 
 import { Gloss } from "./Term";
 interface Props {
@@ -21,13 +22,18 @@ interface Props {
 
 /** Labelled range slider used across the panels. */
 export function RangeField({ label, value, min, max, step = 1, display, ends, disabled, onChange, onDoubleClick, className }: Props) {
+  // The label names the slider only: `display` may hold a field of its own (a measure typed in).
+  const id = useId();
   return (
-    <label className={`block ${disabled ? "opacity-50" : ""} ${className ?? ""}`}>
+    <div className={`block ${disabled ? "opacity-50" : ""} ${className ?? ""}`}>
       <span className="mb-1 flex items-baseline justify-between gap-2 text-xs">
-        <span className="font-medium">{typeof label === "string" ? <Gloss>{label}</Gloss> : label}</span>
+        <label htmlFor={id} className="font-medium">
+          {typeof label === "string" ? <Gloss>{label}</Gloss> : label}
+        </label>
         {display !== undefined && <span className="shrink-0 tabular-nums text-muted">{display}</span>}
       </span>
       <input
+        id={id}
         type="range"
         min={min}
         max={max}
@@ -44,6 +50,6 @@ export function RangeField({ label, value, min, max, step = 1, display, ends, di
           <span>{ends[1]}</span>
         </span>
       )}
-    </label>
+    </div>
   );
 }

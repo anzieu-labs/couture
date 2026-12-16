@@ -10,7 +10,7 @@ import type { Clasp, Pattern, Piece, PieceId, PiecePoint } from "./types";
  */
 
 /** Point and unit direction of travel at the fraction `t` of a polyline's length. */
-function frameAt(pts: P2[], t: number): { p: P2; tangent: P2 } {
+export function frameAt(pts: P2[], t: number): { p: P2; tangent: P2 } {
   const lengths: number[] = [];
   let total = 0;
   for (let i = 1; i < pts.length; i++) {
@@ -110,11 +110,17 @@ export function twinPoint(pattern: Pattern, point: PiecePoint): PiecePoint | nul
   return same ? { ...point, piece: twin.id } : { piece: twin.id, edge: point.edge, t: 1 - point.t, offset: [-point.offset[0], point.offset[1]] };
 }
 
-/** The clasps whose two ends are still on the pattern, and not on the same spot. */
+/**
+ * The clasps whose two ends are still on the pattern, and not on the same spot. A row of
+ * fastenings (fastener.ts) also needs its last two ends, each side on a single piece.
+ */
 export function validClasps(pattern: Pattern, clasps: readonly Clasp[]): Clasp[] {
   return clasps.filter((c) => {
     const a = piecePointPosition(pattern, c.a), b = piecePointPosition(pattern, c.b);
-    return !!a && !!b && !(c.a.piece === c.b.piece && Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.2);
+    if (!a || !b || (c.a.piece === c.b.piece && Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.2)) return false;
+    if (!c.row) return true;
+    const { to } = c.row;
+    return to.a.piece === c.a.piece && to.b.piece === c.b.piece && !!piecePointPosition(pattern, to.a) && !!piecePointPosition(pattern, to.b);
   });
 }
 

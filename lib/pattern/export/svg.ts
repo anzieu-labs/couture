@@ -9,6 +9,9 @@ const STROKES: Partial<Record<Role, string>> = {
   grain: 'stroke="#333" stroke-width="0.02"',
   fold: 'stroke="#333" stroke-width="0.025" stroke-dasharray="0.6 0.15 0.1 0.15"',
   mark: 'stroke="#000" stroke-width="0.02"',
+  inner: 'stroke="#000" stroke-width="0.02"',
+  placement: 'stroke="#333" stroke-width="0.02" stroke-dasharray="0.35 0.2"',
+  marking: 'stroke="#000" stroke-width="0.04" stroke-dasharray="0.5 0.12"',
 };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

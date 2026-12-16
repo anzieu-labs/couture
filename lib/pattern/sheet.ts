@@ -9,7 +9,7 @@ import { noteLength, TEST_SQUARE, type Units } from "../units";
  * exports. Styles are left to the renderers (by `role`).
  */
 
-export type Role = "cut" | "seam" | "notch" | "grain" | "fold" | "mark" | "text" | "caption";
+export type Role = "cut" | "seam" | "notch" | "grain" | "fold" | "mark" | "inner" | "placement" | "marking" | "text" | "caption";
 
 export interface PathPrim {
   kind: "path";
@@ -55,7 +55,7 @@ export interface Block {
   upright?: boolean;
 }
 
-const arrowHead = (tip: P2, from: P2, len: number): PathPrim => {
+const arrowHead = (tip: P2, from: P2, len: number, role: Role = "grain"): PathPrim => {
   const dx = tip[0] - from[0], dy = tip[1] - from[1];
   const l = Math.hypot(dx, dy) || 1;
   const ux = dx / l, uy = dy / l, w = len * 0.4;
@@ -64,7 +64,7 @@ const arrowHead = (tip: P2, from: P2, len: number): PathPrim => {
     pts: [tip, [tip[0] - ux * len - uy * w, tip[1] - uy * len + ux * w], [tip[0] - ux * len + uy * w, tip[1] - uy * len - ux * w]],
     closed: true,
     fill: true,
-    role: "grain",
+    role,
   };
 };
 
@@ -135,6 +135,48 @@ export function pieceBlock(piece: CutPiece, detail: "print" | "preview", text = 
       } else prims.push({ kind: "path", pts: cut, closed: true, role: "cut" });
       for (const e of piece.seamEdges) prims.push({ kind: "path", pts: e.pts.map(T), role: "seam", seam: e.seam });
       for (const [a, c] of piece.notches) prims.push({ kind: "path", pts: [T(a), T(c)], role: "notch" });
+      // Closures: buttonholes and a zip's tape as lines, a button or a snap as a circle of its size crossed where it is sewn.
+      for (const [a, c] of piece.marks?.lines ?? []) prims.push({ kind: "path", pts: [T(a), T(c)], role: "mark" });
+      for (const { at, size } of piece.marks?.dots ?? []) {
+        const [cx, cy] = T(at), r = size / 2, k = r * 0.45;
+        prims.push(
+          { kind: "path", pts: Array.from({ length: 24 }, (_, i): P2 => [cx + r * Math.cos((i * Math.PI) / 12), cy + r * Math.sin((i * Math.PI) / 12)]), closed: true, role: "mark" },
+          { kind: "path", pts: [[cx - k, cy - k], [cx + k, cy + k]], role: "mark" },
+          { kind: "path", pts: [[cx - k, cy + k], [cx + k, cy - k]], role: "mark" },
+        );
+      }
+      // Darts, pleats, gathers: their lines, arrows and drill holes.
+      if (piece.inner) {
+        for (const l of piece.inner.lines) prims.push({ kind: "path", pts: l.map(T), role: "inner" });
+        for (const l of piece.inner.dashed) prims.push({ kind: "path", pts: l.map(T), role: "placement" });
+        for (const [from, to] of piece.inner.arrows) {
+          const a = T(from), c = T(to);
+          prims.push({ kind: "path", pts: [a, c], role: "inner" }, arrowHead(c, a, Math.min(0.5, 0.4 * Math.hypot(c[0] - a[0], c[1] - a[1])), "inner"));
+        }
+        for (const h of piece.inner.holes) {
+          const [hx, hy] = T(h);
+          prims.push({ kind: "path", pts: Array.from({ length: 12 }, (_, i): P2 => [hx + 0.15 * Math.cos((i * Math.PI) / 6), hy + 0.15 * Math.sin((i * Math.PI) / 6)]), closed: true, role: "inner" });
+          prims.push({ kind: "path", pts: [[hx - 0.25, hy], [hx + 0.25, hy]], role: "inner" }, { kind: "path", pts: [[hx, hy - 0.25], [hx, hy + 0.25]], role: "inner" });
+        }
+      }
+      // What is drawn and not cut (markings.ts CutMark): a belt along its edges, a seam's opening, a clasp's points.
+      for (const m of piece.annotations) {
+        for (const line of m.lines) prims.push({ kind: "path", pts: line.map(T), role: "marking" });
+        for (const q of m.points) {
+          const [cx, cy] = T(q), r = print ? 0.35 : 0.8;
+          prims.push(
+            { kind: "path", pts: Array.from({ length: 16 }, (_, i): P2 => [cx + r * Math.cos((i * Math.PI) / 8), cy + r * Math.sin((i * Math.PI) / 8)]), closed: true, role: "marking" },
+            { kind: "path", pts: [[cx - r, cy], [cx + r, cy]], role: "marking" },
+            { kind: "path", pts: [[cx, cy - r], [cx, cy + r]], role: "marking" },
+          );
+        }
+        if (print) {
+          const [ax, ay] = T(m.at);
+          // A clasp's word beside its first point; the others along their line.
+          if (m.kind === "clasp") prims.push({ kind: "text", at: [ax + 0.6, ay + 0.15], text: m.label, size: 0.35 * text, anchor: "start", role: "text" });
+          else prims.push({ kind: "text", at: [ax, ay + 0.12], text: m.label, size: 0.35 * text, anchor: "middle", rotate: -m.angle, role: "text" });
+        }
+      }
 
       // What the label must keep clear of (print).
       const taken: Box[] = [];
@@ -148,7 +190,12 @@ export function pieceBlock(piece: CutPiece, detail: "print" | "preview", text = 
         // Its name along it, where the line is long enough to carry it between the arrows.
         const named = grainLength >= textWidth(tr(W).grain, 0.4) + 2 * head + 0.4;
         const gx = (g0[0] + g1[0]) / 2, gy = (g0[1] + g1[1]) / 2;
-        if (named) prims.push({ kind: "text", at: [gx - 0.25, gy], text: tr(W).grain, size: 0.4, anchor: "middle", rotate: -90, role: "text" });
+        // Along the line, the right way up (read from below or from the right), a little to its side.
+        let angle = (Math.atan2(g1[1] - g0[1], g1[0] - g0[0]) * 180) / Math.PI;
+        if (angle >= 90) angle -= 180;
+        else if (angle < -90) angle += 180;
+        const a = (angle * Math.PI) / 180;
+        if (named) prims.push({ kind: "text", at: [gx + 0.25 * Math.sin(a), gy - 0.25 * Math.cos(a)], text: tr(W).grain, size: 0.4, anchor: "middle", rotate: angle, role: "text" });
         taken.push({
           x0: Math.min(g0[0], g1[0]) - (named ? 0.65 : head * 0.4),
           x1: Math.max(g0[0], g1[0]) + head * 0.4,

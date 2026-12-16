@@ -1,14 +1,16 @@
 "use client";
 
 import { getToolName, isFileUIPart, isTextUIPart, isToolUIPart } from "ai";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAccount } from "@/lib/account/client";
 import { callLabel } from "@/lib/assistant/tools";
 import { LOCALE, messages, plural } from "@/lib/i18n";
 import { SignInButton } from "./AccountButton";
 import { IMAGES_MAX, type Assistant } from "./hooks/useAssistant";
-import { useLanguage } from "./hooks/useT";
+import { useLanguage, useT } from "./hooks/useT";
 import { Gloss } from "./Term";
+import { drawingProgress, subscribeDrawingProgress } from "@/lib/pattern/drawingProgress";
+import type { StreamedPiece } from "@/app/api/pattern/route";
 
 interface Props {
   assistant: Assistant;
@@ -39,6 +41,8 @@ const T = messages({
     signIn: "Connectez-vous pour parler à l'assistant : il règle le mannequin, le tissu et le vêtement pour vous, et dessine des patrons. Il est réservé aux personnes connectées, dans une limite quotidienne.",
     working: "L'assistant travaille sur le vêtement…",
     thinking: "L'assistant réfléchit…",
+    arriving: (n: number) => `Le patron arrive : ${n} pièce${n > 1 ? "s" : ""}`,
+    again: "deuxième essai",
     placeholder: "Demander un réglage…",
     message: "Message à l'assistant",
     stop: "Arrêter",
@@ -69,6 +73,8 @@ const T = messages({
     signIn: "Sign in to talk to the assistant: it sets the mannequin, the fabric and the garment for you, and draws patterns. It is for signed-in people only, within a daily limit.",
     working: "The assistant is working on the garment…",
     thinking: "The assistant is thinking…",
+    arriving: (n: number) => `The pattern is coming: ${n} piece${n > 1 ? "s" : ""}`,
+    again: "second try",
     placeholder: "Ask for a change…",
     message: "Message to the assistant",
     stop: "Stop",
@@ -99,6 +105,8 @@ const T = messages({
     signIn: "Inicia sesión para hablar con el asistente: ajusta el maniquí, la tela y la prenda por ti, y dibuja patrones. Está reservado a las personas conectadas, con un límite diario.",
     working: "El asistente está trabajando en la prenda…",
     thinking: "El asistente está pensando…",
+    arriving: (n: number) => `El patrón está llegando: ${n} pieza${n > 1 ? "s" : ""}`,
+    again: "segundo intento",
     placeholder: "Pedir un ajuste…",
     message: "Mensaje para el asistente",
     stop: "Detener",
@@ -129,6 +137,8 @@ const T = messages({
     signIn: "Melden Sie sich an, um mit dem Assistenten zu sprechen: Er stellt Puppe, Stoff und Kleidungsstück für Sie ein und zeichnet Schnittmuster. Nur für angemeldete Personen, mit einem Tageslimit.",
     working: "Der Assistent arbeitet am Kleidungsstück…",
     thinking: "Der Assistent denkt nach…",
+    arriving: (n: number) => `Das Schnittmuster kommt: ${n} Teil${n > 1 ? "e" : ""}`,
+    again: "zweiter Versuch",
     placeholder: "Um eine Änderung bitten…",
     message: "Nachricht an den Assistenten",
     stop: "Stopp",
@@ -154,6 +164,62 @@ function when(at: number, locale: string): string {
  * Only for the signed-in: someone not signed in is asked to sign in (the AI is theirs to use
  * within a daily allowance, app/api/assistant).
  */
+/** Pieces side by side, a gap between them (cm): where each starts, the width of the row, its top and bottom. */
+function laidOut(pieces: StreamedPiece[]) {
+  const GAP = 6;
+  const boxes = pieces.map((p) => {
+    const xs = p.points.map((q) => q.x), ys = p.points.map((q) => q.y);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  });
+  const starts = boxes.map((_, i) => boxes.slice(0, i).reduce((x, b) => x + b.maxX - b.minX + GAP, 0));
+  const placed = pieces.map((p, i) => ({ ...p, at: starts[i] - boxes[i].minX, mid: starts[i] + (boxes[i].maxX - boxes[i].minX) / 2 }));
+  const last = boxes.length - 1;
+  return {
+    placed,
+    width: Math.max(1, starts[last] + boxes[last].maxX - boxes[last].minX),
+    top: Math.min(...boxes.map((b) => b.minY)),
+    bottom: Math.max(...boxes.map((b) => b.maxY)),
+  };
+}
+
+/**
+ * The pieces of the pattern being drawn, as they come (lib/pattern/drawingProgress.ts): each
+ * outline as far as it is drawn, side by side at the same scale, with its name. Shown while the
+ * assistant waits for the pattern maker (a minute or so).
+ */
+function DrawingPreview() {
+  const t = useT(T);
+  const progress = useSyncExternalStore(subscribeDrawingProgress, drawingProgress, () => null);
+  if (!progress?.pieces.length) return null;
+  const { placed, width, top, bottom } = laidOut(progress.pieces);
+  const height = Math.max(1, bottom - top);
+  return (
+    <figure className="rounded-lg border border-line bg-white/70 px-3 py-2" aria-live="polite">
+      <figcaption className="mb-1 text-[11px] text-muted">
+        {t.arriving(progress.pieces.length)}
+        {progress.attempt > 0 ? ` · ${t.again}` : ""}
+      </figcaption>
+      <svg viewBox={`-2 ${-bottom - 2} ${width + 4} ${height + 10}`} className="max-h-40 w-full" role="img" aria-label={progress.pieces.map((p) => p.name).join(", ")}>
+        {placed.map((p, i) => (
+          <g key={i}>
+            <polygon
+              points={p.points.map((q) => `${q.x + p.at},${-q.y}`).join(" ")}
+              fill="white"
+              stroke="var(--color-ink)"
+              strokeWidth={Math.max(0.3, width / 300)}
+              strokeLinejoin="round"
+              className="transition-all"
+            />
+            <text x={p.mid} y={-top + 6} textAnchor="middle" fontSize={Math.max(2.5, width / 45)} fill="var(--color-muted)">
+              {p.name}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </figure>
+  );
+}
+
 export function AssistantPanel({ assistant, onClose }: Props) {
   const { messages, busy, error } = assistant;
   const language = useLanguage();
@@ -338,6 +404,7 @@ export function AssistantPanel({ assistant, onClose }: Props) {
             {assistant.working ? t.working : t.thinking}
           </p>
         )}
+        {assistant.working && <DrawingPreview />}
         {error && (
           <p className="rounded-lg border border-[#b2442f]/30 bg-[#b2442f]/5 px-3 py-2 text-[11px] leading-snug text-[#b2442f]" role="alert">
             {error}

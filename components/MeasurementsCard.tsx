@@ -20,10 +20,11 @@ interface Props {
 
 /** The measurements and the range each can be set in (cm). */
 const FIELDS: { key: "stature" | Girth; min: number; max: number }[] = [
-  { key: "stature", min: 150, max: 200 },
-  { key: "bust", min: 60, max: 160 },
-  { key: "waist", min: 50, max: 150 },
-  { key: "hips", min: 70, max: 160 },
+  // From a newborn's (growth.ts) to a tall adult's.
+  { key: "stature", min: 45, max: 200 },
+  { key: "bust", min: 30, max: 160 },
+  { key: "waist", min: 30, max: 150 },
+  { key: "hips", min: 30, max: 160 },
 ];
 
 const T = messages({

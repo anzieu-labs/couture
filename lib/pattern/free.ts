@@ -334,8 +334,13 @@ export function removePoint(free: FreePattern, pieceId: string, index: number): 
 export const straighten = (free: FreePattern, pieceId: string, edgeId: string): FreePattern =>
   withPiece(free, pieceId, (p) => ({ ...p, edges: p.edges.map((e) => (e.id === edgeId ? { id: e.id } : e)) }));
 
-/** Two edges sewn together (each edge is sewn once: their other seams go). The second one against its direction when the two run opposite ways on the sheet — the two sides of a sleeve. */
-export function addSeam(free: FreePattern, a: FreeSeam["a"], b: FreeSeam["b"]): FreePattern {
+/**
+ * Two edges sewn together (each edge is sewn once: their other seams go). The second one
+ * against its direction when `reverse` says so — read on the garment, where the two lie
+ * (lib/viewer/PatternOverlay.ts) — or, when it cannot tell, when the two run opposite ways on
+ * the sheet (the two sides of a sleeve).
+ */
+export function addSeam(free: FreePattern, a: FreeSeam["a"], b: FreeSeam["b"], reverse?: boolean): FreePattern {
   if (a.piece === b.piece && a.edge === b.edge) return free;
   const direction = (s: { piece: string; edge: string }): P2 => {
     const piece = free.pieces.find((p) => p.id === s.piece)!, i = piece.edges.findIndex((e) => e.id === s.edge), n = piece.points.length;
@@ -344,7 +349,99 @@ export function addSeam(free: FreePattern, a: FreeSeam["a"], b: FreeSeam["b"]): 
   const da = direction(a), db = direction(b);
   const same = (s: FreeSeam["a"], t: FreeSeam["a"]) => s.piece === t.piece && s.edge === t.edge;
   const kept = free.seams.filter((s) => ![s.a, s.b].some((side) => same(side, a) || same(side, b)));
-  return { ...free, seams: [...kept, { a, b, reverse: da[0] * db[0] + da[1] * db[1] < 0 }] };
+  return { ...free, seams: [...kept, { a, b, reverse: reverse ?? da[0] * db[0] + da[1] * db[1] < 0 }] };
+}
+
+/**
+ * An edge cut into parts whose lengths are as `shares` (any positive numbers, in order along
+ * the edge): points are put in at those places, each part keeping the bend of its stretch of
+ * the edge. The ids of the parts, in order: the first keeps the edge's id.
+ */
+export function splitEdge(free: FreePattern, pieceId: string, edgeId: string, shares: number[]): { free: FreePattern; parts: string[] } {
+  const piece = free.pieces.find((p) => p.id === pieceId), i = piece?.edges.findIndex((e) => e.id === edgeId) ?? -1;
+  const total = shares.reduce((s, x) => s + x, 0);
+  if (!piece || i < 0 || shares.length < 2 || !(total > 0)) return { free, parts: [edgeId] };
+  const n = piece.points.length, curve = piece.edges[i].curve;
+  const course = resample(edgePoints(piece.points[i], piece.points[(i + 1) % n], curve), 257);
+  const runs = [0];
+  for (let k = 1; k < course.length; k++) runs.push(runs[k - 1] + Math.hypot(course[k][0] - course[k - 1][0], course[k][1] - course[k - 1][1]));
+  const length = runs[runs.length - 1];
+  // The course from s0 to s1 (cm along it).
+  const stretch = (s0: number, s1: number): P2[] => {
+    const at = (s: number): P2 => {
+      let k = 1;
+      while (k < course.length - 1 && runs[k] < s) k++;
+      const f = runs[k] > runs[k - 1] ? Math.min(1, Math.max(0, (s - runs[k - 1]) / (runs[k] - runs[k - 1]))) : 0;
+      return [course[k - 1][0] + (course[k][0] - course[k - 1][0]) * f, course[k - 1][1] + (course[k][1] - course[k - 1][1]) * f];
+    };
+    return [at(s0), ...course.filter((_, k) => runs[k] > s0 && runs[k] < s1), at(s1)];
+  };
+  const cuts = [0];
+  for (const share of shares) cuts.push(cuts[cuts.length - 1] + (share / total) * length);
+  cuts[cuts.length - 1] = length;
+  const parts = shares.map((_, k) => (k === 0 ? edgeId : `e${free.next + k - 1}`));
+  const pieces = parts.map((_, k) => stretch(cuts[k], cuts[k + 1]));
+  const next = withPiece(free, pieceId, (p) => ({
+    ...p,
+    points: [...p.points.slice(0, i + 1), ...pieces.slice(1).map((part) => part[0]), ...p.points.slice(i + 1)],
+    edges: [...p.edges.slice(0, i), ...pieces.map((part, k) => ({ id: parts[k], ...(curve && { curve: { mid: halfWay(part) } }) })), ...p.edges.slice(i + 1)],
+  }));
+  return { free: { ...next, next: free.next + parts.length - 1 }, parts };
+}
+
+/**
+ * How two edges to be sewn compare in length (cm, the second one minus the first): the same
+ * within `same`; within `ease` the longer one is eased in — a sleeve head is 1 to 3 cm longer
+ * than its armhole; beyond, they do not go together as they are.
+ */
+export const SEAM_GAP = { same: 0.3, ease: 3 };
+export type SeamGapTone = "same" | "ease" | "off";
+export const seamGapTone = (diff: number): SeamGapTone => (Math.abs(diff) <= SEAM_GAP.same ? "same" : Math.abs(diff) <= SEAM_GAP.ease ? "ease" : "off");
+
+/**
+ * An edge made shorter by `by` (cm): its last point goes back along it, the edge keeps its
+ * bend (a bent edge passes half-way through the same place of its old course), and the next
+ * edge of the piece follows that point.
+ */
+export function trimEdge(free: FreePattern, pieceId: string, edgeId: string, by: number): FreePattern {
+  return withPiece(free, pieceId, (piece) => {
+    const i = piece.edges.findIndex((e) => e.id === edgeId), n = piece.points.length;
+    if (i < 0 || by <= 0) return piece;
+    const a = piece.points[i], curve = piece.edges[i].curve;
+    const course = resample(edgePoints(a, piece.points[(i + 1) % n], curve), 129), length = polylineLength(course);
+    const target = length - by;
+    if (target <= 0.5) return piece; // nothing would be left of it
+    // The place `s` along the old course (cm).
+    const at = (s: number): P2 => {
+      let run = 0;
+      for (let k = 1; k < course.length; k++) {
+        const seg = Math.hypot(course[k][0] - course[k - 1][0], course[k][1] - course[k - 1][1]);
+        if (run + seg >= s || k === course.length - 1) {
+          const f = seg ? Math.min(1, Math.max(0, (s - run) / seg)) : 0;
+          return [course[k - 1][0] + (course[k][0] - course[k - 1][0]) * f, course[k - 1][1] + (course[k][1] - course[k - 1][1]) * f];
+        }
+        run += seg;
+      }
+      return course[course.length - 1];
+    };
+    // The edge ending `s` along its old course, and its length then: a bisection on s.
+    const cut = (s: number) => {
+      const end = at(s);
+      const bend: FreeCurve | undefined = curve && "mid" in curve ? { mid: at(s / 2) } : curve;
+      return { end, bend, length: polylineLength(edgePoints(a, end, bend)) };
+    };
+    let lo = 0, hi = length, best = cut(target);
+    for (let k = 0; k < 32; k++) {
+      best = cut((lo + hi) / 2);
+      if (best.length > target) hi = (lo + hi) / 2;
+      else lo = (lo + hi) / 2;
+    }
+    return {
+      ...piece,
+      points: piece.points.map((p, k) => (k === (i + 1) % n ? best.end : p)),
+      edges: piece.edges.map((e, k) => (k === i ? { id: e.id, ...(best.bend && { curve: best.bend }) } : e)),
+    };
+  });
 }
 
 export const flipSeam = (free: FreePattern, seam: FreeSeam): FreePattern => ({ ...free, seams: free.seams.map((s) => (s === seam ? { ...s, reverse: !s.reverse } : s)) });

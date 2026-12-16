@@ -1,18 +1,20 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { download, exportDxf, exportPdf, exportSvg, isPaper, MAX_REDUCE, MINI_ALLOWANCE, miniAllowances, miniature, PAPER_IDS, PAPERS, type ExportOptions } from "@/lib/pattern/export";
+import { download, exportDxf, exportDxfAstm, exportPdf, exportSvg, isPaper, isRoll, MAX_REDUCE, MINI_ALLOWANCE, miniAllowances, miniature, PAPER_IDS, PAPERS, type ExportOptions } from "@/lib/pattern/export";
 import { cutPieces } from "@/lib/pattern/markings";
-import { FINISH_KINDS, finishesOf, finishLabel, ringLabel, withFinish, type FinishKind, type FreeRing } from "@/lib/pattern/finish";
+import { freeRings } from "@/lib/pattern/finish";
 import { layoutRow, pieceBlock, type Prim } from "@/lib/pattern/sheet";
 import { messages, plural } from "@/lib/i18n";
 import { term } from "@/lib/i18n/terms";
 import { CUT_LABELS, isWorn, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
+import { gradedAuto, gradedValue, ungradedValue } from "@/lib/pattern/grade";
 import type { DxfImport } from "@/lib/pattern/import/dxf";
 import type { BodyMeasures, Pattern } from "@/lib/pattern/types";
 import type { Textile } from "@/lib/textiles/catalog";
 import { setSettings, useSettings, useUnits } from "./hooks/useSettings";
 import { MarkerSection, useMarker, type FabricChoice } from "./MarkerSection";
+import { FinishList } from "./FinishList";
 import { RangeField } from "./RangeField";
 import { seamColor, seamLegend } from "./seamColors";
 import { Section } from "./Section";
@@ -28,8 +30,11 @@ const T = messages({
       pdf: "À l'échelle 1, tuilé sur des pages à assembler",
       svg: "Planche unique à l'échelle 1 (traceur, découpe)",
       dxf: "Pièces entières, pour CLO, Gerber, Optitex…",
-    } as Record<"pdf" | "svg" | "dxf", string>,
+      astm: "Norme ASTM D6673 : crans en points, demi-pièces au pli",
+    } as Record<"pdf" | "svg" | "dxf" | "astm", string>,
     pdfNote: (paper: string) => `À l'échelle 1, tuilé sur pages ${paper} à assembler`,
+    rollNote: (paper: string) => `À l'échelle 1, d'un seul tenant sur un ${paper.toLowerCase()} de traceur`,
+    paperGroups: { home: "Imprimante : pages à assembler", large: "Grand format : moins de pages", roll: "Traceur : rouleau, sans assemblage" },
     margins: "Marges",
     seam: "Marges de couture",
     hem: "Ourlets (bas et manches)",
@@ -37,7 +42,6 @@ const T = messages({
     halves: "(demi-pièces)",
     finishes: "Finitions des bords",
     finishesHelp: "Comment chaque bord libre est fini, sur tout son tour : sa marge à la coupe, et les pièces à couper en plus (bord-côte, biais, parementure).",
-    finishLength: (length: string) => `${length} de tour`,
     garment: "Vêtement",
     pieces: "Pièces",
     miniMargins: "Marges du mini patron",
@@ -56,7 +60,7 @@ const T = messages({
       `Mini patron, pour essayer le montage sur une chute${dim ? ` : ${dim}` : ""}. Les marges (étape Découpe) rétrécissent avec lui, sans descendre sous ${least} : en dessous, il ne se coud plus.`,
     files: "Fichiers",
     suspended: "Exports suspendus tant que le tracé n'est pas corrigé (étape Coupe).",
-    notches: "Les crans se font face d'une pièce à l'autre (doubles côté dos). Le DXF contient toujours les pièces entières.",
+    notches: "Les crans se font face d'une pièce à l'autre (doubles côté dos). Le DXF AAMA contient toujours les pièces entières ; le DXF ASTM suit l'option « au pli ».",
     stepsLabel: "Étapes du patron",
     imported: (n: number) => `DXF importé : ${n} ${plural(n, "pièce", "pièces")}`,
     close: "Fermer",
@@ -91,8 +95,11 @@ const T = messages({
       pdf: "Full scale, tiled on pages to assemble",
       svg: "Single sheet at full scale (plotter, cutter)",
       dxf: "Whole pieces, for CLO, Gerber, Optitex…",
+      astm: "ASTM D6673 standard: point notches, halves on the fold",
     },
     pdfNote: (paper: string) => `Full scale, tiled on ${paper} pages to assemble`,
+    rollNote: (paper: string) => `Full scale, in one piece on a plotter ${paper.toLowerCase()}`,
+    paperGroups: { home: "Printer: pages to assemble", large: "Large format: fewer pages", roll: "Plotter: roll, nothing to assemble" },
     margins: "Allowances",
     seam: "Seam allowances",
     hem: "Hems (bottom and sleeves)",
@@ -100,7 +107,6 @@ const T = messages({
     halves: "(half pieces)",
     finishes: "Edge finishes",
     finishesHelp: "How each free edge is finished, all the way round: its allowance when cutting, and the extra pieces to cut (rib band, bias strip, facing).",
-    finishLength: (length: string) => `${length} round`,
     garment: "Garment",
     pieces: "Pieces",
     miniMargins: "Mini pattern's allowances",
@@ -119,7 +125,7 @@ const T = messages({
       `Mini pattern, to try the assembly on a scrap${dim ? `: ${dim}` : ""}. The allowances (Cutting step) shrink with it, never below ${least}: under that, it can no longer be sewn.`,
     files: "Files",
     suspended: "Exports are suspended until the drawing is fixed (Cut step).",
-    notches: "Notches face each other from one piece to the other (double on the back). The DXF always holds the whole pieces.",
+    notches: "Notches face each other from one piece to the other (double on the back). The AAMA DXF always holds the whole pieces; the ASTM DXF follows the “on the fold” option.",
     stepsLabel: "Pattern steps",
     imported: (n: number) => `DXF imported: ${n} ${plural(n, "piece", "pieces")}`,
     close: "Close",
@@ -154,8 +160,11 @@ const T = messages({
       pdf: "A escala 1, en mosaico sobre páginas que se ensamblan",
       svg: "Lámina única a escala 1 (plóter, corte)",
       dxf: "Piezas enteras, para CLO, Gerber, Optitex…",
+      astm: "Norma ASTM D6673: piquetes como puntos, medias piezas al doblez",
     },
     pdfNote: (paper: string) => `A escala 1, en mosaico sobre páginas ${paper} que se ensamblan`,
+    rollNote: (paper: string) => `A escala 1, de una sola pieza en un ${paper.toLowerCase()} de plóter`,
+    paperGroups: { home: "Impresora: páginas que se ensamblan", large: "Gran formato: menos páginas", roll: "Plóter: rollo, sin ensamblar" },
     margins: "Márgenes",
     seam: "Márgenes de costura",
     hem: "Dobladillos (bajo y mangas)",
@@ -163,7 +172,6 @@ const T = messages({
     halves: "(medias piezas)",
     finishes: "Acabados de los bordes",
     finishesHelp: "Cómo se acaba cada borde libre, en todo su contorno: su margen al cortar y las piezas que hay que cortar además (canalé, bies, vista).",
-    finishLength: (length: string) => `${length} de contorno`,
     garment: "Prenda",
     pieces: "Piezas",
     miniMargins: "Márgenes del minipatrón",
@@ -182,7 +190,7 @@ const T = messages({
       `Minipatrón, para probar el montaje con un retal${dim ? `: ${dim}` : ""}. Los márgenes (paso Recorte) se reducen con él, sin bajar de ${least}: por debajo, ya no se puede coser.`,
     files: "Archivos",
     suspended: "Exportaciones suspendidas hasta que se corrija el trazado (paso Corte).",
-    notches: "Los piquetes se enfrentan de una pieza a otra (dobles en la espalda). El DXF siempre contiene las piezas enteras.",
+    notches: "Los piquetes se enfrentan de una pieza a otra (dobles en la espalda). El DXF AAMA siempre contiene las piezas enteras; el DXF ASTM sigue la opción «al doblez».",
     stepsLabel: "Pasos del patrón",
     imported: (n: number) => `DXF importado: ${n} ${plural(n, "pieza", "piezas")}`,
     close: "Cerrar",
@@ -217,8 +225,11 @@ const T = messages({
       pdf: "In Originalgröße, auf zusammenzufügende Seiten verteilt",
       svg: "Ein Blatt in Originalgröße (Plotter, Schneidegerät)",
       dxf: "Ganze Teile, für CLO, Gerber, Optitex…",
+      astm: "Norm ASTM D6673: Knipse als Punkte, halbe Teile im Bruch",
     },
     pdfNote: (paper: string) => `In Originalgröße, auf ${paper} zusammenzufügende Seiten verteilt`,
+    rollNote: (paper: string) => `In Originalgröße, an einem Stück auf einer Plotter-${paper}`,
+    paperGroups: { home: "Drucker: Seiten zum Zusammenfügen", large: "Großformat: weniger Seiten", roll: "Plotter: Rolle, nichts zusammenzufügen" },
     margins: "Zugaben",
     seam: "Nahtzugaben",
     hem: "Säume (unten und Ärmel)",
@@ -226,7 +237,6 @@ const T = messages({
     halves: "(halbe Teile)",
     finishes: "Kantenabschlüsse",
     finishesHelp: "Wie jede freie Kante rundherum abgeschlossen wird: ihre Zugabe beim Zuschnitt und die zusätzlich zuzuschneidenden Teile (Bündchen, Schrägband, Beleg).",
-    finishLength: (length: string) => `${length} Umfang`,
     garment: "Kleidungsstück",
     pieces: "Teile",
     miniMargins: "Zugaben des Mini-Schnittmusters",
@@ -245,7 +255,7 @@ const T = messages({
       `Mini-Schnittmuster, um die Verarbeitung an einem Rest zu testen${dim ? `: ${dim}` : ""}. Die Zugaben (Schritt Zuschnitt) schrumpfen mit, nie unter ${least}: darunter lässt es sich nicht mehr nähen.`,
     files: "Dateien",
     suspended: "Exporte sind ausgesetzt, bis die Zeichnung korrigiert ist (Schritt Schnitt).",
-    notches: "Knipsmarken liegen sich von Teil zu Teil gegenüber (doppelt am Rücken). Die DXF enthält immer die ganzen Teile.",
+    notches: "Knipsmarken liegen sich von Teil zu Teil gegenüber (doppelt am Rücken). Die AAMA-DXF enthält immer die ganzen Teile; die ASTM-DXF folgt der Option „im Bruch“.",
     stepsLabel: "Schritte des Schnittmusters",
     imported: (n: number) => `DXF importiert: ${n} ${plural(n, "Teil", "Teile")}`,
     close: "Schließen",
@@ -330,8 +340,14 @@ function PreviewPrim({ p }: { p: Prim }) {
       return <path d={d} stroke="var(--color-ink)" strokeWidth={0.4} />;
     case "fold":
       return <path d={d} fill="none" stroke="var(--color-muted)" strokeWidth={0.35} strokeDasharray="2.4 0.8 0.4 0.8" />;
+    case "marking":
+      return <path d={d} fill="none" stroke="var(--color-ink)" strokeWidth={0.45} strokeDasharray="2 0.6" strokeLinecap="round" />;
     case "grain":
       return p.fill ? <path d={d} fill="var(--color-muted)" /> : <path d={d} fill="none" stroke="var(--color-muted)" strokeWidth={0.3} />;
+    case "inner":
+      return p.fill ? <path d={d} fill="var(--color-ink)" /> : <path d={d} fill="none" stroke="var(--color-ink)" strokeWidth={0.3} strokeLinejoin="round" />;
+    case "placement":
+      return <path d={d} fill="none" stroke="var(--color-ink)" strokeWidth={0.3} strokeDasharray="1 0.7" />;
     default:
       return null;
   }
@@ -376,6 +392,7 @@ const EXPORTS = [
   { id: "pdf", label: "PDF", run: exportPdf, ext: "pdf" },
   { id: "svg", label: "SVG 1:1", run: exportSvg, ext: "svg" },
   { id: "dxf", label: "DXF AAMA", run: exportDxf, ext: "dxf" },
+  { id: "astm", label: "DXF ASTM", run: exportDxfAstm, ext: "dxf" },
 ] as const;
 
 /** Seam and hem allowances, and whether symmetric pieces are cut on the fold: what the cutting line and the fabric length both come from. */
@@ -422,45 +439,15 @@ function MarginsSection({ cutting, onCutting }: { cutting: ExportOptions; onCutt
  * extra pieces and the sewing order come from.
  */
 function FinishesSection({ pattern, cutting, onCutting }: { pattern: Pattern; cutting: ExportOptions; onCutting: (o: ExportOptions) => void }) {
-  const u = useUnits();
   const t = useT(T);
   const al = cutting.allowances;
-  const rings = useMemo(() => finishesOf(pattern, al.finishes), [pattern, al.finishes]);
-  if (!rings.length) return null;
-  // A pair (the two sleeves' hems, the two legs'): told once, and a choice on one is made on both.
-  const pairOf = (r: FreeRing) => `${r.name}/${Math.round(r.length)}`;
-  const shown = rings.filter((r, i) => rings.findIndex((o) => pairOf(o.ring) === pairOf(r.ring)) === i);
-  const choose = (ring: FreeRing, kind: FinishKind) => {
-    let finishes = al.finishes;
-    for (const other of rings) if (pairOf(other.ring) === pairOf(ring)) finishes = withFinish(pattern, finishes, other.ring, kind);
-    onCutting({ ...cutting, allowances: { ...al, finishes } });
-  };
+  if (!freeRings(pattern).length) return null;
   return (
     <Section title={t.finishes}>
       <p className="mb-3 text-[11px] text-muted">
         <Gloss>{t.finishesHelp}</Gloss>
       </p>
-      <div className="space-y-2">
-        {shown.map(({ ring, kind }) => (
-          <label key={ring.key} className="flex items-center justify-between gap-3 text-xs">
-            <span>
-              <span className="font-medium">{ringLabel(ring)}</span>
-              <span className="ml-1 text-muted">· {t.finishLength(u.length(ring.length))}</span>
-            </span>
-            <select
-              value={kind}
-              onChange={(e) => choose(ring, e.target.value as FinishKind)}
-              className="rounded-md border border-line bg-white/70 px-2 py-1 text-xs outline-none focus:border-ink"
-            >
-              {FINISH_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {finishLabel(k)}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-      </div>
+      <FinishList pattern={pattern} finishes={al.finishes} onFinishes={(finishes) => onCutting({ ...cutting, allowances: { ...al, finishes } })} />
     </Section>
   );
 }
@@ -496,7 +483,7 @@ function ExportStep({
     // Let the button repaint before the (synchronous) layout search.
     setTimeout(() => {
       try {
-        download(e.run(cut, { ...cutting, reduce, paper, units: u.units }), `${slug(term(cut.name))}${reduce > 1 ? `-mini-${reduce}` : ""}.${e.ext}`);
+        download(e.run(cut, { ...cutting, reduce, paper, units: u.units }), `${slug(term(cut.name))}${reduce > 1 ? `-mini-${reduce}` : ""}${e.id === "astm" ? "-astm" : ""}.${e.ext}`);
       } finally {
         setBusy(null);
       }
@@ -535,10 +522,15 @@ function ExportStep({
             onChange={(e) => isPaper(e.target.value) && setSettings({ paper: e.target.value })}
             className="cursor-pointer rounded-full border border-line bg-white px-2.5 py-1 font-medium outline-none transition-colors hover:border-ink focus-visible:border-ink"
           >
-            {PAPER_IDS.map((id) => (
-              <option key={id} value={id}>
-                {PAPERS[id].label} · {PAPERS[id].size}
-              </option>
+            {/* A home or office printer, a print shop's large sheets, a plotter's rolls. */}
+            {(["home", "large", "roll"] as const).map((group) => (
+              <optgroup key={group} label={t.paperGroups[group]}>
+                {PAPER_IDS.filter((id) => (isRoll(id) ? "roll" : PAPERS[id].w > PAPERS.a3.w + 1 ? "large" : "home") === group).map((id) => (
+                  <option key={id} value={id}>
+                    {PAPERS[id].label} · {PAPERS[id].size}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
@@ -573,7 +565,7 @@ function ExportStep({
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] font-semibold">{e.id === "pdf" ? `PDF ${PAPERS[paper].label}` : e.label}</span>
                 <span className="block text-[11px] text-muted">
-                  <Gloss passive>{e.id === "pdf" ? t.pdfNote(PAPERS[paper].label) : t.exports[e.id]}</Gloss>
+                  <Gloss passive>{e.id === "pdf" ? (isRoll(paper) ? t.rollNote(PAPERS[paper].label) : t.pdfNote(PAPERS[paper].label)) : t.exports[e.id]}</Gloss>
                 </span>
               </span>
               {busy === e.id ? (
@@ -720,18 +712,21 @@ export function PatternPanel({
                   const text = (x: number, digits: number) => (s.unit ? `${x.toFixed(digits)} ${s.unit}` : u.length(x, digits));
                   const digits = (String(s.step ?? 1).split(".")[1] ?? "").length;
                   // Automatic settings (value 0): shown at the value worked out from the body.
-                  const auto = s.auto && v <= 0 ? (measures ? s.auto(measures) : null) : null;
+                  const auto = s.auto && v <= 0 ? (measures ? (isWorn(garment) ? gradedAuto(s, measures) : s.auto(measures)) : null) : null;
+                  // On a child the lengths are graded with the body (lib/pattern/grade.ts): shown as its pattern has them.
+                  const body = isWorn(garment) ? measures : null;
+                  const g = (x: number) => gradedValue(s, x, body);
                   return (
                     <RangeField
                       key={s.key}
                       label={s.label}
-                      min={s.min}
-                      max={s.max}
+                      min={g(s.min)}
+                      max={g(s.max)}
                       step={s.step}
-                      value={auto ?? (v > 0 || !s.auto ? v : s.min)}
-                      display={s.auto && v <= 0 ? `auto · ${auto == null ? "—" : text(auto, 0)}` : s.maxLabel && v >= s.max ? s.maxLabel : text(v, digits)}
+                      value={auto ?? g(v > 0 || !s.auto ? v : s.min)}
+                      display={s.auto && v <= 0 ? `auto · ${auto == null ? "—" : text(auto, 0)}` : s.maxLabel && v >= s.max ? s.maxLabel : text(g(v), digits)}
                       ends={s.ends}
-                      onChange={(x) => onParams({ ...params, [s.key]: x })}
+                      onChange={(x) => onParams({ ...params, [s.key]: Math.min(s.max, Math.max(s.min, ungradedValue(s, x, body))) })}
                       onDoubleClick={s.auto ? () => onParams({ ...params, [s.key]: 0 }) : undefined}
                     />
                   );

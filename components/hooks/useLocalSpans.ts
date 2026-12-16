@@ -35,7 +35,7 @@ export function useLocalSpans(viewerRef: RefObject<GarmentViewer | null>, ready:
   const [spans, setSpans] = useState<Record<string, LocalSpan>>({});
   const [tapes, setTapes] = useState<Record<string, LocalTape>>({});
   const measured = useRef("");
-  const { gender, ageYears, statureCm, weight, muscle, proportions, cupsize, firmness } = morph;
+  const { gender, ageYears, statureCm, weight, muscle, proportions, cupsize, firmness, pregnancy } = morph;
 
   useEffect(() => {
     const model = ready && active && viewerRef.current?.model;
@@ -46,12 +46,12 @@ export function useLocalSpans(viewerRef: RefObject<GarmentViewer | null>, ready:
   useEffect(() => {
     const model = ready && active && viewerRef.current?.model;
     if (!model) return;
-    const silhouette = { gender, ageYears, statureCm, weight, muscle, proportions, cupsize, firmness, local: {} };
+    const silhouette = { gender, ageYears, statureCm, weight, muscle, proportions, cupsize, firmness, pregnancy, local: {} };
     const id = JSON.stringify(silhouette);
     if (measured.current === id) return;
     // After the tapes: they are what is shown.
     return spread(localSpans(model, silhouette), ([key, span]) => setSpans((s) => ({ ...s, [key]: span })), () => (measured.current = id), 2 * DELAY);
-  }, [ready, active, viewerRef, gender, ageYears, statureCm, weight, muscle, proportions, cupsize, firmness]);
+  }, [ready, active, viewerRef, gender, ageYears, statureCm, weight, muscle, proportions, cupsize, firmness, pregnancy]);
 
   return { spans, tapes };
 }

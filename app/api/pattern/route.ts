@@ -1,4 +1,4 @@
-import { generateText, NoObjectGeneratedError, Output, type ModelMessage } from "ai";
+import { generateText, NoObjectGeneratedError, Output, streamText, type ModelMessage } from "ai";
 import { z } from "zod";
 import { changePrompt, DESCRIPTION_MAX, describePrompt, readSketch, retryPrompt, unchangedPieces, ZONE_IDS, type Sketch } from "@/lib/pattern/describe";
 import { admit, type AiRefusal } from "@/lib/ai/guard";
@@ -10,7 +10,8 @@ import type { Belt, BodyMeasures, Clasp } from "@/lib/pattern/types";
  * A pattern drawn from its description (lib/pattern/describe.ts): the description and the
  * body's measurements come in, a drawn pattern — pieces, seams, belts — goes out. With `base`,
  * the pattern being worn (as a sketch), the description is a change to make to it, and what
- * goes out is that pattern changed. The drawing
+ * goes out is that pattern changed — streamed (PatternStreamEvent): the pieces as the model
+ * draws them, for the page to show them arriving, then the pattern. The drawing
  * is asked of a language model through the Vercel AI Gateway (a plain "provider/model" string:
  * authenticated by the project's OIDC token on Vercel and after `vercel env pull` locally, or
  * by AI_GATEWAY_API_KEY).
@@ -248,46 +249,131 @@ Before answering, check every feature above against your pattern: a feature you 
   ];
   const started = Date.now();
   let attempts = 0, tokens = gate.tokens + (read?.tokens ?? 0);
-  try {
-    let answer: { sketch: Sketch; read: ReturnType<typeof readSketch> } | null = null;
-    for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-      attempts++;
-      let output: Sketch;
+  // The answer comes as it is drawn (PatternStreamEvent, one JSON object per line): the pieces as
+  // they arrive, for the page to show them, then the pattern or why there is none.
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      // A page gone meanwhile does not stop the drawing: what it costs is still counted below.
+      let gone = false;
+      const send = (event: PatternStreamEvent) => {
+        if (gone) return;
+        try {
+          controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+        } catch {
+          gone = true;
+        }
+      };
       try {
-        const drawn = await generateText({ model: MODEL, system: describePrompt(m), messages, output: Output.object({ schema: sketchSchema }), maxOutputTokens: OUTPUT_MAX });
-        tokens += drawn.usage.totalTokens ?? 0;
-        output = drawn.output;
+        send(await draw(m, messages, base?.data ?? null, (attempt, pieces) => send({ type: "pieces", attempt, pieces }), (t) => (tokens += t), () => attempts++));
       } catch (e) {
-        // An answer that is not a sketch (cut at OUTPUT_MAX, or not in the form asked): the same question is asked again.
-        if (!NoObjectGeneratedError.isInstance(e)) throw e;
-        tokens += e.usage?.totalTokens ?? 0;
-        console.warn(`pattern from description: answer ${attempts} was not a sketch (${e.finishReason ?? "unread"})`);
-        continue;
+        console.error("pattern from description:", e);
+        // What the gateway refuses for a reason the user can do something about (or wait for).
+        const status = statusOf(e);
+        if (status === 402) send({ type: "error", error: "Le budget mensuel du dessin par IA est épuisé : il revient le mois prochain. Les autres façons de dessiner un patron restent là.", code: "budget" });
+        else if (status === 429) send({ type: "error", error: "Trop de demandes à la fois. Réessayez dans une minute.", code: "busy" });
+        else send({ type: "error", error: "Le service de dessin n'a pas répondu. Réessayez dans un instant.", code: "unreachable" });
+      } finally {
+        console.info(`pattern from description: ${MODEL}, ${attempts} answer(s), ${tokens} tokens, ${((Date.now() - started) / 1000).toFixed(0)} s`);
+        // What the drawing cost, counted against the person's allowance, whatever came of it.
+        await admitted.spent(tokens);
+        controller.close();
       }
-      const read = readSketch(output, m);
-      // A second answer is kept only if it is better than the first.
-      if (!answer || (read.usable && (!answer.read.usable || read.issues.length <= answer.read.issues.length))) answer = { sketch: output, read };
-      if (!read.issues.length) break;
-      messages.push({ role: "assistant", content: JSON.stringify(output) }, { role: "user", content: retryPrompt(read.issues) });
+    },
+  });
+  return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } });
+}
+
+/** A piece as it arrives, for the page to draw while the rest comes: its name, its zone, the points of its outline so far (cm). */
+export interface StreamedPiece {
+  name: string;
+  zone?: string;
+  points: { x: number; y: number }[];
+}
+
+/** What the drawing route sends, line by line, once the request is admitted. */
+export type PatternStreamEvent =
+  | { type: "pieces"; attempt: number; pieces: StreamedPiece[] }
+  | ({ type: "done" } & DescribedPattern)
+  | { type: "error"; error: string; code?: string };
+
+/** Least time between two sendings of the pieces drawn so far (ms): a partial answer comes some ten times a second. */
+const PROGRESS_EVERY = 300;
+
+/**
+ * Asks the model for the pattern, ATTEMPTS times at most (the second time with what kept the
+ * first from being sewn), streaming each answer: `progress` hears the pieces as they come.
+ * Resolves with the pattern, or with why none could be sewn.
+ */
+async function draw(
+  m: BodyMeasures,
+  messages: ModelMessage[],
+  base: Sketch | null,
+  progress: (attempt: number, pieces: StreamedPiece[]) => void,
+  spend: (tokens: number) => void,
+  count: () => void,
+): Promise<PatternStreamEvent> {
+  let answer: { sketch: Sketch; read: ReturnType<typeof readSketch> } | null = null;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    count();
+    let failure: unknown = null;
+    const drawn = streamText({
+      model: MODEL,
+      system: describePrompt(m),
+      messages,
+      output: Output.object({ schema: sketchSchema }),
+      maxOutputTokens: OUTPUT_MAX,
+      onError: ({ error }) => void (failure = error),
+    });
+    let sentAt = 0, sent = "";
+    for await (const partial of drawn.partialOutputStream) {
+      const now = Date.now();
+      if (now - sentAt < PROGRESS_EVERY) continue;
+      const pieces = streamedPieces(partial);
+      const key = JSON.stringify(pieces);
+      if (!pieces.length || key === sent) continue;
+      sentAt = now;
+      sent = key;
+      progress(attempt, pieces);
     }
-    if (!answer?.read.usable) {
-      // What kept it from being sewn is told: to the user, and to the assistant, which otherwise makes up a reason (lib/assistant/tools.ts).
-      const why = answer ? answer.read.blocking.slice(0, 3).map((i) => i.replace(/\.$/, "")).join(" ; ") : "la réponse du modèle n'a pas pu être lue";
-      console.warn(`pattern from description: ${MODEL}, ${attempts} answer(s), ${tokens} tokens, ${((Date.now() - started) / 1000).toFixed(0)} s, none usable:`, answer?.read.issues ?? why);
-      return refuse(422, `Le patron dessiné n'a pas pu être cousu (${why}). Redemandez-le — le dessin change d'une fois à l'autre —, reformulez la description, ou partez de formes simples.`, "unsewable");
+    if (failure) throw failure;
+    spend((await drawn.totalUsage).totalTokens ?? 0);
+    let output: Sketch;
+    try {
+      output = await drawn.output;
+    } catch (e) {
+      // An answer that is not a sketch (cut at OUTPUT_MAX, or not in the form asked): the same question is asked again.
+      if (!NoObjectGeneratedError.isInstance(e)) throw e;
+      console.warn(`pattern from description: answer ${attempt + 1} was not a sketch (${e.finishReason ?? "unread"})`);
+      continue;
     }
-    const { sketch, read } = answer;
-    console.info(`pattern from description: ${MODEL}, ${attempts} answer(s), ${tokens} tokens, ${((Date.now() - started) / 1000).toFixed(0)} s, ${read.issues.length} issue(s) left`);
-    return Response.json({ name: sketch.name.trim(), note: sketch.note.trim(), free: read.free, belts: read.belts, clasps: read.clasps, issues: read.issues, ...(base && { unchanged: unchangedPieces(base.data, sketch) }) } satisfies DescribedPattern);
-  } catch (e) {
-    console.error("pattern from description:", e);
-    // What the gateway refuses for a reason the user can do something about (or wait for).
-    const status = statusOf(e);
-    if (status === 402) return refuse(402, "Le budget mensuel du dessin par IA est épuisé : il revient le mois prochain. Les autres façons de dessiner un patron restent là.", "budget");
-    if (status === 429) return refuse(429, "Trop de demandes à la fois. Réessayez dans une minute.", "busy");
-    return refuse(502, "Le service de dessin n'a pas répondu. Réessayez dans un instant.", "unreachable");
-  } finally {
-    // What the drawing cost, counted against the person's allowance, whatever came of it.
-    await admitted.spent(tokens);
+    const read = readSketch(output, m);
+    // A second answer is kept only if it is better than the first.
+    if (!answer || (read.usable && (!answer.read.usable || read.issues.length <= answer.read.issues.length))) answer = { sketch: output, read };
+    if (!read.issues.length) break;
+    messages.push({ role: "assistant", content: JSON.stringify(output) }, { role: "user", content: retryPrompt(read.issues) });
   }
+  if (!answer?.read.usable) {
+    // What kept it from being sewn is told: to the user, and to the assistant, which otherwise makes up a reason (lib/assistant/tools.ts).
+    const why = answer ? answer.read.blocking.slice(0, 3).map((i) => i.replace(/\.$/, "")).join(" ; ") : "la réponse du modèle n'a pas pu être lue";
+    console.warn(`pattern from description: ${MODEL}, none usable:`, answer?.read.issues ?? why);
+    return { type: "error", error: `Le patron dessiné n'a pas pu être cousu (${why}). Redemandez-le — le dessin change d'une fois à l'autre —, reformulez la description, ou partez de formes simples.`, code: "unsewable" };
+  }
+  const { sketch, read } = answer;
+  return { type: "done", name: sketch.name.trim(), note: sketch.note.trim(), free: read.free, belts: read.belts, clasps: read.clasps, issues: read.issues, ...(base && { unchanged: unchangedPieces(base, sketch) }) };
+}
+
+/** The pieces of a partial answer that can be drawn already: a name and three points at least, every point whole. */
+function streamedPieces(partial: unknown): StreamedPiece[] {
+  const pieces = (partial as { pieces?: unknown })?.pieces;
+  if (!Array.isArray(pieces)) return [];
+  const out: StreamedPiece[] = [];
+  for (const p of pieces) {
+    const { name, zone, points } = (p ?? {}) as { name?: unknown; zone?: unknown; points?: unknown };
+    if (!Array.isArray(points)) continue;
+    const whole = points.filter((q): q is { x: number; y: number } => typeof q?.x === "number" && typeof q?.y === "number" && Number.isFinite(q.x) && Number.isFinite(q.y));
+    if (whole.length < 3) continue;
+    out.push({ name: typeof name === "string" ? name : "", ...(typeof zone === "string" && { zone }), points: whole.map((q) => ({ x: q.x, y: q.y })) });
+  }
+  return out;
 }

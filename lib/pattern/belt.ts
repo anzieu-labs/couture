@@ -1,5 +1,7 @@
 import { polylineLength, type P2 } from "./curves";
-import type { Band, Belt, Pattern, SeamSide } from "./types";
+import type { Band, Belt, Pattern, Piece, SeamSide } from "./types";
+import { messages, tr } from "../i18n";
+import { noteLength, type Units } from "../units";
 
 /**
  * Belts (types.ts Belt): an elastic along a free edge of the garment, all the way round. The
@@ -100,4 +102,119 @@ export function validBelts(pattern: Pattern, belts: readonly Belt[]): { belt: Be
 export function withBelts(pattern: Pattern, belts: readonly Belt[]): Pattern {
   const bands: Band[] = validBelts(pattern, belts).map(({ belt, ring }) => ({ edges: ring, stretch: belt.stretch }));
   return bands.length ? { ...pattern, bands: [...(pattern.bands ?? []), ...bands] } : pattern;
+}
+
+/** Finished width of a belt's band (cm): a waistband, the casing of an elastic. */
+export const BELT_WIDTH = 3;
+/** Width of the elastic threaded through a casing (cm). */
+export const ELASTIC_WIDTH = 2.5;
+/** Overlap of a rigid waistband's ends, where it buttons (cm). */
+const BELT_OVERLAP = 3;
+
+const BW = messages({
+  fr: {
+    name: (ring: string) => `Ceinture · ${ring}`,
+    rigid: "Entoiler · plier en deux sur la longueur · boutonner les bouts croisés",
+    elastic: (len: string, width: string, pct: string) => `Coulisse : plier en deux, y passer un élastique de ${len} × ${width} (s'allonge de ${pct})`,
+    gathered: (len: string, width: string, edge: string) => `Coulisse : plier en deux, y passer un élastique de ${len} × ${width}, plus court que le bord (${edge}) : il fronce`,
+    mark: (what: string) => `CEINTURE · ${what}`,
+    rigidMark: "rigide",
+    elasticMark: (pct: string) => `élastique +${pct}`,
+    gatheredMark: (pct: string) => `froncée -${pct}`,
+  },
+  en: {
+    name: (ring: string) => `Waistband · ${ring}`,
+    rigid: "Interface · fold in half lengthwise · button the overlapping ends",
+    elastic: (len: string, width: string, pct: string) => `Casing: fold in half, thread an elastic ${len} × ${width} through it (stretches by ${pct})`,
+    gathered: (len: string, width: string, edge: string) => `Casing: fold in half, thread an elastic ${len} × ${width} through it, shorter than the edge (${edge}): it gathers`,
+    mark: (what: string) => `WAISTBAND · ${what}`,
+    rigidMark: "rigid",
+    elasticMark: (pct: string) => `elastic +${pct}`,
+    gatheredMark: (pct: string) => `gathered -${pct}`,
+  },
+  es: {
+    name: (ring: string) => `Pretina · ${ring}`,
+    rigid: "Entretelar · doblar por la mitad a lo largo · abotonar los extremos cruzados",
+    elastic: (len: string, width: string, pct: string) => `Jareta: doblar por la mitad y pasar un elástico de ${len} × ${width} (se estira un ${pct})`,
+    gathered: (len: string, width: string, edge: string) => `Jareta: doblar por la mitad y pasar un elástico de ${len} × ${width}, más corto que el borde (${edge}): frunce`,
+    mark: (what: string) => `PRETINA · ${what}`,
+    rigidMark: "rígida",
+    elasticMark: (pct: string) => `elástica +${pct}`,
+    gatheredMark: (pct: string) => `fruncida -${pct}`,
+  },
+  de: {
+    name: (ring: string) => `Bund · ${ring}`,
+    rigid: "Einlage aufbügeln · längs zur Hälfte falten · überlappende Enden knöpfen",
+    elastic: (len: string, width: string, pct: string) => `Tunnel: zur Hälfte falten, ein Gummiband ${len} × ${width} einziehen (dehnt sich um ${pct})`,
+    gathered: (len: string, width: string, edge: string) => `Tunnel: zur Hälfte falten, ein Gummiband ${len} × ${width} einziehen, kürzer als die Kante (${edge}): es kräuselt`,
+    mark: (what: string) => `BUND · ${what}`,
+    rigidMark: "fest",
+    elasticMark: (pct: string) => `elastisch +${pct}`,
+    gatheredMark: (pct: string) => `gekräuselt -${pct}`,
+  },
+});
+
+const percent = (s: number) => `${Math.round(Math.abs(s) * 100)} %`;
+
+/** What a belt is, in a word, as written along the edges it is sewn on: "CEINTURE · élastique +10 %". */
+export function beltMark(stretch: number): string {
+  const t = tr(BW);
+  return t.mark(stretch > 0 ? t.elasticMark(percent(stretch)) : stretch < 0 ? t.gatheredMark(percent(stretch)) : t.rigidMark);
+}
+
+/**
+ * The band each belt of a pattern is sewn with, to cut (cm, y up, counter-clockwise, as the
+ * finishes' pieces: finish.ts finishPieces). A rigid one is a waistband folded in two, the
+ * length of its edges and an overlap to button. An elastic or a gathered one is a casing as
+ * long as its edges, the elastic threaded through it: as long as the edges when it stretches,
+ * shorter by its share when it gathers — the cloth gathers on it. The two sleeves' hems are one
+ * band cut twice. `ringName`: what the ring is called (finish.ts ringLabel); `scale`: a
+ * miniature's.
+ */
+export function beltPieces(
+  pattern: Pattern,
+  ringName: (edges: { piece: string; edge: string }[]) => string,
+  units: Units = "cm",
+  scale = 1,
+): { piece: Piece; notes: string[] }[] {
+  const t = tr(BW);
+  const out: { piece: Piece; notes: string[]; length: number; stretch: number }[] = [];
+  (pattern.bands ?? []).forEach((band, i) => {
+    const length = ringLength(pattern, band.edges);
+    const name = t.name(ringName(band.edges));
+    const twin = out.find((o) => o.piece.name === name && Math.abs(o.length - length) < 0.5 && o.stretch === band.stretch);
+    if (twin) {
+      twin.piece.quantity++;
+      return;
+    }
+    const w = length + (band.stretch === 0 ? BELT_OVERLAP * scale : 0), h = 2 * BELT_WIDTH * scale;
+    const elastic = band.stretch < 0 ? length * (1 + band.stretch) : length;
+    const len = noteLength(elastic, units), width = noteLength(ELASTIC_WIDTH * scale, units);
+    const note = band.stretch > 0 ? t.elastic(len, width, percent(band.stretch)) : band.stretch < 0 ? t.gathered(len, width, noteLength(length, units)) : t.rigid;
+    out.push({
+      piece: {
+        id: `belt:${i}`,
+        name,
+        edges: [
+          { id: "bottom", pts: [[-w / 2, -h], [w / 2, -h]], allowance: "seam" },
+          { id: "right", pts: [[w / 2, -h], [w / 2, 0]], allowance: "seam" },
+          { id: "top", pts: [[w / 2, 0], [-w / 2, 0]], allowance: "seam" },
+          { id: "left", pts: [[-w / 2, 0], [-w / 2, -h]], allowance: "seam" },
+        ],
+        // Along its length: it does not stretch out of shape.
+        grain: [[-w / 4, -h / 5], [w / 4, -h / 5]],
+        notches: [
+          { edge: "bottom", t: 0.5, count: 1 },
+          { edge: "top", t: 0.5, count: 1 },
+        ],
+        quantity: 1,
+        symmetric: false,
+        label: [0, -0.55 * h],
+      },
+      notes: [note],
+      length,
+      stretch: band.stretch,
+    });
+  });
+  return out.map(({ piece, notes }) => ({ piece, notes }));
 }

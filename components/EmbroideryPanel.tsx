@@ -367,6 +367,16 @@ export interface EmbroideryPending {
   save: () => void;
 }
 
+
+/** The machine kept on the account (key "embroidery"), with the hoop and the file's format chosen for it, while it still has them. */
+function readMachine(doc: { machine?: unknown; hoop?: unknown; format?: unknown } | undefined): { machine?: string; hoop?: number; format?: FormatId } {
+  const machine = typeof doc?.machine === "string" ? MACHINES.find((m) => m.id === doc.machine) : undefined;
+  if (!machine) return {};
+  const hoop = typeof doc?.hoop === "number" && Number.isInteger(doc.hoop) && doc.hoop >= 0 && doc.hoop < machine.hoops.length ? doc.hoop : undefined;
+  const format = typeof doc?.format === "string" && machine.formats.includes(doc.format as FormatId) ? (doc.format as FormatId) : undefined;
+  return { machine: machine.id, ...(hoop !== undefined && { hoop }), ...(format && { format }) };
+}
+
 export function EmbroideryPanel({
   viewerRef,
   ready,
@@ -403,8 +413,9 @@ export function EmbroideryPanel({
   const { status: accountStatus, saving } = useAccount();
   const mine = useMyEmbroideries();
   // The workshop's embroidery as the account keeps it (key "embroidery"): the machine, and the embroidery on the garment.
-  const kept = useRef<{ machine?: string; current?: string | null }>({});
-  const keep = (change: { machine?: string; current?: string | null }) => {
+  type Kept = { machine?: string; hoop?: number; format?: FormatId | null; current?: string | null };
+  const kept = useRef<Kept>({});
+  const keep = (change: Kept) => {
     kept.current = { ...kept.current, ...change };
     saveDocument("embroidery", kept.current);
   };
@@ -412,8 +423,9 @@ export function EmbroideryPanel({
     setMachineId(id);
     setHoopIndex(0);
     setFormatChoice(null);
-    keep({ machine: id });
+    keep({ machine: id, hoop: 0, format: null });
   };
+
   const [plan, setPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -604,17 +616,27 @@ export function EmbroideryPanel({
   useEffect(() => {
     if (accountStatus === "loading" || restored.current) return;
     restored.current = true;
-    const doc = accountDocument("embroidery") as { machine?: unknown; current?: unknown } | undefined;
-    const machineKept = typeof doc?.machine === "string" && MACHINES.some((m) => m.id === doc.machine) ? doc.machine : undefined;
-    kept.current = { ...(machineKept && { machine: machineKept }), ...(typeof doc?.current === "string" && { current: doc.current }) };
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once the account is there
-    if (machineKept) setMachineId(machineKept);
+    const doc = accountDocument("embroidery") as { machine?: unknown; hoop?: unknown; format?: unknown; current?: unknown } | undefined;
+    const machineKept = readMachine(doc);
+    kept.current = { ...machineKept, ...(typeof doc?.current === "string" && { current: doc.current }) };
+    if (machineKept.machine) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read once the account is there
+      setMachineId(machineKept.machine);
+      if (machineKept.hoop !== undefined) setHoopIndex(machineKept.hoop);
+      if (machineKept.format) setFormatChoice(machineKept.format);
+    }
     // Not when a project already asked for its own (Studio.tsx).
     const entry = typeof doc?.current === "string" && opening.current === 0 ? mine.read().find((e) => e.id === doc.current) : undefined;
     if (entry) void reopen(entry).finally(() => onRestored?.());
     else onRestored?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the account has come
   }, [accountStatus]);
+  // The hoop and the file's format chosen, kept with the machine (once the account was read: not the defaults over what it kept).
+  useEffect(() => {
+    if (!restored.current || (kept.current.hoop === hoopIndex && (kept.current.format ?? null) === formatChoice)) return;
+    keep({ hoop: hoopIndex, format: formatChoice });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `keep` writes a ref
+  }, [hoopIndex, formatChoice]);
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!ready || !viewer) return;

@@ -208,7 +208,9 @@ export function readSketch(sketch: Sketch, m: BodyMeasures): SketchReading {
     seams.push({ a: s.a, b: s.b, reverse: seamDirection(a.at, b.at, a.zone, b.zone) });
   }
 
-  const free: FreePattern = { pieces, seams, next: 1 };
+  // New ids (free.ts addPiece, insertPoint, splitEdge: piece<n>, e<n>) start above those the drawing kept.
+  const numbered = pieces.flatMap((p) => [p.id, ...p.edges.map((e) => e.id)]).map((id) => Number(/(\d+)$/.exec(id)?.[1] ?? 0));
+  const free: FreePattern = { pieces, seams, next: numbered.reduce((n, k) => Math.max(n, k + 1), 1) };
   const usable = pieces.length > 0;
   if (!usable) {
     const none = issues.length ? issues : ["Aucune pièce."];

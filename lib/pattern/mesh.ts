@@ -1,6 +1,7 @@
 import Constrainautor from "@kninnug/constrainautor";
 import Delaunator from "delaunator";
 import { piecePointPosition } from "./clasp";
+import { stitches } from "./fastener";
 import { polylineLength, resample, type P2 } from "./curves";
 import { defaultZone } from "./free";
 import type { Pattern, Piece, PieceId, Zone } from "./types";
@@ -10,7 +11,9 @@ import type { Pattern, Piece, PieceId, Zone } from "./types";
  * cm (seam edges get the same count on both sides so they can be stitched
  * vertex to vertex), filled with a hexagonal point grid and triangulated with
  * a constrained Delaunay triangulation (Delaunator + Constrainautor). A clasp
- * (Pattern.clasps) is one more stitch, between the vertices nearest to its two ends.
+ * (Pattern.clasps) is one more stitch, between the vertices nearest to its two ends; a row of
+ * buttons or snaps, one per fastening, and a zip, stitches all along what is closed of it
+ * (fastener.ts stitches).
  */
 
 export interface GarmentMesh {
@@ -24,6 +27,8 @@ export interface GarmentMesh {
   zones: Zone[];
   /** The bands that stand round the first piece of a thing that stands by itself (types.ts Piece.rim), by piece; null for the others. */
   rims?: (Piece["rim"] | null)[];
+  /** The bands an edge's finish adds (types.ts Piece.finish: a neckline's rib band), by piece: put on along the edge they are sewn to (lib/garment/place.ts placeBands). */
+  finishBands?: boolean[];
   /** Mesh vertices along each pattern edge, in loop order (both end points included). */
   edges: { piece: PieceId; edge: string; vertices: Uint32Array }[];
   /** Stitched vertex pairs: the seams, then the clasps. */
@@ -187,7 +192,8 @@ export function meshPattern(pattern: Pattern, spacing = 2): GarmentMesh {
   // 5. Clasps: one more stitch each, between the mesh vertices nearest to their ends (a corner
   // of a piece is a vertex; elsewhere the end is off by half the mesh spacing at most).
   const clasps: number[] = [];
-  for (const clasp of pattern.clasps ?? []) {
+  const fastened = new Set<string>();
+  for (const clasp of stitches(pattern, pattern.clasps ?? [])) {
     const ends = [clasp.a, clasp.b].map((end) => {
       const at = piecePointPosition(pattern, end);
       const piece = pattern.pieces.findIndex((p) => p.id === end.piece);
@@ -200,7 +206,10 @@ export function meshPattern(pattern: Pattern, spacing = 2): GarmentMesh {
         }
       return best;
     });
-    if (ends[0] >= 0 && ends[1] >= 0 && ends[0] !== ends[1]) clasps.push(ends[0], ends[1]);
+    // The points of a zip closer than the mesh's spacing fall on the same vertices: one stitch.
+    if (ends[0] < 0 || ends[1] < 0 || ends[0] === ends[1] || fastened.has(`${ends[0]}/${ends[1]}`)) continue;
+    fastened.add(`${ends[0]}/${ends[1]}`);
+    clasps.push(ends[0], ends[1]);
   }
 
   // 6. Bands: the boundary edges along their pattern edges.
@@ -220,6 +229,7 @@ export function meshPattern(pattern: Pattern, spacing = 2): GarmentMesh {
     pieceIds: pattern.pieces.map((p) => p.id),
     zones: pattern.pieces.map((p) => p.zone ?? defaultZone(pattern.kind, p.id)),
     ...(pattern.pieces.some((p) => p.rim) && { rims: pattern.pieces.map((p) => p.rim ?? null) }),
+    ...(pattern.pieces.some((p) => p.finish) && { finishBands: pattern.pieces.map((p) => !!p.finish) }),
     edges: pattern.pieces.flatMap((p) => p.edges.map((e) => ({ piece: p.id, edge: e.id, vertices: Uint32Array.from(edgeVerts.get(key(p.id, e.id))!) }))),
     seams: new Uint32Array([...seams, ...clasps]),
     clasps: new Uint32Array(clasps),

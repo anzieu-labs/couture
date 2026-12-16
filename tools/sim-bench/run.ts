@@ -71,6 +71,12 @@ const QUICK: Scenario[] = [
   { name: "trousers denim sit", garment: "trousers", textile: "denim", mode: "cpu", duration: 7, posture: "sitting" },
   { name: "shorts jersey walk", garment: "shorts", textile: "jersey", mode: "cpu", duration: 9, walk: true },
   { name: "catalogue: skirt femme, waist gathered by 10 %, walk", garment: "skirt.femme", textile: "jersey", mode: "cpu", duration: 9, walk: true, phenotype: { gender: 1 }, belts: [{ piece: "front", edge: "waist+", stretch: -0.1 }] },
+  // Things that stand by themselves (lib/pattern/plush.ts): no body, sewn shut, filled.
+  { name: "object: cushion jersey, fibre", garment: "cushion", textile: "jersey", mode: "cpu", duration: 5 },
+  { name: "object: cushion denim, hulls, filled to 120 %", garment: "cushion", textile: "denim", mode: "cpu", duration: 5, filling: "hulls", garmentParams: { fill: 120 } },
+  { name: "object: round cushion satin, down", garment: "round", textile: "satin", mode: "cpu", duration: 5, filling: "down" },
+  { name: "object: heart jersey, foam", garment: "heart", textile: "jersey", mode: "cpu", duration: 5, filling: "foam" },
+  { name: "object: wipe linen, flat", garment: "wipe", textile: "linen", mode: "cpu", duration: 4 },
 ];
 /**
  * The cloth held by hand (lib/sim/grab.ts): lifted where it is free to follow, pulled where the
@@ -93,6 +99,9 @@ const FULL: Scenario[] = [
   { name: "tshirt denim rest (gpu preset)", garment: "tshirt", textile: "denim", mode: "gpu", duration: 5 },
   { name: "tshirt jersey walk (gpu preset)", garment: "tshirt", textile: "jersey", mode: "gpu", duration: 7, walk: true },
   { name: "skirt jersey walk (gpu preset)", garment: "skirt.femme", textile: "jersey", mode: "gpu", duration: 7, walk: true },
+  // The cape: folds over folds, where the self-collision candidates of a frame (lib/sim/selfCollision.ts) are put to the test.
+  { name: "cape jersey rest (gpu preset)", garment: "cape", textile: "jersey", mode: "gpu", duration: 8 },
+  { name: "cape wool walk (gpu preset)", garment: "cape", textile: "wool", mode: "gpu", duration: 11, walk: true },
 ];
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -154,6 +163,7 @@ const columns: [string, (r: Result) => number | string, number?][] = [
   ["held p99 %", (r) => r.grab?.strainP99 ?? "–", 1],
   ["held max %", (r) => r.grab?.strainMax ?? "–", 1],
   ["back to cm", (r) => r.grab?.back ?? "–", 1],
+  ["size cm", (r) => (r.shape ? `${r.shape.width.toFixed(1)} × ${r.shape.depth.toFixed(1)} × ${r.shape.height.toFixed(1)}` : "–")],
 ];
 const fmt = (v: number | string, digits = 0) => (typeof v === "string" ? v : v.toFixed(digits));
 

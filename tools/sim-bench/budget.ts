@@ -49,6 +49,9 @@ export const MEASURES: Measure[] = [
   { key: "drop", label: "drop cm", get: (r) => r.drop, rel: 0.2, abs: 0.5, digits: 1 },
   // How far the cloth went under the floor: 0 for a garment that stays above it.
   { key: "belowFloor", label: "below floor cm", get: (r) => Math.max(0, -r.aboveFloor), rel: 0.25, abs: 0.2, digits: 2 },
+  // A thing standing by itself (a cushion): how high it stands once filled, and how wide.
+  { key: "height", label: "height cm", get: (r) => r.shape?.height, rel: 0.05, abs: 0.5, digits: 1 },
+  { key: "width", label: "width cm", get: (r) => r.shape?.width, rel: 0.05, abs: 0.5, digits: 1 },
   { key: "heldP99", label: "held p99 %", get: (r) => r.grab?.strainP99, rel: 0.15, abs: 0.5, digits: 1 },
   { key: "heldMax", label: "held max %", get: (r) => r.grab?.strainMax, rel: 0.15, abs: 1, digits: 1 },
   { key: "back", label: "back to cm", get: (r) => r.grab?.back, rel: 0.25, abs: 1, digits: 1 },

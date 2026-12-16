@@ -121,6 +121,32 @@ const SPINE = ["spine04", "spine03", "spine02", "spine01"];
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const smoothstep = (x: number) => x * x * (3 - 2 * x);
 const smootherstep = (x: number) => x * x * x * (x * (6 * x - 15) + 10);
+/**
+ * Leg length (hip → ankle, m) the gait's distances are set for: the default man's. A shorter
+ * leg — a woman's, a child's, a baby's — takes steps as much shorter, lifts its foot as much
+ * less, and walks faster, as legs swing: the cadence grows as the square root of the leg's
+ * shortness (dynamic similarity, Froude), a toddler's near 175 steps a minute when an adult's
+ * is 110. A longer leg keeps the default's gait (the benches' scenes stand on one).
+ */
+const REF_LEG = 0.87;
+/** Most the cadence is raised by a short leg. */
+const MAX_CADENCE_SCALE = 1.75;
+
+/**
+ * What a morphology changes in the gait beyond its legs' length (morphology.ts gaitOf): a
+ * pregnancy and old age shorten the steps, widen them and slow them down a little; a toddler
+ * walks on a wide base, with short steps.
+ */
+export interface Gait {
+  /** × the stride. */
+  stride: number;
+  /** Added to the distance of each ankle from the mid-plane (m). */
+  width: number;
+  /** × the cadence. */
+  cadence: number;
+}
+export const NORMAL_GAIT: Gait = { stride: 1, width: 0, cadence: 1 };
+
 /** Fraction of the gait cycle a foot is on the floor (from heel strike). */
 const STANCE = 0.6;
 /** Ankle travel relative to the pelvis over a stance (m), at stride factor 1. */
@@ -237,6 +263,10 @@ export class Animator {
   /** Gait phase = phase0 + (t − time0) / period (kept continuous across cadence changes). */
   private walk: { phase0: number; time0: number; rampStart: number; stop: number } | null = null;
   private period = 120 / CADENCE.default;
+  /** Cadence asked for (steps per minute, the slider's: an adult's), the morphology's gait, and its legs' scale (REF_LEG). */
+  private cadence = CADENCE.default;
+  private gait: Gait = NORMAL_GAIT;
+  private legScale = 1;
   /** Stride amplitude factor, eased from `from` to `to` (cadence changes). */
   private stride = { from: 1, to: 1, start: -Infinity };
   /** Walk (0) to run (1), eased like the stride (cadence changes). */
@@ -312,6 +342,29 @@ export class Animator {
       };
       this.legs[side].out = Math.asin(clamp01((Math.abs(ankle[0]) - Math.abs(hip[0])) / this.legs[side].length));
     }
+    this.legScale = Math.min(1, (this.legs.L.length + this.legs.R.length) / 2 / REF_LEG);
+  }
+
+  /** What the cadence asked for (an adult's) is multiplied by for this body: its legs and its gait. */
+  get cadenceScale(): number {
+    return Math.min(MAX_CADENCE_SCALE, 1 / Math.sqrt(this.legScale)) * this.gait.cadence;
+  }
+
+  /** The morphology's gait (beyond its legs' length), from time t: the cadence follows at once, the phase continuous. */
+  setGait(gait: Gait, t: number) {
+    this.gait = gait;
+    this.retime(t);
+  }
+
+  /** The period of the gait cycle for the cadence asked for, this body's legs and gait, from time t (the phase continuous). */
+  private retime(t: number) {
+    const period = 120 / (this.cadence * this.cadenceScale);
+    const w = this.walk;
+    if (w && t > w.time0) {
+      w.phase0 += (t - w.time0) / this.period;
+      w.time0 = t;
+    }
+    this.period = period;
   }
 
   /**
@@ -453,13 +506,9 @@ export class Animator {
 
   /** Walking cadence (steps per minute), from time t. */
   setCadence(stepsPerMinute: number, t: number) {
-    const period = 120 / stepsPerMinute;
-    const w = this.walk;
-    if (w && t > w.time0) {
-      w.phase0 += (t - w.time0) / this.period;
-      w.time0 = t;
-    }
-    this.period = period;
+    // The slider's cadence is an adult's: a shorter leg steps faster (retime).
+    this.cadence = stepsPerMinute;
+    this.retime(t);
     // Longer strides at a higher cadence.
     const to = Math.min(1.25, Math.max(0.75, 0.45 + (0.55 * stepsPerMinute) / CADENCE.default));
     if (to !== this.stride.to) this.stride = { from: this.strideAt(t), to, start: t };
@@ -608,10 +657,12 @@ export class Animator {
       if (run > 0) set("spine05", rotX(RUN.lean * DEG * run * level));
       // Weight shift: the body moves over the stance foot (left at its mid-stance, phase 0.3),
       // the feet staying where they are on the floor. A runner's feet land under the body instead.
-      const shift = SWAY * level * (1 - run) * Math.sin(2 * Math.PI * (phase - 0.05));
+      // Distances of the gait, in proportion to the legs (REF_LEG).
+      const size = this.legScale;
+      const shift = SWAY * size * level * (1 - run) * Math.sin(2 * Math.PI * (phase - 0.05));
       const root = s.head("root");
       // Pelvis drop at heel strike, so that the front leg reaches the floor.
-      const stride = STRIDE * this.strideAt(t) * mix(1, RUN.stride) * level;
+      const stride = STRIDE * size * this.gait.stride * this.strideAt(t) * mix(1, RUN.stride) * level;
       const reachShare = 1 - (1 - mix(REACH, RUN.reach)) * level;
       let drop = 0;
       for (const leg of [this.legs.L, this.legs.R]) {
@@ -631,20 +682,20 @@ export class Animator {
       // Share of a step with a foot on the floor; the rest is flight (none above half a cycle of
       // stance: the hop grows with the flight).
       const share = Math.min(1, 2 * stance);
-      const hop = RUN.hop * clamp01((0.5 - stance) / (0.5 - RUN.stance));
+      const hop = RUN.hop * size * clamp01((0.5 - stance) / (0.5 - RUN.stance));
       const walkDip = drop * (0.5 + 0.5 * Math.cos(2 * Math.PI * step));
       const runDip =
         step < share
-          ? drop + RUN.dip * level * Math.sin((Math.PI * step) / share) ** 2
+          ? drop + RUN.dip * size * level * Math.sin((Math.PI * step) / share) ** 2
           : drop - hop * level * Math.sin((Math.PI * (step - share)) / (1 - share)) ** 2;
       const floor = mix(walkDip, runDip);
       offset = [shift, -floor, 0];
-      const halfWidth = mix(STEP_HALF_WIDTH, RUN.halfWidth);
+      const halfWidth = mix(STEP_HALF_WIDTH, RUN.halfWidth) * size + this.gait.width;
       for (const [side, p, sign] of [["L", phase, 1], ["R", phase + 0.5, -1]] as const) {
         const leg = this.legs[side];
         const f = footPath(p, stance, strike, toeOff);
         const pitch = f.pitch * level * DEG;
-        const [ty, tz] = this.ankleTarget(leg, f.z * stride, f.lift * mix(CLEARANCE, RUN.clearance) * level, pitch, floor, level);
+        const [ty, tz] = this.ankleTarget(leg, f.z * stride, f.lift * mix(CLEARANCE, RUN.clearance) * size * level, pitch, floor, level);
         // Hip displacement by the pelvis (the list raises the stance hip and lowers the swing one).
         const r = [leg.hip[0] - root[0], leg.hip[1] - root[1], leg.hip[2] - root[2]];
         const d = [0, 1, 2].map((i) => pelvis[3 * i] * r[0] + pelvis[3 * i + 1] * r[1] + pelvis[3 * i + 2] * r[2] - r[i]);

@@ -1,7 +1,10 @@
-import { finishesOf, type Finish, type FinishKind } from "./finish";
-import { messages, tr } from "../i18n";
+import { openingLength, turningOpening } from "./opening";
+import { finishesOf, withoutFinishBands, type Finish, type FinishKind } from "./finish";
+import { messages, plural, tr } from "../i18n";
 import { term } from "../i18n/terms";
 import { noteLength, type Units } from "../units";
+import { isRow, rowLength, rowPoints, zipSeam, type Row } from "./fastener";
+import { gathered } from "./shaping";
 import { standsAlone, type Pattern, type Piece, type Seam } from "./types";
 
 /**
@@ -52,6 +55,10 @@ const L = messages({
     ends: (j: string) => `Bouts : fermer l'anneau en cousant ${j}, les bouts de la sangle pris dans la couture.`,
     front: (j: string) => `Devant : coudre l'anneau tout autour, ${j}, crans face à face.`,
     back: (j: string) => `Dos : coudre l'anneau tout autour, ${j}, crans face à face.`,
+    darts: (pieces: string) => `Pinces : piquer les pinces de ${pieces}, du bord jusqu'à la pointe, crans face à face ; nouer les fils à la pointe et coucher chaque pince au fer dans le sens de sa flèche.`,
+    pleats: (pieces: string, down: boolean) => `Plis : sur ${pieces}, plier chaque pli en amenant le trait plein sur le trait en tirets, dans le sens de la flèche, et le bâtir dans la marge${down ? " ; piquer ceux qui sont barrés d'un trait, du bord jusqu'à ce trait" : ""}.`,
+    gathers: (list: string) => `Fronces : passer deux fils de fronce dans la marge entre les crans, puis froncer ${list}, avant de coudre ces bords.`,
+    gatherOn: (piece: string, from: string, to: string) => `${piece} de ${from} à ${to}`,
     edges: {
       shoulder: "l'épaule", side: "le côté", arm: "l'emmanchure", neck: "l'encolure", hem: "le bas", waist: "la taille", cf: "le milieu devant", face: "le tour du visage",
       top: "le haut", bottom: "le bas", back: "le milieu dos", underFront: "le dessous de bras", underBack: "le dessous de bras", capFront: "la tête de manche",
@@ -72,9 +79,14 @@ const L = messages({
     hems: (edges: string) => `Ourlets : remplier deux fois la marge et piquer ${edges}.`,
     bothOf: (piece: string) => `les deux ${piece}`,
     clasp: (ends: string) => `Fermoir : coudre une agrafe ou une pression qui joint ${ends}.`,
+    other: (piece: string) => `l'autre ${piece}`,
+    zipSeam: (length: string, along: string) => `Fermeture à glissière : poser une fermeture de ${length} dans ${along}, du haut jusqu'au cran d'arrêt, avant de fermer le reste de la couture.`,
+    zipFree: (length: string, on: string, under: string) => `Fermeture à glissière : poser une fermeture de ${length} entre ${on} et ${under}, endroit contre endroit, aux repères.`,
+    buttons: (n: number, length: string, size: string, on: string, under: string) => `Boutonnières : faire ${n} ${plural(n, "boutonnière", "boutonnières")} de ${length} sur ${on} aux repères, puis coudre ${n} ${plural(n, "bouton", "boutons")} de ${size} sur ${under}, en face.`,
+    snaps: (n: number, size: string, on: string, under: string) => `Pressions : coudre ${n} ${plural(n, "pression", "pressions")} de ${size} aux repères, la partie mâle sur ${on}, la partie femelle sur ${under}.`,
     roundHemmed: (j: string) => `Tour : coudre ${j}, sauf les bords ourlés, crans face à face.`,
     roundZip: (j: string) => `Tour : coudre ${j} tout autour, crans face à face.`,
-    roundOpening: (j: string, opening: string) => `Tour : coudre ${j} tout autour, crans face à face, en laissant une ouverture de ${opening} sur un bord droit.`,
+    roundOpening: (j: string, opening: string) => `Tour : coudre ${j} tout autour, crans face à face, en laissant ouverte, entre ses deux crans, l'ouverture de ${opening} tracée sur le patron.`,
     seam: "Couture",
     sew: (what: string, j: string) => `${what} : coudre ${j}.`,
     turnZip: "Retourner sur l'endroit par la fermeture ouverte.",
@@ -104,6 +116,10 @@ const L = messages({
     ends: (j: string) => `Ends: close the ring by sewing ${j}, the ends of the strap caught in the seam.`,
     front: (j: string) => `Front: sew the ring all the way round, ${j}, notches matched.`,
     back: (j: string) => `Back: sew the ring all the way round, ${j}, notches matched.`,
+    darts: (pieces: string) => `Darts: stitch the darts of ${pieces}, from the edge to the point, notches matched; tie the threads at the point and press each dart the way of its arrow.`,
+    pleats: (pieces: string, down: boolean) => `Pleats: on ${pieces}, fold each pleat by bringing the solid line onto the dashed one, the way of the arrow, and baste it in the allowance${down ? "; stitch down those crossed by a line, from the edge to that line" : ""}.`,
+    gathers: (list: string) => `Gathers: run two gathering threads in the allowance between the notches, then gather ${list}, before sewing those edges.`,
+    gatherOn: (piece: string, from: string, to: string) => `${piece} from ${from} to ${to}`,
     edges: {
       shoulder: "the shoulder", side: "the side", arm: "the armhole", neck: "the neckline", hem: "the hem", waist: "the waist", cf: "the centre front", face: "the face opening",
       top: "the top", bottom: "the bottom", back: "the centre back", underFront: "the underarm", underBack: "the underarm", capFront: "the sleeve cap",
@@ -123,9 +139,14 @@ const L = messages({
     hems: (edges: string) => `Hems: turn the allowance under twice and stitch ${edges}.`,
     bothOf: (piece: string) => `the two ${piece}`,
     clasp: (ends: string) => `Clasp: sew a hook or a snap that joins ${ends}.`,
+    other: (piece: string) => `the other ${piece}`,
+    zipSeam: (length: string, along: string) => `Zip: set a ${length} zip in ${along}, from the top down to the stop notch, before closing the rest of the seam.`,
+    zipFree: (length: string, on: string, under: string) => `Zip: set a ${length} zip between ${on} and ${under}, right sides together, at the marks.`,
+    buttons: (n: number, length: string, size: string, on: string, under: string) => `Buttonholes: make ${n} ${plural(n, "buttonhole", "buttonholes")} of ${length} on ${on} at the marks, then sew ${n} ${size} ${plural(n, "button", "buttons")} on ${under}, facing them.`,
+    snaps: (n: number, size: string, on: string, under: string) => `Snaps: sew ${n} ${size} ${plural(n, "snap", "snaps")} at the marks, the stud on ${on}, the socket on ${under}.`,
     roundHemmed: (j: string) => `Round: sew ${j}, except the hemmed edges, notches matched.`,
     roundZip: (j: string) => `Round: sew ${j} all the way round, notches matched.`,
-    roundOpening: (j: string, opening: string) => `Round: sew ${j} all the way round, notches matched, leaving a ${opening} opening on a straight edge.`,
+    roundOpening: (j: string, opening: string) => `Round: sew ${j} all the way round, notches matched, leaving open, between its two notches, the ${opening} opening drawn on the pattern.`,
     seam: "Seam",
     sew: (what: string, j: string) => `${what}: sew ${j}.`,
     turnZip: "Turn right side out through the open zip.",
@@ -155,6 +176,10 @@ const L = messages({
     ends: (j: string) => `Extremos: cerrar el anillo cosiendo ${j}, con los extremos de la correa dentro de la costura.`,
     front: (j: string) => `Delantero: coser el anillo por todo el contorno, ${j}, piquetes enfrentados.`,
     back: (j: string) => `Espalda: coser el anillo por todo el contorno, ${j}, piquetes enfrentados.`,
+    darts: (pieces: string) => `Pinzas: pespuntear las pinzas de ${pieces}, del borde hasta la punta, piquetes enfrentados; anudar los hilos en la punta y planchar cada pinza en el sentido de su flecha.`,
+    pleats: (pieces: string, down: boolean) => `Pliegues: en ${pieces}, doblar cada pliegue llevando la línea continua sobre la discontinua, en el sentido de la flecha, e hilvanarlo en el margen${down ? "; pespuntear los que cruza una línea, del borde hasta esa línea" : ""}.`,
+    gathers: (list: string) => `Frunces: pasar dos hilos de fruncir en el margen entre los piquetes y fruncir ${list}, antes de coser esos bordes.`,
+    gatherOn: (piece: string, from: string, to: string) => `${piece} de ${from} a ${to}`,
     edges: {
       shoulder: "el hombro", side: "el costado", arm: "la sisa", neck: "el escote", hem: "el bajo", waist: "la cintura", cf: "el centro delantero", face: "el contorno de la cara",
       top: "la parte de arriba", bottom: "la parte de abajo", back: "el centro de la espalda", underFront: "el bajo del brazo", underBack: "el bajo del brazo", capFront: "la copa de la manga",
@@ -174,9 +199,14 @@ const L = messages({
     hems: (edges: string) => `Dobladillos: doblar dos veces el margen y pespuntear ${edges}.`,
     bothOf: (piece: string) => `las dos ${piece}`,
     clasp: (ends: string) => `Cierre: coser un corchete o un automático que una ${ends}.`,
+    other: (piece: string) => `la otra ${piece}`,
+    zipSeam: (length: string, along: string) => `Cremallera: coser una cremallera de ${length} en ${along}, de arriba hasta el piquete de tope, antes de cerrar el resto de la costura.`,
+    zipFree: (length: string, on: string, under: string) => `Cremallera: coser una cremallera de ${length} entre ${on} y ${under}, derecho con derecho, en las marcas.`,
+    buttons: (n: number, length: string, size: string, on: string, under: string) => `Ojales: hacer ${n} ${plural(n, "ojal", "ojales")} de ${length} en ${on} en las marcas, y luego coser ${n} ${plural(n, "botón", "botones")} de ${size} en ${under}, enfrente.`,
+    snaps: (n: number, size: string, on: string, under: string) => `Automáticos: coser ${n} ${plural(n, "automático", "automáticos")} de ${size} en las marcas, la parte macho en ${on}, la hembra en ${under}.`,
     roundHemmed: (j: string) => `Contorno: coser ${j}, salvo los bordes con dobladillo, piquetes enfrentados.`,
     roundZip: (j: string) => `Contorno: coser ${j} por todo el contorno, piquetes enfrentados.`,
-    roundOpening: (j: string, opening: string) => `Contorno: coser ${j} por todo el contorno, piquetes enfrentados, dejando una abertura de ${opening} en un borde recto.`,
+    roundOpening: (j: string, opening: string) => `Contorno: coser ${j} por todo el contorno, piquetes enfrentados, dejando abierta, entre sus dos piquetes, la abertura de ${opening} trazada en el patrón.`,
     seam: "Costura",
     sew: (what: string, j: string) => `${what}: coser ${j}.`,
     turnZip: "Dar la vuelta al derecho por la cremallera abierta.",
@@ -206,6 +236,10 @@ const L = messages({
     ends: (j: string) => `Enden: den Ring schließen durch Nähen von ${j}, die Gurtenden in der Naht mitgefasst.`,
     front: (j: string) => `Vorderseite: den Ring rundherum nähen, ${j}, Knipsmarken aufeinander.`,
     back: (j: string) => `Rückseite: den Ring rundherum nähen, ${j}, Knipsmarken aufeinander.`,
+    darts: (pieces: string) => `Abnäher: die Abnäher von ${pieces} von der Kante bis zur Spitze steppen, Knipsmarken aufeinander; die Fäden an der Spitze verknoten und jeden Abnäher in Pfeilrichtung bügeln.`,
+    pleats: (pieces: string, down: boolean) => `Falten: an ${pieces} jede Falte legen, die durchgezogene Linie auf die gestrichelte, in Pfeilrichtung, und in der Zugabe heften${down ? "; die mit einem Querstrich bis zu diesem Strich absteppen" : ""}.`,
+    gathers: (list: string) => `Kräuseln: zwei Reihfäden in der Zugabe zwischen den Knipsmarken einziehen, dann ${list} einkräuseln, bevor diese Kanten genäht werden.`,
+    gatherOn: (piece: string, from: string, to: string) => `${piece} von ${from} auf ${to}`,
     edges: {
       shoulder: "die Schulter", side: "die Seite", arm: "das Armloch", neck: "der Ausschnitt", hem: "der Saum", waist: "die Taille", cf: "die vordere Mitte", face: "die Gesichtsöffnung",
       top: "die Oberkante", bottom: "die Unterkante", back: "die hintere Mitte", underFront: "die Achsel", underBack: "die Achsel", capFront: "die Armkugel",
@@ -225,9 +259,14 @@ const L = messages({
     hems: (edges: string) => `Säume: Zugabe doppelt einschlagen und steppen: ${edges}.`,
     bothOf: (piece: string) => `die beiden ${piece}`,
     clasp: (ends: string) => `Verschluss: einen Haken oder Druckknopf annähen, der verbindet: ${ends}.`,
+    other: (piece: string) => `das andere ${piece}`,
+    zipSeam: (length: string, along: string) => `Reißverschluss: einen ${length} langen Reißverschluss in ${along} einnähen, von oben bis zur Endknipsmarke, bevor der Rest der Naht geschlossen wird.`,
+    zipFree: (length: string, on: string, under: string) => `Reißverschluss: einen ${length} langen Reißverschluss zwischen ${on} und ${under} einnähen, rechts auf rechts, an den Markierungen.`,
+    buttons: (n: number, length: string, size: string, on: string, under: string) => `Knopflöcher: ${n} ${plural(n, "Knopfloch", "Knopflöcher")} von ${length} in ${on} an den Markierungen arbeiten, dann ${n} ${plural(n, "Knopf", "Knöpfe")} von ${size} auf ${under} gegenüber annähen.`,
+    snaps: (n: number, size: string, on: string, under: string) => `Druckknöpfe: ${n} ${plural(n, "Druckknopf", "Druckknöpfe")} von ${size} an den Markierungen annähen, das Oberteil auf ${on}, das Unterteil auf ${under}.`,
     roundHemmed: (j: string) => `Rund: ${j} nähen, außer den gesäumten Kanten, Knipsmarken aufeinander.`,
     roundZip: (j: string) => `Rund: ${j} rundherum nähen, Knipsmarken aufeinander.`,
-    roundOpening: (j: string, opening: string) => `Rund: ${j} rundherum nähen, Knipsmarken aufeinander, mit einer Öffnung von ${opening} an einer geraden Kante.`,
+    roundOpening: (j: string, opening: string) => `Rund: ${j} rundherum nähen, Knipsmarken aufeinander, dabei die auf dem Schnitt eingezeichnete Öffnung von ${opening} zwischen ihren zwei Knipsen offen lassen.`,
     seam: "Naht",
     sew: (what: string, j: string) => `${what} nähen: ${j}.`,
     turnZip: "Durch den offenen Reißverschluss auf rechts wenden.",
@@ -311,6 +350,22 @@ function edgesTold(pattern: Pattern, edges: { piece: Piece; edge: string }[], nu
  * opening of a thing sewn shut is told in.
  */
 export function assemblySteps(pattern: Pattern, units: Units = "cm", finishes?: readonly Finish[]): string[] {
+  return assembly(pattern, units, finishes).steps;
+}
+
+/**
+ * The steps that sew seams, in order (the "Monter pas à pas" of the 2D editor): the number of
+ * each among all the steps (from 0), and the seams it sews.
+ */
+export function seamStages(pattern: Pattern, units: Units = "cm", finishes?: readonly Finish[]): { step: number; text: string; seams: Seam[] }[] {
+  const { steps, stages } = assembly(pattern, units, finishes);
+  return stages.map((s) => ({ ...s, text: steps[s.step] }));
+}
+
+function assembly(withBands: Pattern, units: Units, finishes?: readonly Finish[]): { steps: string[]; stages: { step: number; seams: Seam[] }[] } {
+  // A rib band sewn on as a piece (finish.ts withRibBands) is told as the finish it is.
+  const pattern = withoutFinishBands(withBands);
+  const stages: { step: number; seams: Seam[] }[] = [];
   const numbers = pieceNumbers(pattern);
   const alone = standsAlone(pattern.kind);
   const groups = alone ? ALONE : WORN;
@@ -338,38 +393,70 @@ export function assemblySteps(pattern: Pattern, units: Units = "cm", finishes?: 
     const edges = free.filter((e) => !banded.has(`${e.piece.id}/${e.edge}`) && (finishKind.get(`${e.piece.id}/${e.edge}`) ?? (e.allowance === "hem" ? "hem" : "bias")) === kind);
     if (edges.length) finishing.push((kind === "hem" ? t.hems : t[kind])(edgesTold(pattern, edges, numbers)));
   }
+  // The closures: a zip between free edges before they are finished; buttons, snaps and clasps once they are.
+  const rows = (pattern.clasps ?? []).filter(isRow);
+  const sides = (c: Row) => {
+    const a = pattern.pieces.find((p) => p.id === c.a.piece)!, b = pattern.pieces.find((p) => p.id === c.b.piece)!;
+    const on = ref(a.name, numbers.get(a.name)), under = ref(b.name, numbers.get(b.name));
+    return { on, under: a.name === b.name ? t.other(under) : under };
+  };
+  const length = (c: Row) => noteLength(rowLength(pattern, c.a, c.row.to.a), units, 0);
+  for (const c of rows.filter((c) => c.row.kind === "zip" && !zipSeam(pattern, c))) {
+    const { on, under } = sides(c);
+    finishing.unshift(t.zipFree(length(c), on, under));
+  }
   for (const c of pattern.clasps ?? []) {
     const a = pattern.pieces.find((p) => p.id === c.a.piece), b = pattern.pieces.find((p) => p.id === c.b.piece);
-    if (!a || !b) continue;
+    if (!a || !b || (isRow(c) && c.row.kind === "zip")) continue;
+    if (isRow(c)) {
+      const { on, under } = sides(c), n = rowPoints(pattern, c).length, size = noteLength(c.row.size, units);
+      finishing.push(c.row.kind === "button" ? t.buttons(n, noteLength(c.row.size + 0.3, units), size, on, under) : t.snaps(n, size, on, under));
+      continue;
+    }
     const ends = a.name === b.name ? t.bothOf(ref(a.name, numbers.get(a.name))) : t.to(ref(a.name, numbers.get(a.name)), ref(b.name, numbers.get(b.name)));
     finishing.push(t.clasp(ends));
   }
+  // A zip put in a seam goes in before the seam is closed: the step before the one that sews it.
+  const zipsIn = (seams: Seam[]) =>
+    rows.filter((c) => c.row.kind === "zip" && seams.includes(zipSeam(pattern, c)!)).map((c) => {
+      const piece = pattern.pieces.find((p) => p.id === c.a.piece)!;
+      return t.zipSeam(length(c), edgesTold(pattern, [{ piece, edge: c.a.edge }], numbers));
+    });
+
+  // Darts, pleats and gathers: made on the pieces before they are sewn together.
+  const shaping = shapingSteps(pattern, numbers, units);
 
   // A thing sewn shut has its open edges hemmed before it is closed; a garment is finished last.
-  const steps: string[] = alone ? [...finishing] : [];
+  const steps: string[] = alone ? [...shaping, ...finishing] : [...shaping];
   const done = new Set<Seam>();
   for (const g of groups) {
     const seams = pattern.seams.filter((s) => g.kinds.includes(kindOf(s)));
     if (!seams.length) continue;
     seams.forEach((s) => done.add(s));
-    steps.push(g.text(joined(pairs(pattern, seams, numbers)), seams));
+    steps.push(...zipsIn(seams), g.text(joined(pairs(pattern, seams, numbers)), seams));
+    stages.push({ step: steps.length - 1, seams });
   }
 
   // What is left: a thing sewn shut is sewn all round at once; a garment's other seams, kind by kind.
   const rest = pattern.seams.filter((s) => !done.has(s));
   const hasZip = pattern.seams.some((s) => kindOf(s) === "zip");
-  const opening = noteLength(units === "in" ? 4 * 2.54 : 10, units, 0);
+  // The opening drawn on the pattern (opening.ts), as long as it is drawn.
+  const opening = noteLength(turningOpening(pattern, units)?.length ?? openingLength(units), units, 0);
   if (alone && rest.length) {
     const j = joined(pairs(pattern, rest, numbers));
+    steps.push(...zipsIn(rest));
     const hemmed = free.some((e) => !banded.has(`${e.piece.id}/${e.edge}`));
     steps.push(hemmed ? t.roundHemmed(j) : hasZip ? t.roundZip(j) : t.roundOpening(j, opening));
+    stages.push({ step: steps.length - 1, seams: rest });
   } else {
     const kinds = [...new Set(rest.map(kindOf))];
     for (const kind of kinds) {
       const seams = rest.filter((s) => kindOf(s) === kind);
       const name = t.edges[kind];
       const bare = name && t.bare(name);
+      steps.push(...zipsIn(seams));
       steps.push(t.sew(bare ? bare[0].toUpperCase() + bare.slice(1) : t.seam, joined(pairs(pattern, seams, numbers))));
+      stages.push({ step: steps.length - 1, seams });
     }
   }
 
@@ -381,7 +468,34 @@ export function assemblySteps(pattern: Pattern, units: Units = "cm", finishes?: 
       hasZip ? t.turnZip : rest.length && filled ? t.turnFill : rest.length && free.length === 0 ? t.turnTopstitch : t.turn,
     );
   } else if (pattern.seams.length) steps.push(t.turnPress);
-  return steps.map((s, i) => `${i + 1}. ${s}`);
+  return { steps: steps.map((s, i) => `${i + 1}. ${s}`), stages };
+}
+
+/** The steps that make the darts, the pleats and the gathers of the pieces (lib/pattern/shaping.ts), before any seam. */
+function shapingSteps(pattern: Pattern, numbers: Map<string, number>, units: Units): string[] {
+  const t = tr(L);
+  const placed = pattern.shaping ?? [];
+  const byId = new Map(pattern.pieces.map((p) => [p.id, p]));
+  // The pieces they are on, each told once (a piece cut twice is one piece).
+  const pieces = (kind: string) => {
+    const names = [...new Set(placed.filter((s) => s.kind === kind).map((s) => byId.get(s.piece)?.name).filter((n): n is string => !!n))];
+    return list(names.map((n) => ref(n, numbers.get(n))));
+  };
+  const steps: string[] = [];
+  if (placed.some((s) => s.kind === "dart")) steps.push(t.darts(pieces("dart")));
+  if (placed.some((s) => s.kind === "pleat")) steps.push(t.pleats(pieces("pleat"), placed.some((s) => s.kind === "pleat" && s.length > 0)));
+  const told = new Set<string>();
+  const gathers: string[] = [];
+  for (const g of placed) {
+    if (g.kind !== "gather") continue;
+    const piece = byId.get(g.piece), how = gathered(pattern, g);
+    if (!piece || !how) continue;
+    const line = t.gatherOn(ref(piece.name, numbers.get(piece.name)), noteLength(how.length, units), noteLength(how.to, units));
+    if (!told.has(line)) gathers.push(line);
+    told.add(line);
+  }
+  if (gathers.length) steps.push(t.gathers(list(gathers)));
+  return steps;
 }
 
 /** What every step takes for granted, said once above them (in the language of the page). */

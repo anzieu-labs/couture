@@ -5,9 +5,10 @@ import { accountDocument, onAccount, saveDocument } from "@/lib/account/client";
 import type { GirthTargets } from "@/lib/avatar/fit";
 import type { Morphology } from "@/lib/avatar/morphology";
 import type { ThreadColor } from "@/lib/embroidery/threads";
+import { FINISH_KINDS, type Finish } from "@/lib/pattern/finish";
 import type { FreePattern } from "@/lib/pattern/free";
 import type { Filing, GarmentParams } from "@/lib/pattern/garments";
-import type { Belt, Clasp, PatternEdits, Pocket } from "@/lib/pattern/types";
+import type { Belt, Clasp, PatternEdits, Pocket, Shaping } from "@/lib/pattern/types";
 import type { Textile } from "@/lib/textiles/catalog";
 import type { TextileColors } from "@/lib/textiles/generate";
 import type { EmbroideryPlacement } from "@/lib/viewer/EmbroideryDecal";
@@ -29,6 +30,8 @@ export interface ProjectPattern {
   clasps: readonly Clasp[];
   belts: readonly Belt[];
   pockets: readonly Pocket[];
+  /** Darts, pleats and gathers (lib/pattern/shaping.ts); none in a project kept before there were any. */
+  shaping?: readonly Shaping[];
   /** The drawing, its name, note and shelf, when the pattern is one. */
   free?: FreePattern;
   name?: string;
@@ -56,6 +59,43 @@ export interface ProjectEmbroidery {
   imageUrl?: string;
 }
 
+/**
+ * How the pattern is cut (the pattern tab's Découpe and Export steps): the allowances, the free
+ * edges' finishes (lib/pattern/finish.ts), the fold, the miniature and how the fabric is laid.
+ */
+export interface ProjectCutting {
+  /** Seam and hem allowances (cm). */
+  seam: number;
+  hem: number;
+  /** The finishes chosen, edge by edge (the others are each edge's default). */
+  finishes: Finish[];
+  /** Front and back cut on the fold. */
+  fold: boolean;
+  /** A miniature: every dimension divided by this (1: full size). */
+  reduce: number;
+  /** Laid one way only (knits, pile); null: as the textile asks. */
+  oneWay: boolean | null;
+}
+
+export const DEFAULT_CUTTING: ProjectCutting = { seam: 1, hem: 2.5, finishes: [], fold: true, reduce: 1, oneWay: null };
+
+/** A project's cutting read back: what is missing or unreadable (a project saved before it was kept) is the default. */
+export function readCutting(v: unknown): ProjectCutting {
+  const x = isObject(v) ? v : {};
+  const num = (n: unknown, min: number, max: number, d: number) => (typeof n === "number" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d);
+  const finishes = Array.isArray(x.finishes)
+    ? x.finishes.filter((f): f is Finish => isObject(f) && typeof f.piece === "string" && typeof f.edge === "string" && FINISH_KINDS.includes(f.kind as Finish["kind"])).map(({ piece, edge, kind }) => ({ piece, edge, kind }))
+    : [];
+  return {
+    seam: num(x.seam, 0, 2, DEFAULT_CUTTING.seam),
+    hem: num(x.hem, 0, 5, DEFAULT_CUTTING.hem),
+    finishes,
+    fold: typeof x.fold === "boolean" ? x.fold : DEFAULT_CUTTING.fold,
+    reduce: num(x.reduce, 1, 10, DEFAULT_CUTTING.reduce),
+    oneWay: typeof x.oneWay === "boolean" ? x.oneWay : null,
+  };
+}
+
 /** Everything of a project but its name: what the workshop shows, and is compared with what was saved. */
 export interface ProjectParts {
   pattern: ProjectPattern;
@@ -64,6 +104,8 @@ export interface ProjectParts {
   filling: string;
   /** The fabric's width (cm). */
   laize: number;
+  /** How it is cut: allowances, finishes, fold, miniature, the fabric laid one way. */
+  cutting: ProjectCutting;
   body: { morph: Morphology; targets: GirthTargets };
   embroidery: ProjectEmbroidery | null;
 }
@@ -96,6 +138,7 @@ const readOne = (v: unknown): MyProject | null => {
     fabric: x.fabric as ProjectFabric,
     filling: typeof x.filling === "string" ? x.filling : "",
     laize: typeof x.laize === "number" ? x.laize : 0,
+    cutting: readCutting(x.cutting),
     body: { morph: x.body.morph as Morphology, targets: isObject(x.body.targets) ? (x.body.targets as GirthTargets) : {} },
     embroidery: isObject(x.embroidery) && typeof x.embroidery.id === "string" ? (x.embroidery as ProjectEmbroidery) : null,
     ...(typeof x.preview === "string" && x.preview.startsWith("data:image/jpeg;base64,") && x.preview.length < 80_000 && { preview: x.preview }),

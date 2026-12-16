@@ -1,4 +1,4 @@
-import { messages, tr } from "../i18n";
+import { messages, plural, tr } from "../i18n";
 
 /** The notes written on the pieces, in the language of the page. */
 const W = messages({
@@ -6,26 +6,55 @@ const W = messages({
     none: "Sans marges de couture",
     allowances: (seam: string, hem: string) => `Marges ${seam} · ourlets ${hem} incluses`,
     cut: (n: number, how: "fold" | "mirror" | null) => `Couper ×${n}${how === "fold" ? " au pli" : how === "mirror" ? " en vis-à-vis" : ""}`,
+    buttonhole: (n: number, length: string) => `${n} ${plural(n, "boutonnière", "boutonnières")} de ${length} (côté dessus)`,
+    button: (n: number, size: string) => `${n} ${plural(n, "bouton", "boutons")} Ø ${size} (côté dessous)`,
+    snap: (n: number, size: string) => `${n} ${plural(n, "pression", "pressions")} Ø ${size}`,
+    zip: (length: string) => `Fermeture à glissière ${length}`,
+    opening: (len: string) => `OUVERTURE ${len} · NE PAS COUDRE`,
+    clasp: "FERMOIR",
   },
   en: {
     none: "No seam allowances",
     allowances: (seam: string, hem: string) => `Allowances ${seam} · hems ${hem} included`,
     cut: (n: number, how: "fold" | "mirror" | null) => `Cut ×${n}${how === "fold" ? " on the fold" : how === "mirror" ? " as a mirrored pair" : ""}`,
+    buttonhole: (n: number, length: string) => `${n} ${plural(n, "buttonhole", "buttonholes")} of ${length} (top side)`,
+    button: (n: number, size: string) => `${n} ${plural(n, "button", "buttons")} Ø ${size} (under side)`,
+    snap: (n: number, size: string) => `${n} ${plural(n, "snap", "snaps")} Ø ${size}`,
+    zip: (length: string) => `Zip ${length}`,
+    opening: (len: string) => `OPENING ${len} · DO NOT SEW`,
+    clasp: "CLASP",
   },
   es: {
     none: "Sin márgenes de costura",
     allowances: (seam: string, hem: string) => `Márgenes ${seam} · dobladillos ${hem} incluidos`,
     cut: (n: number, how: "fold" | "mirror" | null) => `Cortar ×${n}${how === "fold" ? " al doblez" : how === "mirror" ? " en espejo" : ""}`,
+    buttonhole: (n: number, length: string) => `${n} ${plural(n, "ojal", "ojales")} de ${length} (lado de encima)`,
+    button: (n: number, size: string) => `${n} ${plural(n, "botón", "botones")} Ø ${size} (lado de debajo)`,
+    snap: (n: number, size: string) => `${n} ${plural(n, "automático", "automáticos")} Ø ${size}`,
+    zip: (length: string) => `Cremallera ${length}`,
+    opening: (len: string) => `ABERTURA ${len} · NO COSER`,
+    clasp: "CIERRE",
   },
   de: {
     none: "Ohne Nahtzugaben",
     allowances: (seam: string, hem: string) => `Zugaben ${seam} · Säume ${hem} inbegriffen`,
     cut: (n: number, how: "fold" | "mirror" | null) => `Zuschneiden ×${n}${how === "fold" ? " im Bruch" : how === "mirror" ? " als gespiegeltes Paar" : ""}`,
+    buttonhole: (n: number, length: string) => `${n} ${plural(n, "Knopfloch", "Knopflöcher")} von ${length} (Oberseite)`,
+    button: (n: number, size: string) => `${n} ${plural(n, "Knopf", "Knöpfe")} Ø ${size} (Unterseite)`,
+    snap: (n: number, size: string) => `${n} ${plural(n, "Druckknopf", "Druckknöpfe")} Ø ${size}`,
+    zip: (length: string) => `Reißverschluss ${length}`,
+    opening: (len: string) => `WENDEÖFFNUNG ${len} · NICHT NÄHEN`,
+    clasp: "VERSCHLUSS",
   },
 });
 import { distanceToPolyline, polylineLength, type P2 } from "./curves";
 import { seamKinds, type Edge, type EdgeAllowance, type Pattern, type Piece } from "./types";
-import { finishAllowances, finishPieces, type Finish } from "./finish";
+import { fastenerMarks, type FastenerMarks } from "./fastener";
+import { shapingMarks } from "./shaping";
+import { finishAllowances, finishPieces, ringLabelOf, type Finish } from "./finish";
+import { beltMark, beltPieces } from "./belt";
+import { piecePointPosition } from "./clasp";
+import { loopBetween, turningOpening } from "./opening";
 import { noteLength, type Units } from "../units";
 
 /**
@@ -75,6 +104,11 @@ export interface CutPiece {
   turns: number[];
   /** Notch ticks, from the cutting line into the allowance. */
   notches: [P2, P2][];
+  /**
+   * What is drawn inside the piece (lib/pattern/shaping.ts): darts' legs and pleats' fold lines
+   * (solid), pleats' placement lines (dashed), arrows (from, to), drill holes; gathers' wavy lines.
+   */
+  inner?: { lines: P2[][]; dashed: P2[][]; arrows: [P2, P2][]; holes: P2[] };
   grain: [P2, P2];
   /** Fold line (centre front / back) when cut on the fold, over the cut line's whole height. */
   fold: [P2, P2] | null;
@@ -85,6 +119,38 @@ export interface CutPiece {
   notes: string[];
   /** Not laid out on the main fabric (marker.ts): a rib band (rib knit), a bias strip (scraps, or bought ready-made). */
   apart?: boolean;
+  /** The closures marked on it (fastener.ts): buttonholes and a zip's tape as lines, buttons and snaps as dots. */
+  marks?: Pick<FastenerMarks, "lines" | "dots">;
+  /** What is drawn on the piece and not cut: where a belt is sewn, the opening left to turn a thing, the clasps. */
+  annotations: CutMark[];
+}
+
+/**
+ * A marking drawn on a cut piece (not cut): lines (a belt along the edges it is sewn on, the
+ * opening left in a seam), points (a clasp), and what it is, written at `at` along `angle`
+ * (degrees, counter-clockwise, piece coordinates).
+ */
+export interface CutMark {
+  kind: "belt" | "opening" | "clasp";
+  lines: P2[][];
+  points: P2[];
+  label: string;
+  at: P2;
+  angle: number;
+}
+
+/** How far inside the stitching line a belt's or an opening's line is drawn, and its words (cm). */
+const MARK_INSET = 0.5;
+const MARK_TEXT = 1.1;
+
+/** A mark's words along a polyline, inside the piece (left of its direction of travel), the right way up. */
+function along(pts: P2[], inset: number): { at: P2; angle: number } {
+  const { p, tangent } = pointAt(pts, 0.5);
+  const at: P2 = [p[0] - tangent[1] * inset, p[1] + tangent[0] * inset];
+  let angle = (Math.atan2(tangent[1], tangent[0]) * 180) / Math.PI;
+  if (angle > 90) angle -= 180;
+  else if (angle <= -90) angle += 180;
+  return { at, angle };
 }
 
 const sub = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
@@ -387,6 +453,57 @@ function halfPiece(piece: Piece): Piece {
   };
 }
 
+/** The edge of a piece a point of its stitching line lies on, and the direction of travel there. */
+function nearestEdge(piece: Piece, q: P2): { edge: Edge; tangent: P2 } {
+  let best = { edge: piece.edges[0], tangent: [1, 0] as P2, d: Infinity };
+  for (const edge of piece.edges)
+    for (let i = 1; i < edge.pts.length; i++) {
+      const a = edge.pts[i - 1], r = sub(edge.pts[i], a), l2 = dot(r, r);
+      if (!l2) continue;
+      const u = Math.min(1, Math.max(0, dot(sub(q, a), r) / l2));
+      const d = Math.hypot(...sub(q, add(a, r, u)));
+      if (d < best.d) best = { edge, tangent: unit(r), d };
+    }
+  return best;
+}
+
+/**
+ * What is drawn on a piece and not cut. Belts: a line along each edge of the piece a band is
+ * sewn on, a little inside, with what the belt is. The opening of a thing sewn shut (opening.ts):
+ * the stretch of the seam left open, its ends notched. Clasps: a point at each end on the piece.
+ * `original`: the piece as drafted, which the belts and clasps name; `piece`: as cut (a half on
+ * the fold keeps its "+" edges, the points on the other half are left out).
+ */
+function piecesMarks(pattern: Pattern, original: Piece, piece: Piece, opening: ReturnType<typeof turningOpening>, units?: Units): CutMark[] {
+  const t = tr(W);
+  const marks: CutMark[] = [];
+  const kept = new Set(piece.edges.map((e) => e.id));
+  for (const band of pattern.bands ?? []) {
+    const lines = band.edges
+      .filter((e) => e.piece === original.id && kept.has(e.edge))
+      .map((e) => piece.edges.find((x) => x.id === e.edge)!.pts)
+      .filter((pts) => pts.length >= 2 && polylineLength(pts) > 1)
+      .map((pts) => offsetPolyline(pts, -MARK_INSET));
+    if (!lines.length) continue;
+    const longest = lines.reduce((a, b) => (polylineLength(b) > polylineLength(a) ? b : a));
+    marks.push({ kind: "belt", lines, points: [], label: beltMark(band.stretch), ...along(longest, MARK_TEXT - MARK_INSET) });
+  }
+  if (opening && opening.pieces.includes(original.id) && piece === original) {
+    const loop = piece.edges.flatMap((e, i) => (i === 0 ? e.pts : e.pts.slice(1)));
+    const gap = loopBetween(loop, opening.from, opening.to);
+    marks.push({ kind: "opening", lines: [gap], points: [], label: t.opening(noteLength(opening.length, units ?? "cm", 0)), ...along(gap, MARK_TEXT) });
+  }
+  const points: P2[] = [];
+  for (const c of pattern.clasps ?? [])
+    for (const end of [c.a, c.b]) {
+      if (end.piece !== original.id) continue;
+      const q = piecePointPosition({ ...pattern, pieces: [piece] }, end);
+      if (q && (piece === original || q[0] >= -1e-6)) points.push(q);
+    }
+  if (points.length) marks.push({ kind: "clasp", lines: [], points, label: t.clasp, at: points[0], angle: 0 });
+  return marks;
+}
+
 const allowanceOf = (a: EdgeAllowance, al: Allowances) => (a === "seam" ? al.seam : a === "hem" ? al.hem : 0);
 
 export function allowanceNote(al: Allowances, units: Units = "cm"): string {
@@ -406,11 +523,16 @@ export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolea
   const kinds = seamKinds(pattern);
   // The free edges take the allowance of their finish; the finishes' own pieces are cut after the pattern's.
   const finished = finishAllowances(pattern, al.finishes);
+  // Under a belt, an edge takes a seam allowance: the band is sewn on it.
+  for (const band of pattern.bands ?? []) for (const e of band.edges) finished.set(`${e.piece}/${e.edge}`, "seam");
   const extra = new Map<string, string[]>();
   const pieces = [
-    ...pattern.pieces.map((p) => ({ ...p, edges: p.edges.map((e) => ({ ...e, allowance: finished.get(`${p.id}/${e.id}`) ?? e.allowance })) })),
+    // A rib band sewn on as a piece of its own (finish.ts withRibBands) is cut as its finish's piece, below.
+    ...pattern.pieces.filter((p) => !p.finish).map((p) => ({ ...p, edges: p.edges.map((e) => ({ ...e, allowance: finished.get(`${p.id}/${e.id}`) ?? e.allowance })) })),
     ...finishPieces(pattern, al.finishes, al.finishScale).map(({ piece, notes }) => (extra.set(piece.id, notes), piece)),
+    ...beltPieces(pattern, (edges) => ringLabelOf(pattern, edges), opts.units, al.finishScale).map(({ piece, notes }) => (extra.set(piece.id, notes), piece)),
   ];
+  const opening = turningOpening(pattern, opts.units);
   for (const original of pieces) {
     // A piece cut twice for the simulation (the two sleeves) is told once; a finish's piece is one already.
     if (!extra.has(original.id) && seen.has(original.name)) continue;
@@ -427,9 +549,12 @@ export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolea
     const seamLine = piece.edges.flatMap((e, i) => (i === 0 ? e.pts : e.pts.slice(1)));
     seamLine.pop(); // closing point = first point
 
+    // The closures on it — the half of it that is drawn, on the fold —, and the notch where a zip stops.
+    const closures = extra.has(piece.id) ? null : fastenerMarks(pattern, original.id, onFold);
     const notches: [P2, P2][] = [];
-    for (const nt of piece.notches) {
-      const edge = piece.edges.find((e) => e.id === nt.edge)!;
+    for (const nt of [...piece.notches, ...(closures?.notches ?? []).map((n) => ({ ...n, count: 1 as const }))]) {
+      const edge = piece.edges.find((e) => e.id === nt.edge);
+      if (!edge) continue;
       const d = allowanceOf(edge.allowance, al);
       const length = polylineLength(edge.pts);
       const ts = nt.count === 1 ? [nt.t] : [nt.t - NOTCH_GAP / 2 / length, nt.t + NOTCH_GAP / 2 / length];
@@ -440,6 +565,35 @@ export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolea
         notches.push([c, add(c, out, -NOTCH_DEPTH)]);
       }
     }
+
+    // Darts, pleats and gathers: drawn inside the piece, a notch where each meets the edge. On the
+    // fold, those of the half that is cut (the other half's are its mirror image).
+    const inner = { lines: [] as P2[][], dashed: [] as P2[][], arrows: [] as [P2, P2][], holes: [] as P2[] };
+    for (const item of pattern.shaping ?? []) {
+      if (item.piece !== original.id) continue;
+      const marks = shapingMarks(pattern, item);
+      if (!marks || (onFold && marks.notches.every((nt) => nt.p[0] < -1e-6))) continue;
+      inner.lines.push(...marks.lines, ...(marks.wave ? [marks.wave] : []));
+      inner.dashed.push(...marks.dashed);
+      inner.arrows.push(...marks.arrows);
+      inner.holes.push(...marks.holes);
+      const d = allowanceOf(original.edges.find((e) => e.id === item.edge)?.allowance ?? "seam", al);
+      for (const { p, tangent } of marks.notches) {
+        const out: P2 = [tangent[1], -tangent[0]];
+        const c = add(p, out, reach(cut, p, out, d));
+        notches.push([c, add(c, out, -NOTCH_DEPTH)]);
+      }
+    }
+    const marks = piecesMarks(pattern, original, piece, opening, opts.units);
+    // An opening's ends are notched, like a seam's match points.
+    for (const m of marks)
+      if (m.kind === "opening")
+        for (const end of [m.lines[0][0], m.lines[0][m.lines[0].length - 1]]) {
+          const { edge, tangent } = nearestEdge(piece, end);
+          const out: P2 = [tangent[1], -tangent[0]];
+          const c = add(end, out, reach(cut, end, out, allowanceOf(edge.allowance, al)));
+          notches.push([c, add(c, out, -NOTCH_DEPTH)]);
+        }
 
     // On the fold, the centre line (allowance 0) is part of the cut loop: find that segment.
     let fold: [P2, P2] | null = null, foldSegment = -1;
@@ -463,16 +617,27 @@ export function cutPieces(pattern: Pattern, al: Allowances, opts: { fold: boolea
       cutLine: cut,
       turns,
       notches,
+      ...((inner.lines.length || inner.holes.length) && { inner }),
       grain: piece.grain,
       fold,
       foldSegment,
       label: piece.label,
-      notes: [pattern.name, cutNote, ...(extra.get(piece.id) ?? [allowanceNote(al, opts.units)])],
+      notes: [pattern.name, cutNote, ...(extra.get(piece.id) ?? [allowanceNote(al, opts.units)]), ...(closures ? closureNotes(closures, opts.units) : [])],
+      ...(closures && (closures.lines.length || closures.dots.length) && { marks: { lines: closures.lines, dots: closures.dots } }),
       // A rib band is cut from rib knit; a bias strip, at 45° and as long as the edge, from the scraps or bought ready-made.
       ...((piece.id.startsWith("rib:") || piece.id.startsWith("bias:")) && { apart: true }),
+      annotations: marks,
     });
   }
   return out;
+}
+
+/** What a piece's closures ask for, a line each: "5 boutonnières de 1,8 cm (côté dessus)". */
+function closureNotes(marks: FastenerMarks, units: Units = "cm"): string[] {
+  const t = tr(W);
+  return marks.told.map(({ kind, count, size }) =>
+    kind === "zip" ? t.zip(noteLength(size, units, 0)) : kind === "buttonhole" ? t.buttonhole(count, noteLength(size, units)) : t[kind](count, noteLength(size, units)),
+  );
 }
 
 /** Bounding box of a cut piece (cut line and notches). */

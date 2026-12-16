@@ -6,7 +6,7 @@
 
 import { BELT, PLINTH } from "../model";
 import { IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE } from "../posedBody";
-import { NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_MAX_CANDIDATES } from "../selfCollision";
+import { NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
 
 export const WORKGROUP = 64;
 
@@ -669,13 +669,19 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }`;
 
 // --- Self-collisions (see lib/sim/selfCollision.ts) ---------------------------------
-// Hash tables: 2 words per bucket, [count, start]; entries: primitive ids sorted by bucket.
+// Once per frame: the hash tables (2 words per bucket, [count, start]; entries: primitive ids
+// sorted by bucket), then the candidate lists — vtList: SELF_VT_LIST triangles per vertex,
+// eeList: SELF_EE_LIST edges per edge, vtCount / eeCount: how many (vtCount: in its low 16
+// bits; bit 16: the vertex is about to be near another layer, its edges get a list). At each
+// pass: the lists only.
 // tangle (untangle.ts): per vertex correction direction (xyz) and region label (w; < 0: released).
 
 const substepStruct = "struct Substep { gravity: f32, sewK: f32, sewing: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, pad2: u32 }";
 
 const selfCommon = /* wgsl */ `
-struct SelfParams { triCell: f32, edgeCell: f32, distance: f32, reach: f32, edgeGrow: f32, mask: u32, pad0: u32, pad1: u32 }
+// The margins of the lists are the per-frame ones (a model with SelfCollisionModel.perFrame).
+// triCell, edgeCell, edgeGrow: the grids the lists are made from (selfCollision.ts listTriCell, listEdgeCell, listEdgeGrow).
+struct SelfParams { triCell: f32, edgeCell: f32, distance: f32, reach: f32, edgeGrow: f32, mask: u32, listReach: f32, listEdgeReach: f32 }
 fn bucketOf(p: vec3f, cell: f32) -> u32 {
   let u = bitcast<vec3u>(vec3i(floor(p / cell)));
   return ((u.x * 73856093u) ^ (u.y * 19349663u) ^ (u.z * 83492791u)) & params.mask;
@@ -709,11 +715,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
 /**
  * Counts (fill = false) or stores (fill = true) the (primitive, cell) pairs per
- * bucket; primitives are triangles (arity 3, box grown by reach) or edges
+ * bucket; primitives are triangles (arity 3, box grown by listReach) or edges
  * (arity 2, grown by edgeGrow; stored as 4 words: a, b, canon a, canon b).
  */
-/** Edges are hashed only near another layer (marked by the vertex ↔ triangle pass). */
-const nearEdgeGuard = "if (fract(vtOut[prims[4u * p]].w) == 0.0 && fract(vtOut[prims[4u * p + 1u]].w) == 0.0) { return; }";
+/** Edges are hashed only where a vertex is about to be near another layer. */
+const nearEdgeGuard = "if ((vtCount[prims[4u * p]] | vtCount[prims[4u * p + 1u]]) < 65536u) { return; }";
 
 const selfBinWGSL = (fill: boolean, arity: 2 | 3) => {
   const stride = arity === 3 ? 3 : 4;
@@ -722,7 +728,7 @@ const selfBinWGSL = (fill: boolean, arity: 2 | 3) => {
 @group(0) @binding(1) var<storage, read> prims: array<u32>;
 @group(0) @binding(2) var<storage, read_write> table: array<atomic<u32>>;
 @group(0) @binding(3) var<storage, read_write> entries: array<u32>;
-${arity === 2 ? "@group(0) @binding(4) var<storage, read> vtOut: array<vec4f>;" : ""}
+${arity === 2 ? "@group(0) @binding(4) var<storage, read> vtCount: array<u32>;" : ""}
 @group(1) @binding(0) var<uniform> substep: Substep;
 @group(1) @binding(1) var<uniform> params: SelfParams;
 ${substepStruct}
@@ -741,7 +747,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     hi = max(hi, q);
   }
   let cell = ${arity === 3 ? "params.triCell" : "params.edgeCell"};
-  let grow = ${arity === 3 ? "params.reach" : "params.edgeGrow"};
+  let grow = ${arity === 3 ? "params.listReach" : "params.edgeGrow"};
   let c0 = vec3i(floor((lo - grow) / cell));
   let c1 = min(c0 + vec3i(${SELF_CELLS_PER_AXIS - 1}), vec3i(floor((hi + grow) / cell)));
   for (var x = c0.x; x <= c1.x; x++) {
@@ -793,93 +799,7 @@ fn main(@builtin(local_invocation_index) t: u32) {
   }
 }`;
 
-/**
- * Vertex ↔ triangle: per vertex, correction sum (xyz) and count (integer part
- * of w); fractional part ½: another layer is near (enables edge ↔ edge).
- */
-export const selfVertexTriangleWGSL = /* wgsl */ `
-@group(0) @binding(0) var<storage, read> pos: array<f32>;
-@group(0) @binding(1) var<storage, read> snapshot: array<f32>;
-@group(0) @binding(2) var<storage, read> tris: array<u32>;
-@group(0) @binding(3) var<storage, read> canon: array<u32>;
-@group(0) @binding(4) var<storage, read> table: array<u32>;
-@group(0) @binding(5) var<storage, read> entries: array<u32>;
-@group(0) @binding(6) var<storage, read_write> vtOut: array<vec4f>;
-@group(0) @binding(7) var<storage, read> tangle: array<vec4f>;
-@group(1) @binding(0) var<uniform> substep: Substep;
-@group(1) @binding(1) var<uniform> params: SelfParams;
-${substepStruct}
-${selfCommon}
-${pairSideWGSL}
-@compute @workgroup_size(${WORKGROUP})
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let v = id.x;
-  if (substep.selfActive == 0u || v >= arrayLength(&canon)) { return; }
-  let p = getP(v);
-  let b = bucketOf(p, params.triCell);
-  let cv = canon[v];
-  let tv = tangle[v];
-  var acc = vec4f(0.0);
-  var near = false;
-  let start = table[2u * b + 1u];
-  let end = start + min(table[2u * b], ${SELF_MAX_CANDIDATES}u); // capped: see SELF_MAX_CANDIDATES
-  for (var k = start; k < end; k++) {
-    let t = entries[k];
-    let i0 = tris[3u * t];
-    let i1 = tris[3u * t + 1u];
-    let i2 = tris[3u * t + 2u];
-    if (canon[i0] == cv || canon[i1] == cv || canon[i2] == cv) { continue; }
-    // Released around an open crossing contour.
-    if (tv.w < 0.0 || tangle[i0].w < 0.0 || tangle[i1].w < 0.0 || tangle[i2].w < 0.0) { continue; }
-    let a = getP(i0);
-    let e1 = getP(i1) - a;
-    let e2 = getP(i2) - a;
-    let nc = cross(e1, e2);
-    let nl = length(nc);
-    if (nl < 1e-12) { continue; }
-    let n = nc / nl;
-    let w = p - a;
-    let x = dot(w, n);
-    if (abs(x) >= params.reach) { continue; }
-    let d00 = dot(e1, e1);
-    let d01 = dot(e1, e2);
-    let d11 = dot(e2, e2);
-    let d20 = dot(w, e1);
-    let d21 = dot(w, e2);
-    let den = d00 * d11 - d01 * d01;
-    let bv = (d11 * d20 - d01 * d21) / den;
-    let bw = (d00 * d21 - d01 * d20) / den;
-    near = near || (bv > -${NEAR_MARGIN} && bw > -${NEAR_MARGIN} && bv + bw < ${1 + NEAR_MARGIN});
-    if (bv < 0.0 || bw < 0.0 || bv + bw > 1.0) { continue; }
-    let s0 = getS(i0);
-    let side0 = dot(getS(v) - s0, cross(getS(i1) - s0, getS(i2) - s0));
-    let snap = select(-1.0, 1.0, side0 > 0.0 || (side0 == 0.0 && x >= 0.0));
-    let side = pairSide(tv, tangle[i0], n, snap);
-    let gap = side * x;
-    if (gap >= params.distance) { continue; }
-    acc += vec4f((0.5 * (params.distance - gap) * side) * n, 1.0);
-  }
-  vtOut[v] = acc + vec4f(0.0, 0.0, 0.0, select(0.0, 0.5, near));
-}`;
-
-/**
- * Edge ↔ edge: per edge, correction sum and count of each end point
- * (eeOut[2e + end]). edges: 4 words per edge (a, b, canon a, canon b).
- */
-export const selfEdgeEdgeWGSL = /* wgsl */ `
-@group(0) @binding(0) var<storage, read> pos: array<f32>;
-@group(0) @binding(1) var<storage, read> snapshot: array<f32>;
-@group(0) @binding(2) var<storage, read> edges: array<u32>;
-@group(0) @binding(3) var<storage, read> table: array<u32>;
-@group(0) @binding(4) var<storage, read> entries: array<u32>;
-@group(0) @binding(5) var<storage, read_write> eeOut: array<vec4f>;
-@group(0) @binding(6) var<storage, read> tangle: array<vec4f>;
-@group(0) @binding(7) var<storage, read> vtOut: array<vec4f>;
-@group(1) @binding(0) var<uniform> substep: Substep;
-@group(1) @binding(1) var<uniform> params: SelfParams;
-${substepStruct}
-${selfCommon}
-${pairSideWGSL}
+const closestSegmentsWGSL = /* wgsl */ `
 // Closest points of segments p1 + s d1 and p2 + t d2 (Ericson 5.1.9): (s, t).
 fn closestSegments(p1: vec3f, d1: vec3f, p2: vec3f, d2: vec3f) -> vec2f {
   let r = p1 - p2;
@@ -900,62 +820,251 @@ fn closestSegments(p1: vec3f, d1: vec3f, p2: vec3f, d2: vec3f) -> vec2f {
   }
   return vec2f(s, t);
 }
+`;
 
+/** The triangles each vertex may come to face during the frame (selfCollision.ts listTriangles). */
+export const selfListTriWGSL = /* wgsl */ `
+@group(0) @binding(0) var<storage, read> pos: array<f32>;
+@group(0) @binding(1) var<storage, read> tris: array<u32>;
+@group(0) @binding(2) var<storage, read> canon: array<u32>;
+@group(0) @binding(3) var<storage, read> table: array<u32>;
+@group(0) @binding(4) var<storage, read> entries: array<u32>;
+@group(0) @binding(5) var<storage, read_write> vtList: array<u32>;
+@group(0) @binding(6) var<storage, read_write> vtCount: array<u32>;
+@group(0) @binding(7) var<storage, read> tangle: array<vec4f>;
+@group(1) @binding(0) var<uniform> substep: Substep;
+@group(1) @binding(1) var<uniform> params: SelfParams;
+${substepStruct}
+${selfCommon}
+@compute @workgroup_size(${WORKGROUP})
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let v = id.x;
+  if (substep.selfActive == 0u || v >= arrayLength(&canon)) { return; }
+  let p = getP(v);
+  let b = bucketOf(p, params.triCell);
+  let cv = canon[v];
+  var count = 0u;
+  var soon = false;
+  let start = table[2u * b + 1u];
+  // Nothing listed for what is released around an open crossing contour: no contact there.
+  let end = start + select(min(table[2u * b], ${SELF_LIST_SCAN}u), 0u, tangle[v].w < 0.0);
+  for (var k = start; k < end && count < ${SELF_VT_LIST}u; k++) {
+    let t = entries[k];
+    let i0 = tris[3u * t];
+    let i1 = tris[3u * t + 1u];
+    let i2 = tris[3u * t + 2u];
+    if (canon[i0] == cv || canon[i1] == cv || canon[i2] == cv) { continue; }
+    if (tangle[i0].w < 0.0 || tangle[i1].w < 0.0 || tangle[i2].w < 0.0) { continue; }
+    let a = getP(i0);
+    let e1 = getP(i1) - a;
+    let e2 = getP(i2) - a;
+    let nc = cross(e1, e2);
+    let nl = length(nc);
+    if (nl < 1e-12) { continue; }
+    let w = p - a;
+    let x = abs(dot(w, nc));
+    if (x >= params.listReach * nl) { continue; }
+    let d00 = dot(e1, e1);
+    let d01 = dot(e1, e2);
+    let d11 = dot(e2, e2);
+    let d20 = dot(w, e1);
+    let d21 = dot(w, e2);
+    let den = d00 * d11 - d01 * d01;
+    let bv = (d11 * d20 - d01 * d21) / den;
+    let bw = (d00 * d21 - d01 * d20) / den;
+    if (!(bv > -${NEAR_MARGIN + SELF_LIST_BARY} && bw > -${NEAR_MARGIN + SELF_LIST_BARY} && bv + bw < ${1 + NEAR_MARGIN + SELF_LIST_BARY})) { continue; }
+    vtList[${SELF_VT_LIST}u * v + count] = t;
+    count++;
+    soon = soon || (x < params.listEdgeReach * nl && bv > -${NEAR_MARGIN + SELF_LIST_EDGE_BARY} && bw > -${NEAR_MARGIN + SELF_LIST_EDGE_BARY} && bv + bw < ${1 + NEAR_MARGIN + SELF_LIST_EDGE_BARY});
+  }
+  vtCount[v] = count | select(0u, 65536u, soon);
+}`;
+
+/** The edges each edge may come to touch during the frame (selfCollision.ts listEdges). */
+export const selfListEdgeWGSL = /* wgsl */ `
+@group(0) @binding(0) var<storage, read> pos: array<f32>;
+@group(0) @binding(1) var<storage, read> edges: array<u32>;
+@group(0) @binding(2) var<storage, read> table: array<u32>;
+@group(0) @binding(3) var<storage, read> entries: array<u32>;
+@group(0) @binding(4) var<storage, read> vtCount: array<u32>;
+@group(0) @binding(5) var<storage, read_write> eeList: array<u32>;
+@group(0) @binding(6) var<storage, read_write> eeCount: array<u32>;
+@group(0) @binding(7) var<storage, read> tangle: array<vec4f>;
+@group(1) @binding(0) var<uniform> substep: Substep;
+@group(1) @binding(1) var<uniform> params: SelfParams;
+${substepStruct}
+${selfCommon}
+${closestSegmentsWGSL}
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let e = id.x;
-  if (substep.selfActive == 0u || e >= arrayLength(&edges) / 4u) { return; }
+  if (substep.selfActive == 0u || e >= arrayLength(&eeCount)) { return; }
   let ia = edges[4u * e];
   let ib = edges[4u * e + 1u];
-  // Only near another layer (marked by the vertex ↔ triangle pass).
-  if (fract(vtOut[ia].w) == 0.0 && fract(vtOut[ib].w) == 0.0) {
-    eeOut[2u * e] = vec4f(0.0);
-    eeOut[2u * e + 1u] = vec4f(0.0);
-    return;
+  var count = 0u;
+  if ((vtCount[ia] | vtCount[ib]) >= 65536u && tangle[ia].w >= 0.0 && tangle[ib].w >= 0.0) {
+    let pa = getP(ia);
+    let da = getP(ib) - pa;
+    let le = length(da);
+    let b = bucketOf(pa + 0.5 * da, params.edgeCell);
+    let ca = edges[4u * e + 2u];
+    let cb = edges[4u * e + 3u];
+    let start = table[2u * b + 1u];
+    let end = start + min(table[2u * b], ${SELF_LIST_SCAN}u);
+    for (var k = start; k < end && count < ${SELF_EE_LIST}u; k++) {
+      let f = entries[k];
+      if (f == e) { continue; }
+      let cc = edges[4u * f + 2u];
+      let cd = edges[4u * f + 3u];
+      if (cc == ca || cc == cb || cd == ca || cd == cb) { continue; }
+      let ic = edges[4u * f];
+      let id_ = edges[4u * f + 1u];
+      if (tangle[ic].w < 0.0 || tangle[id_].w < 0.0) { continue; }
+      let pc = getP(ic);
+      let dc = getP(id_) - pc;
+      if (length(pa + 0.5 * da - pc - 0.5 * dc) > params.listEdgeReach + 0.5 * (le + length(dc))) { continue; }
+      let st = closestSegments(pa, da, pc, dc);
+      if (length(pa + st.x * da - pc - st.y * dc) >= params.listEdgeReach) { continue; }
+      eeList[${SELF_EE_LIST}u * e + count] = f;
+      count++;
+    }
   }
-  let pa = getP(ia);
-  let da = getP(ib) - pa;
-  let le = length(da);
-  let b = bucketOf(pa + 0.5 * da, params.edgeCell);
-  let ca = edges[4u * e + 2u];
-  let cb = edges[4u * e + 3u];
-  let ta = tangle[ia];
-  let tb = tangle[ib];
+  eeCount[e] = count;
+}`;
+
+/**
+ * Vertex ↔ triangle: per vertex, correction sum (xyz) and count (integer part
+ * of w); fractional part ½: another layer is near (enables edge ↔ edge).
+ */
+export const selfVertexTriangleWGSL = /* wgsl */ `
+@group(0) @binding(0) var<storage, read> pos: array<f32>;
+@group(0) @binding(1) var<storage, read> snapshot: array<f32>;
+@group(0) @binding(2) var<storage, read> tris: array<u32>;
+@group(0) @binding(3) var<storage, read> vtList: array<u32>;
+@group(0) @binding(4) var<storage, read> vtCount: array<u32>;
+@group(0) @binding(5) var<storage, read_write> vtOut: array<vec4f>;
+@group(0) @binding(6) var<storage, read> tangle: array<vec4f>;
+@group(1) @binding(0) var<uniform> substep: Substep;
+@group(1) @binding(1) var<uniform> params: SelfParams;
+${substepStruct}
+${selfCommon}
+${pairSideWGSL}
+@compute @workgroup_size(${WORKGROUP})
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let v = id.x;
+  if (substep.selfActive == 0u || v >= arrayLength(&vtCount)) { return; }
+  let tv = tangle[v];
+  var acc = vec4f(0.0);
+  var near = false;
+  let start = ${SELF_VT_LIST}u * v;
+  // Released around an open crossing contour: no contact at all.
+  let end = start + select(vtCount[v] & 65535u, 0u, tv.w < 0.0);
+  if (end > start) {
+    let p = getP(v);
+    for (var k = start; k < end; k++) {
+      let t = vtList[k];
+      let i0 = tris[3u * t];
+      let i1 = tris[3u * t + 1u];
+      let i2 = tris[3u * t + 2u];
+      if (tangle[i0].w < 0.0 || tangle[i1].w < 0.0 || tangle[i2].w < 0.0) { continue; }
+      let a = getP(i0);
+      let e1 = getP(i1) - a;
+      let e2 = getP(i2) - a;
+      let nc = cross(e1, e2);
+      let nl = length(nc);
+      if (nl < 1e-12) { continue; }
+      let n = nc / nl;
+      let w = p - a;
+      let x = dot(w, n);
+      if (abs(x) >= params.reach) { continue; }
+      let d00 = dot(e1, e1);
+      let d01 = dot(e1, e2);
+      let d11 = dot(e2, e2);
+      let d20 = dot(w, e1);
+      let d21 = dot(w, e2);
+      let den = d00 * d11 - d01 * d01;
+      let bv = (d11 * d20 - d01 * d21) / den;
+      let bw = (d00 * d21 - d01 * d20) / den;
+      near = near || (bv > -${NEAR_MARGIN} && bw > -${NEAR_MARGIN} && bv + bw < ${1 + NEAR_MARGIN});
+      if (bv < 0.0 || bw < 0.0 || bv + bw > 1.0) { continue; }
+      let s0 = getS(i0);
+      let side0 = dot(getS(v) - s0, cross(getS(i1) - s0, getS(i2) - s0));
+      let snap = select(-1.0, 1.0, side0 > 0.0 || (side0 == 0.0 && x >= 0.0));
+      let side = pairSide(tv, tangle[i0], n, snap);
+      let gap = side * x;
+      if (gap >= params.distance) { continue; }
+      acc += vec4f((0.5 * (params.distance - gap) * side) * n, 1.0);
+    }
+  }
+  vtOut[v] = acc + vec4f(0.0, 0.0, 0.0, select(0.0, 0.5, near));
+}`;
+
+/**
+ * Edge ↔ edge: per edge, correction sum and count of each end point
+ * (eeOut[2e + end]). edges: 4 words per edge (a, b, canon a, canon b).
+ */
+export const selfEdgeEdgeWGSL = /* wgsl */ `
+@group(0) @binding(0) var<storage, read> pos: array<f32>;
+@group(0) @binding(1) var<storage, read> snapshot: array<f32>;
+@group(0) @binding(2) var<storage, read> edges: array<u32>;
+@group(0) @binding(3) var<storage, read> eeList: array<u32>;
+@group(0) @binding(4) var<storage, read> eeCount: array<u32>;
+@group(0) @binding(5) var<storage, read_write> eeOut: array<vec4f>;
+@group(0) @binding(6) var<storage, read> tangle: array<vec4f>;
+@group(0) @binding(7) var<storage, read> vtOut: array<vec4f>;
+@group(1) @binding(0) var<uniform> substep: Substep;
+@group(1) @binding(1) var<uniform> params: SelfParams;
+${substepStruct}
+${selfCommon}
+${pairSideWGSL}
+${closestSegmentsWGSL}
+@compute @workgroup_size(${WORKGROUP})
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let e = id.x;
+  if (substep.selfActive == 0u || e >= arrayLength(&eeCount)) { return; }
   var outA = vec4f(0.0);
   var outB = vec4f(0.0);
-  let start = table[2u * b + 1u];
-  let end = start + min(table[2u * b], ${SELF_MAX_CANDIDATES}u); // capped: see SELF_MAX_CANDIDATES
-  for (var k = start; k < end; k++) {
-    let f = entries[k];
-    if (f == e) { continue; }
-    let ic = edges[4u * f];
-    let id_ = edges[4u * f + 1u];
-    let cc = edges[4u * f + 2u];
-    let cd = edges[4u * f + 3u];
-    if (cc == ca || cc == cb || cd == ca || cd == cb) { continue; }
-    let tc = tangle[ic];
-    if (ta.w < 0.0 || tb.w < 0.0 || tc.w < 0.0 || tangle[id_].w < 0.0) { continue; }
-    let pc = getP(ic);
-    let dc = getP(id_) - pc;
-    // Quick reject: midpoints too far apart.
-    if (length(pa + 0.5 * da - pc - 0.5 * dc) > params.reach + 0.5 * (le + length(dc))) { continue; }
-    let st = closestSegments(pa, da, pc, dc);
-    let sep = pa + st.x * da - pc - st.y * dc;
-    let dist = length(sep);
-    if (dist >= params.reach || dist < 1e-9) { continue; }
-    let n = sep / dist;
-    let s0a = getS(ia);
-    let s0c = getS(ic);
-    let sep0 = s0a + st.x * (getS(ib) - s0a) - s0c - st.y * (getS(id_) - s0c);
-    let snap = select(-1.0, 1.0, dot(sep0, n) >= 0.0);
-    let side = pairSide(ta, tc, n, snap);
-    let C = side * dist - params.distance;
-    if (C >= 0.0) { continue; }
-    let u = st.x;
-    let w = st.y;
-    let k0 = (-C * side) / ((1.0 - u) * (1.0 - u) + u * u + (1.0 - w) * (1.0 - w) + w * w);
-    outA += vec4f((k0 * (1.0 - u)) * n, 1.0);
-    outB += vec4f((k0 * u) * n, 1.0);
+  let count = eeCount[e];
+  let ia = edges[4u * e];
+  let ib = edges[4u * e + 1u];
+  let ta = tangle[ia];
+  let tb = tangle[ib];
+  // Only near another layer (marked by the vertex ↔ triangle pass), and not released.
+  if (count != 0u && (fract(vtOut[ia].w) != 0.0 || fract(vtOut[ib].w) != 0.0) && ta.w >= 0.0 && tb.w >= 0.0) {
+    let pa = getP(ia);
+    let da = getP(ib) - pa;
+    let le = length(da);
+    let start = ${SELF_EE_LIST}u * e;
+    for (var k = start; k < start + count; k++) {
+      let f = eeList[k];
+      let ic = edges[4u * f];
+      let id_ = edges[4u * f + 1u];
+      // Both edges near another layer.
+      if (fract(vtOut[ic].w) == 0.0 && fract(vtOut[id_].w) == 0.0) { continue; }
+      let tc = tangle[ic];
+      if (tc.w < 0.0 || tangle[id_].w < 0.0) { continue; }
+      let pc = getP(ic);
+      let dc = getP(id_) - pc;
+      // Quick reject: midpoints too far apart.
+      if (length(pa + 0.5 * da - pc - 0.5 * dc) > params.reach + 0.5 * (le + length(dc))) { continue; }
+      let st = closestSegments(pa, da, pc, dc);
+      let sep = pa + st.x * da - pc - st.y * dc;
+      let dist = length(sep);
+      if (dist >= params.reach || dist < 1e-9) { continue; }
+      let n = sep / dist;
+      let s0a = getS(ia);
+      let s0c = getS(ic);
+      let sep0 = s0a + st.x * (getS(ib) - s0a) - s0c - st.y * (getS(id_) - s0c);
+      let snap = select(-1.0, 1.0, dot(sep0, n) >= 0.0);
+      let side = pairSide(ta, tc, n, snap);
+      let C = side * dist - params.distance;
+      if (C >= 0.0) { continue; }
+      let u = st.x;
+      let w = st.y;
+      let k0 = (-C * side) / ((1.0 - u) * (1.0 - u) + u * u + (1.0 - w) * (1.0 - w) + w * w);
+      outA += vec4f((k0 * (1.0 - u)) * n, 1.0);
+      outB += vec4f((k0 * u) * n, 1.0);
+    }
   }
   eeOut[2u * e] = outA;
   eeOut[2u * e + 1u] = outB;

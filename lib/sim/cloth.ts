@@ -132,6 +132,9 @@ export class CpuClothSolver {
     const damp = Math.exp(-p.damping * h);
     const plans = assembling(p, this.time) ? this.sweeps.assembling : this.sweeps.draping;
     const selfEvery = selfInterval(p, !!grab || this.time < this.heldUntil);
+    // The candidates of the frame's self-collision passes (if they are on by its end), from where the cloth is as it starts.
+    if (this.self && m.self!.perFrame && !(this.tethered && this.tethers) && selfEvery > 0 && selfEvery <= p.substeps && substepState(p, this.time + dt - h).selfActive)
+      this.self.detect(pos);
     for (let s = 0; s < p.substeps; s++) {
       const { gravity, sewK, sewing, selfActive, claspGoal, filled } = substepState(p, this.time);
       const posed = !!(poseAt && this.bones && poseAt(this.time + h, this.bones));
@@ -166,6 +169,7 @@ export class CpuClothSolver {
           this.untangledAt = this.time;
           findTangles(pos, m.triangles, m.self!, this.self.tangle);
         }
+        if (selfActive && !m.self!.perFrame) this.self.detect(pos);
         this.self.solve(pos, invMass, selfActive);
       }
       this.solveContacts(sewing, posed, h);

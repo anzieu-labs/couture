@@ -408,7 +408,7 @@ function PatternVisual({ thumb }: { thumb: PatternThumb }) {
 
 /** A body, drawn as a silhouette as tall and as broad as it is. */
 function BodyVisual({ morph }: { morph: Morphology }) {
-  const h = 18 + ((morph.statureCm - 150) / 50) * 22, w = 7 + morph.weight * 6;
+  const h = Math.max(8, 18 + ((morph.statureCm - 150) / 50) * 22), w = 7 + morph.weight * 6;
   return (
     <svg viewBox="0 0 48 48" className="size-full" aria-hidden>
       <circle cx="24" cy={46 - h - 3} r="3" fill="var(--color-ink)" />

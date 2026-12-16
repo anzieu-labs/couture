@@ -3,7 +3,7 @@ import { MeshSlicer } from "../geometry/slice";
 import type { AnnyModel, BodyShape } from "./anny";
 import { thighGirth, upperArmGirth } from "./bodyMeasures";
 import { chestSection, hipJointY, hipsGirth, torsoSection, waistGirth } from "./measure";
-import { toPhenotype, type Morphology } from "./morphology";
+import { bodyLocal, toPhenotype, type Morphology } from "./morphology";
 
 /**
  * The local changes ("ajustements de couture", morphology.ts LOCAL_CHANGE_LABELS) in
@@ -74,8 +74,8 @@ export const LOCAL_TAPES: Record<string, Tape> = {
 };
 
 /** The body of a morphology at the stature asked for, as it is built (useMorphology), with what the tapes take. */
-function bodyOf(model: AnnyModel, m: Morphology, local: Record<string, number>, out: Float32Array) {
-  const ph = toPhenotype(m);
+function bodyOf(model: AnnyModel, m: Morphology, user: Record<string, number>, out: Float32Array) {
+  const ph = toPhenotype(m), local = bodyLocal(m, user);
   ph.height = model.solveHeight(ph, local, m.statureCm / 100);
   const shape = model.compute(ph, local, out);
   return [shape, new MeshSlicer(shape.positions, model.indices), model] as const;
@@ -138,3 +138,22 @@ const WHAT: Record<string, { en: string; es: string; de: string }> = {
   "measure-lowerleg-height-incr": { en: "From the knee to the ankle", es: "De la rodilla al tobillo", de: "Vom Knie bis zum Knöchel" },
 };
 for (const [key, tape] of Object.entries(LOCAL_TAPES)) if (WHAT[key]) localized(tape, { en: { what: WHAT[key].en }, es: { what: WHAT[key].es }, de: { what: WHAT[key].de } });
+
+/**
+ * The value of a local change that adds `goal` cm to its measure (localChangeCm read back):
+ * the nearest the change reaches when it cannot add that much — held to −1…1. Each side of 0
+ * is a parabola, monotonic in practice but not by construction: the value is looked for on a
+ * fine grid, then narrowed down between its neighbours.
+ */
+export function localValueFor(span: LocalSpan, goal: number): number {
+  const miss = (v: number) => Math.abs(localChangeCm(span, v) - goal);
+  let best = 0;
+  for (let i = -100; i <= 100; i++) if (miss(i / 100) < miss(best)) best = i / 100;
+  let lo = Math.max(-1, best - 0.01), hi = Math.min(1, best + 0.01);
+  for (let k = 0; k < 30; k++) {
+    const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
+    if (miss(a) < miss(b)) hi = b;
+    else lo = a;
+  }
+  return (lo + hi) / 2;
+}
