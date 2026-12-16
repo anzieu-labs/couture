@@ -12,7 +12,7 @@ import { GarmentSimulator } from "../garment/GarmentSimulator";
 import { MeshSlicer } from "../geometry/slice";
 import type { P2 } from "../pattern/curves";
 import { standsAlone, type BodyMeasures, type Handle, type Pattern, type Pocket } from "../pattern/types";
-import { PLINTH, REST, restDeadline, SELF_DELAY, type ClothParams } from "../sim/model";
+import { PLINTH, REST, restDeadline, selfFrom, type ClothParams } from "../sim/model";
 import { UNTANGLE_INTERVAL } from "../sim/selfCollision";
 import type { Textile } from "../textiles/catalog";
 import type { TextileColors } from "../textiles/generate";
@@ -980,7 +980,7 @@ export class GarmentViewer {
       gpu.still = 0;
     }
     // Tangled regions: analysed in the worker from read-back positions.
-    if (solver.time > gpu.sewTime + SELF_DELAY && solver.time - gpu.untangledAt >= UNTANGLE_INTERVAL) {
+    if (solver.time > selfFrom(gpu.model.params) && solver.time - gpu.untangledAt >= UNTANGLE_INTERVAL) {
       const read = solver.readPositions();
       if (read) {
         gpu.untangledAt = solver.time;

@@ -10,8 +10,8 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
 - **Patrons** : 12 vêtements en coupe homme et en coupe femme (t‑shirt col rond, t‑shirt col V,
   t‑shirt oversize, t‑shirt manches longues, débardeur, robe t‑shirt, cape à capuche, pèlerine,
   jupe trapèze, jupe longue, pantalon droit, short), tracés depuis les mesures du corps sur quatre
-  blocs — t‑shirt, cape, jupe, pantalon (`lib/pattern/`) — et 6 objets qui ne se portent pas
-  (coussins, cœur, lingette, pochette, banane). Accessoires posés sur le patron : fermoir,
+  blocs — t‑shirt, cape, jupe, pantalon (`lib/pattern/`) — et 7 objets qui ne se portent pas
+  (coussins, cœur, lingette, pochette, banane, tote bag). Accessoires posés sur le patron : fermoir,
   ceinture, poche. Finition de chaque bord libre (ourlet, bord-côte, biais, parementure). T-shirt (`tshirt.ts`) : 4 pièces,
   coutures appariées, maillage Delaunay contraint (Delaunator + Constrainautor). Pièces à couper avec
   marges, crans et repères ; export PDF A4 tuilé, SVG 1:1, DXF AAMA.
@@ -1193,6 +1193,18 @@ en place 3D par type dans `lib/garment/place.ts`.
   assis, short.
 - [x] **Banane** (2026-12-11, `lib/pattern/bag.ts`) : sac porté à la taille, dans les objets
   « Autre » : devant, dos, soufflet, bande à glissière, sangle à boucle clip.
+- [x] **Tote bag** (2026-12-16, `lib/pattern/tote.ts`) : sac cabas ouvert, dans les objets
+  « Autre » à côté de la banane : devant et dos (au pli), soufflet d'une pièce qui fait le tour du
+  fond (droit-fil en long), deux anses prises dans l'ourlet du haut ; réglages largeur, hauteur,
+  profondeur, longueur, largeur et écart des anses ; étapes de montage dans les exports. En 3D,
+  couché sur le dos comme la banane, les anses posées à plat en arceau au-delà du haut
+  (`Piece.arch`, `place.ts` `placeAlone`) et le tout centré sur le socle ; les collisions entre
+  pièces dès la chute (`Pattern.sim.selfDelay` 0 : avec le délai habituel de 0,4 s, le devant
+  passait à travers le dos). Au banc (`object: tote denim`) : ~20 croisements là où les deux anses
+  se posent l'une sur l'autre au sol, la même limite que la lingette.
+- [x] **Vignettes des objets** (2026-12-16) : `public/garments/<objet>.webp`, l'objet cousu seul
+  sur le socle, vu de trois quarts haut, même tissu (jersey bleu marine) et même format 3:4 que
+  les vêtements ; capturées depuis le volet de test (rendu 960×1280 ramené à 480×640).
 - [x] **Objets qui ne se portent pas** (2026-12, `lib/pattern/plush.ts`, `cushion.ts`) : deux faces de
   même forme cousues l'une à l'autre, posées seules sur le socle — rien ne vient du corps. Garnis :
   coussin (rectangle, quatre points déplaçables), coussin rond, cœur ; à plat : lingette lavable

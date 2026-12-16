@@ -25,6 +25,10 @@ const quarterPerimeter = (a: number, b: number) => (Math.PI / 4) * (3 * (a + b) 
  * A bag's bands (types.ts Piece.rim) stand upright round the first piece, between it and the
  * second, as high as the widest of them: it is laid on its back as a box, its seams already
  * together. (Stood up, a half-moon bag tips over, and a slippery cloth tangles as it falls.)
+ * A tote's handles (types.ts Piece.arch) are laid flat as arches out beyond the top of their
+ * side, each at its height; the front's comes down on the back's. (Folded back over the front,
+ * or stood up and leaning over it, it crossed the front where it turns over the edge, and slid
+ * off it as the open bag sank.)
  */
 export function placeAlone(mesh: GarmentMesh, floorY: number): Float32Array {
   const n = mesh.rest.length / 2;
@@ -33,20 +37,99 @@ export function placeAlone(mesh: GarmentMesh, floorY: number): Float32Array {
   const rim = rims ? rimPath(mesh) : null;
   let apart = LAID.apart;
   if (rims) for (let i = 0; i < n; i++) if (rims[mesh.piece[i]]) apart = Math.max(apart, mesh.rest[2 * i + 1]);
+  const arch = mesh.arches ? archOf(mesh) : null;
+  const base = floorY + LAID.height;
   for (let i = 0; i < n; i++) {
+    const strap = arch?.[mesh.piece[i]];
+    if (strap) {
+      const [x, y] = strap(mesh.rest[2 * i], mesh.rest[2 * i + 1]);
+      out[3 * i] = x;
+      out[3 * i + 1] = base + (strap.onFirst ? apart : 0);
+      out[3 * i + 2] = -y;
+      continue;
+    }
     const band = rims?.[mesh.piece[i]];
     if (band && rim) {
       const [x, y] = rim(band.at / 100 + band.dir * mesh.rest[2 * i]);
       out[3 * i] = x;
-      out[3 * i + 1] = floorY + LAID.height + mesh.rest[2 * i + 1];
+      out[3 * i + 1] = base + mesh.rest[2 * i + 1];
       out[3 * i + 2] = -y;
       continue;
     }
     out[3 * i] = mesh.rest[2 * i];
-    out[3 * i + 1] = floorY + LAID.height + (mesh.piece[i] === 0 ? apart : 0);
+    out[3 * i + 1] = base + (mesh.piece[i] === 0 ? apart : 0);
     out[3 * i + 2] = -mesh.rest[2 * i + 1];
   }
+  // Straps reach far out from the thing: the whole of it centred over the plinth, all on it.
+  if (arch) {
+    let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+    for (let i = 0; i < n; i++) {
+      lo = [Math.min(lo[0], out[3 * i]), Math.min(lo[1], out[3 * i + 2])];
+      hi = [Math.max(hi[0], out[3 * i]), Math.max(hi[1], out[3 * i + 2])];
+    }
+    for (let i = 0; i < n; i++) {
+      out[3 * i] -= (lo[0] + hi[0]) / 2;
+      out[3 * i + 2] -= (lo[1] + hi[1]) / 2;
+    }
+  }
   return out;
+}
+
+type Strap = ((x: number, y: number) => [number, number]) & { onFirst: boolean };
+
+/**
+ * Where the vertices of each strap (types.ts Piece.arch) are laid, by piece: in the plane of the
+ * piece it is sewn to, two straight legs out from its edge and a half circle over them, as long
+ * as the strap, out from the edge, away from the middle of that piece; its width across that
+ * line, the inside of the arch towards the middle of the arch.
+ */
+function archOf(mesh: GarmentMesh): (Strap | null)[] {
+  const pieces = mesh.pieceIds.length;
+  const lo = Array.from({ length: pieces }, () => [Infinity, Infinity]), hi = Array.from({ length: pieces }, () => [-Infinity, -Infinity]);
+  const sum = Array.from({ length: pieces }, () => [0, 0, 0]);
+  for (let i = 0; i < mesh.rest.length / 2; i++) {
+    const k = mesh.piece[i], x = mesh.rest[2 * i], y = mesh.rest[2 * i + 1];
+    lo[k][0] = Math.min(lo[k][0], x);
+    lo[k][1] = Math.min(lo[k][1], y);
+    hi[k][0] = Math.max(hi[k][0], x);
+    hi[k][1] = Math.max(hi[k][1], y);
+    sum[k][0] += x;
+    sum[k][1] += y;
+    sum[k][2]++;
+  }
+  return mesh.arches!.map((a, k) => {
+    const on = a ? mesh.pieceIds.indexOf(a.on) : -1;
+    if (!a || on < 0) return null;
+    const from = [a.from[0] / 100, a.from[1] / 100], to = [a.to[0] / 100, a.to[1] / 100];
+    const mx = (from[0] + to[0]) / 2, my = (from[1] + to[1]) / 2;
+    const r = Math.hypot(from[0] - mx, from[1] - my) || 1e-6;
+    const u = [(from[0] - mx) / r, (from[1] - my) / r];
+    // Out from the edge: away from the middle of the piece it is sewn to.
+    const cx = sum[on][0] / sum[on][2], cy = sum[on][1] / sum[on][2];
+    const side = -u[1] * (mx - cx) + u[0] * (my - cy) >= 0 ? 1 : -1;
+    const nx = -u[1] * side, ny = u[0] * side;
+    const length = hi[k][0] - lo[k][0], middle = (lo[k][1] + hi[k][1]) / 2;
+    const leg = Math.max(0, (length - Math.PI * r) / 2);
+    const strap = ((x: number, y: number): [number, number] => {
+      const t = hi[k][0] - x, across = y - middle;
+      let px: number, py: number, dx: number, dy: number;
+      if (t <= leg) {
+        [px, py, dx, dy] = [from[0] + t * nx, from[1] + t * ny, u[0], u[1]];
+      } else if (t >= length - leg) {
+        const back = length - t;
+        [px, py, dx, dy] = [to[0] + back * nx, to[1] + back * ny, -u[0], -u[1]];
+      } else {
+        const phi = Math.min(Math.PI, (t - leg) / r);
+        dx = Math.cos(phi) * u[0] + Math.sin(phi) * nx;
+        dy = Math.cos(phi) * u[1] + Math.sin(phi) * ny;
+        px = mx + leg * nx + r * dx;
+        py = my + leg * ny + r * dy;
+      }
+      return [px + across * dx, py + across * dy];
+    }) as Strap;
+    strap.onFirst = on === 0;
+    return strap;
+  });
 }
 
 /** The point (piece coordinates, m) at a length round the outline of the first piece, from the start of its loop. */

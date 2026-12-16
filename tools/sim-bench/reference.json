@@ -515,6 +515,21 @@
    "height": [8.04, 8.05],
    "width": [37.39, 37.41]
   },
+  "object: tote denim": {
+   "ms": [14.65, 17.61],
+   "strainMean": [0.187, 0.209],
+   "strainP99": [1.975, 2.087],
+   "strainP99Worst": [2.199, 2.654],
+   "crossMean": [27, 45],
+   "crossMax": [61, 115],
+   "penVerts": [0, 0],
+   "skinMax": [0, 0],
+   "limbs": [0, 0],
+   "drop": [0, 0],
+   "belowFloor": [0, 0],
+   "height": [9.84, 9.86],
+   "width": [45.4, 45.52]
+  },
   "object: wipe linen, flat": {
    "ms": [19, 48.15],
    "strainMean": [0.362, 1.127],

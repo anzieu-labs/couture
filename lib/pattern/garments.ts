@@ -1,6 +1,7 @@
 import { localized } from "../i18n";
 import { termIn } from "../i18n/terms";
 import { BAG, DEFAULT_BAG, draftBag, type BagParams } from "./bag";
+import { DEFAULT_TOTE, draftTote, TOTE, type ToteParams } from "./tote";
 import { CUSHION, DEFAULT_CUSHION, draftCushion, type CushionParams } from "./cushion";
 import { DEFAULT_HEART, DEFAULT_POUCH, DEFAULT_ROUND, DEFAULT_WIPE, draftHeart, draftPouch, draftRound, draftWipe, HEART, POUCH, ROUND, WIPE, type HeartParams, type PouchParams, type RoundParams, type WipeParams } from "./plush";
 import { CAPE, CAPE_CLASPS, capeAutoLength, capeletAutoLength, DEFAULT_CAPE, draftCape, type CapeParams, type CapeStyle } from "./cape";
@@ -401,8 +402,8 @@ const FILL: ParamSpec = { key: "fill", label: "Quantité", min: 40, max: 120, st
 /**
  * The things that are not worn: sewn for themselves (lib/pattern/plush.ts: two sides of the
  * same shape), filled — the cushions — or left flat — a wipe, a pouch —, or boxed by a band
- * round them — a waist bag (lib/pattern/bag.ts) —, with no cut and no
- * picture of them on the mannequin. All of the block "cushion", which is what says they stand
+ * round them — a waist bag (lib/pattern/bag.ts), a tote (lib/pattern/tote.ts) —, with no cut; their
+ * picture shows them made, alone on the plinth (public/garments/<id>.webp). All of the block "cushion", which is what says they stand
  * alone; those that are filled have a setting of the filling's tab (isFilled).
  */
 export const OBJECTS: GarmentDef[] = [
@@ -414,7 +415,7 @@ export const OBJECTS: GarmentDef[] = [
     name: CUSHION.name,
     short: "Coussin",
     description: "Deux faces cousues sur tout le tour, puis garni. Il se pose seul, sans mannequin.",
-    image: "",
+    image: "/garments/cushion.webp",
     params: [{ key: "width", label: "Largeur", min: 25, max: 60 }, { key: "height", label: "Hauteur", min: 25, max: 60 }, FILL],
     defaults: { ...DEFAULT_CUSHION },
     draft: (_m, p, e) => draftCushion(p as unknown as CushionParams, e),
@@ -427,7 +428,7 @@ export const OBJECTS: GarmentDef[] = [
     name: ROUND.name,
     short: "Coussin rond",
     description: "Deux disques cousus bord à bord et garnis : une galette bombée.",
-    image: "",
+    image: "/garments/round.webp",
     params: [{ key: "diameter", label: "Diamètre", min: 25, max: 60 }, FILL],
     defaults: { ...DEFAULT_ROUND },
     draft: (_m, p) => draftRound(p as unknown as RoundParams),
@@ -440,7 +441,7 @@ export const OBJECTS: GarmentDef[] = [
     name: HEART.name,
     short: "Cœur",
     description: "Un coussin en forme de cœur : deux faces, une couture qui en fait le tour.",
-    image: "",
+    image: "/garments/heart.webp",
     params: [{ key: "width", label: "Largeur", min: 25, max: 55 }, FILL],
     defaults: { ...DEFAULT_HEART },
     draft: (_m, p) => draftHeart(p as unknown as HeartParams),
@@ -453,7 +454,7 @@ export const OBJECTS: GarmentDef[] = [
     name: WIPE.name,
     short: "Lingette",
     description: "Un carré aux coins ronds en deux épaisseurs cousues sur tout le tour, à plat : sans rembourrage.",
-    image: "",
+    image: "/garments/wipe.webp",
     params: [{ key: "size", label: "Côté", min: 7, max: 16, step: 0.5 }, { key: "corner", label: "Arrondi des coins", min: 0, max: 4, step: 0.5 }],
     defaults: { ...DEFAULT_WIPE },
     draft: (_m, p) => draftWipe(p as unknown as WipeParams),
@@ -467,7 +468,7 @@ export const OBJECTS: GarmentDef[] = [
     name: POUCH.name,
     short: "Pochette",
     description: "Deux rectangles cousus sur trois côtés, le haut laissé ouvert : une trousse plate.",
-    image: "",
+    image: "/garments/pouch.webp",
     params: [{ key: "width", label: "Largeur", min: 12, max: 35 }, { key: "height", label: "Hauteur", min: 8, max: 25 }],
     defaults: { ...DEFAULT_POUCH },
     draft: (_m, p) => draftPouch(p as unknown as PouchParams),
@@ -480,7 +481,7 @@ export const OBJECTS: GarmentDef[] = [
     name: BAG.name,
     short: "Banane",
     description: "Un sac qui se porte à la taille : devant, dos, soufflet et bande à glissière, sangle à boucle clip.",
-    image: "",
+    image: "/garments/bag.webp",
     params: [
       { key: "width", label: "Largeur", min: 22, max: 45 },
       { key: "height", label: "Hauteur", min: 10, max: 22, step: 0.5 },
@@ -490,6 +491,26 @@ export const OBJECTS: GarmentDef[] = [
     ],
     defaults: { ...DEFAULT_BAG },
     draft: (_m, p) => draftBag(p as unknown as BagParams),
+  },
+  {
+    id: "tote",
+    style: "tote",
+    kind: "cushion",
+    features: [],
+    name: TOTE.name,
+    short: "Tote bag",
+    description: "Un sac cabas ouvert en haut : devant, dos, un soufflet qui fait le tour du fond, deux anses prises dans l'ourlet.",
+    image: "/garments/tote.webp",
+    params: [
+      { key: "width", label: "Largeur", min: 28, max: 50 },
+      { key: "height", label: "Hauteur", min: 28, max: 50 },
+      { key: "depth", label: "Profondeur (soufflet)", min: 4, max: 18, step: 0.5 },
+      { key: "handle", label: "Longueur des anses", min: 40, max: 75 },
+      { key: "handleWidth", label: "Largeur des anses", min: 2, max: 5, step: 0.5 },
+      { key: "spacing", label: "Écart des anses", min: 8, max: 24 },
+    ],
+    defaults: { ...DEFAULT_TOTE },
+    draft: (_m, p) => draftTote(p as unknown as ToteParams),
   },
 ];
 
@@ -542,6 +563,7 @@ const DESCRIPTIONS: Record<string, { en: string; es: string; de: string }> = {
   heart: { en: "A heart-shaped cushion: two faces, one seam all the way round.", es: "Un cojín en forma de corazón: dos caras y una costura por todo el contorno.", de: "Ein herzförmiges Kissen: zwei Flächen, eine Naht rundherum." },
   wipe: { en: "A square with rounded corners in two layers sewn all the way round, flat: no filling.", es: "Un cuadrado de esquinas redondeadas en dos capas cosidas por todo el contorno, plano: sin relleno.", de: "Ein Quadrat mit abgerundeten Ecken aus zwei Lagen, rundherum genäht, flach: keine Füllung." },
   pouch: { en: "Two rectangles sewn on three sides, the top left open: a flat pouch.", es: "Dos rectángulos cosidos por tres lados, la parte de arriba abierta: un neceser plano.", de: "Zwei Rechtecke an drei Seiten genäht, oben offen: eine flache Tasche." },
+  tote: { en: "A tote open at the top: front, back, a gusset round the bottom, two handles caught in the hem.", es: "Un bolso tote abierto por arriba: delantero, espalda, un fuelle que rodea el fondo y dos asas metidas en el dobladillo.", de: "Eine oben offene Tragetasche: Vorderteil, Rückenteil, ein Seitenstreifen um den Boden, zwei im Saum mitgefasste Henkel." },
   bag: { en: "A bag worn at the waist: front, back, gusset and zip band, strap with a clip buckle.", es: "Una bolsa que se lleva en la cintura: delantero, espalda, fuelle y banda de cremallera, correa con hebilla de clip.", de: "Eine an der Taille getragene Tasche: Vorderteil, Rückenteil, Seitenstreifen und Reißverschlussblende, Gurt mit Steckschnalle." },
 };
 

@@ -77,6 +77,8 @@ const QUICK: Scenario[] = [
   { name: "object: round cushion satin, down", garment: "round", textile: "satin", mode: "cpu", duration: 5, filling: "down" },
   { name: "object: heart jersey, foam", garment: "heart", textile: "jersey", mode: "cpu", duration: 5, filling: "foam" },
   { name: "object: wipe linen, flat", garment: "wipe", textile: "linen", mode: "cpu", duration: 4 },
+  // A tote (lib/pattern/tote.ts): open at the top, its handles laid as arches out from it before sewing.
+  { name: "object: tote denim", garment: "tote", textile: "denim", mode: "cpu", duration: 5 },
 ];
 /**
  * The cloth held by hand (lib/sim/grab.ts): lifted where it is free to follow, pulled where the

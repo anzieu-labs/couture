@@ -115,6 +115,14 @@ export interface Piece {
    */
   rim?: { at: number; dir: 1 | -1 };
   /**
+   * A strap whose two ends are sewn to the edge of another piece of a thing that stands by
+   * itself — a tote's handle (lib/pattern/tote.ts): laid before sewing as an arch in the plane of
+   * that piece (`on`), from its edge, its x = +length/2 end at `from`, its x = -length/2 end at
+   * `to` (that piece's coordinates, cm), its y across it from the inside of the arch
+   * (lib/garment/place.ts placeAlone).
+   */
+  arch?: { on: PieceId; from: P2; to: P2 };
+  /**
    * A piece sewn onto another one, flat on it, not edge to edge — a patch pocket
    * (lib/pattern/pocket.ts): the id of the piece it is on. Its coordinates are that piece's: it
    * is drawn where it is sewn. Not sewn in 3D: drawn on that piece (pocket.ts withoutPatches).
@@ -354,6 +362,8 @@ export interface Pattern {
      * up to it once sewn (lib/sim/model.ts STUFFING). None when left out.
      */
     stuffing?: number;
+    /** Seconds between the seams closing and self-collisions starting, when the default (lib/sim/model.ts SELF_DELAY) does not suit. */
+    selfDelay?: number;
   };
 }
 

@@ -36,6 +36,8 @@ export interface ClothParams {
   substeps: number;
   /** Seconds to close the seams; gravity starts afterwards. */
   sewTime: number;
+  /** Seconds after that before self-collisions start (SELF_DELAY). */
+  selfDelay: number;
   /**
    * Seconds left to the garment to fall into its drape before the body may move.
    * A cape falls 1.2 m: if the arms start swinging mid-fall, it lands inside them
@@ -100,6 +102,7 @@ export const DEFAULT_CLOTH: ClothParams = {
   skinGap: 0.003,
   substeps: 20,
   sewTime: 1.2,
+  selfDelay: 0.4,
   settleTime: 0,
   duration: 5,
   damping: 1.5,
@@ -486,17 +489,22 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
  * Self-collisions start this long after the seams are closed (s): pieces may
  * cross while being sewn, and the passes keep each vertex on the side it was
  * on — the garment first untangles under gravity. Before the body moves
- * (avatar/motion.ts MOTION_DELAY).
+ * (avatar/motion.ts MOTION_DELAY). A thing laid already sewn, whose pieces start apart (a tote:
+ * Pattern.sim.selfDelay), has them from the start of its fall: in a few tenths of a second, its
+ * sides would fall through each other.
  */
-export const SELF_DELAY = 0.4;
+export const SELF_DELAY = DEFAULT_CLOTH.selfDelay;
+
+/** When self-collisions start (s). */
+export const selfFrom = (p: Pick<ClothParams, "sewTime" | "selfDelay">) => p.sewTime + p.selfDelay;
 
 /** Whether the garment is still being put together at `time`: seams closing, then untangling (sweepPlan). */
-export const assembling = (p: ClothParams, time: number) => time <= p.sewTime + SELF_DELAY;
+export const assembling = (p: ClothParams, time: number) => time <= selfFrom(p);
 
 /** Per-substep scalars (same formulas on CPU and GPU). */
 export function substepState(p: ClothParams, time: number) {
   return {
-    selfActive: time > p.sewTime + SELF_DELAY,
+    selfActive: time > selfFrom(p),
     gravity: time > p.sewTime ? -9.81 : 0,
     /** Seam rest length factor: 1 → 0 while sewing. */
     sewK: Math.max(0, 1 - time / p.sewTime),

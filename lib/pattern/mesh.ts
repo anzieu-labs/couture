@@ -27,6 +27,8 @@ export interface GarmentMesh {
   zones: Zone[];
   /** The bands that stand round the first piece of a thing that stands by itself (types.ts Piece.rim), by piece; null for the others. */
   rims?: (Piece["rim"] | null)[];
+  /** The straps laid as arches over another piece's edge (types.ts Piece.arch), by piece; null for the others. */
+  arches?: (Piece["arch"] | null)[];
   /** The bands an edge's finish adds (types.ts Piece.finish: a neckline's rib band), by piece: put on along the edge they are sewn to (lib/garment/place.ts placeBands). */
   finishBands?: boolean[];
   /** Mesh vertices along each pattern edge, in loop order (both end points included). */
@@ -229,6 +231,7 @@ export function meshPattern(pattern: Pattern, spacing = 2): GarmentMesh {
     pieceIds: pattern.pieces.map((p) => p.id),
     zones: pattern.pieces.map((p) => p.zone ?? defaultZone(pattern.kind, p.id)),
     ...(pattern.pieces.some((p) => p.rim) && { rims: pattern.pieces.map((p) => p.rim ?? null) }),
+    ...(pattern.pieces.some((p) => p.arch) && { arches: pattern.pieces.map((p) => p.arch ?? null) }),
     ...(pattern.pieces.some((p) => p.finish) && { finishBands: pattern.pieces.map((p) => !!p.finish) }),
     edges: pattern.pieces.flatMap((p) => p.edges.map((e) => ({ piece: p.id, edge: e.id, vertices: Uint32Array.from(edgeVerts.get(key(p.id, e.id))!) }))),
     seams: new Uint32Array([...seams, ...clasps]),

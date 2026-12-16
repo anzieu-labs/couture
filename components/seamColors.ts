@@ -30,6 +30,10 @@ const SEAM_STYLES: Record<string, { color: string; label: string }> = {
   zip: { color: "#c49a2c", label: "Fermeture à glissière" },
   endLow: { color: "#c0643e", label: "Bouts (sangle prise dedans)" },
   endHigh: { color: "#c0643e", label: "Bouts (sangle prise dedans)" },
+  // A tote's (lib/pattern/tote.ts).
+  ...Object.fromEntries(["bottomFront", "bottomBack", "sideFront", "sideBack"].map((kind) => [kind, { color: "#3f7cac", label: "Soufflet" }])),
+  handleFront: { color: "#c0643e", label: "Anses" },
+  handleBack: { color: "#c0643e", label: "Anses" },
   // A rib band sewn on as a piece (lib/pattern/finish.ts withRibBands): to its edge, and its ends together.
   rib: { color: "#3f9a96", label: "Bord-côte" },
   ribEnd: { color: "#3f9a96", label: "Bord-côte" },
@@ -79,6 +83,7 @@ const LABELS: Record<string, { en: string; es: string; de: string }> = {
   Soufflet: { en: "Gusset", es: "Fuelle", de: "Seitenstreifen" },
   "Bande de fermeture": { en: "Zip band", es: "Banda de cierre", de: "Reißverschlussblende" },
   "Fermeture à glissière": { en: "Zip", es: "Cremallera", de: "Reißverschluss" },
+  Anses: { en: "Handles", es: "Asas", de: "Henkel" },
   "Bouts (sangle prise dedans)": { en: "Ends (strap caught in)", es: "Extremos (correa incluida)", de: "Enden (Gurt mitgefasst)" },
 };
 for (const style of Object.values(SEAM_STYLES)) {

@@ -37,6 +37,7 @@ const TERMS: Record<string, { en: string; es: string; de: string }> = {
   "Pochette plate": { en: "Flat pouch", es: "Neceser plano", de: "Flache Tasche" },
   Pochette: { en: "Pouch", es: "Neceser", de: "Täschchen" },
   Banane: { en: "Waist bag", es: "Riñonera", de: "Bauchtasche" },
+  "Tote bag": { en: "Tote bag", es: "Bolso tote", de: "Tragetasche" },
   Veste: { en: "Jacket", es: "Chaqueta", de: "Jacke" },
   "Patron libre": { en: "Free pattern", es: "Patrón libre", de: "Freies Schnittmuster" },
   Homme: { en: "Men", es: "Hombre", de: "Herren" },
@@ -66,6 +67,7 @@ const TERMS: Record<string, { en: string; es: string; de: string }> = {
   Soufflet: { en: "Gusset", es: "Fuelle", de: "Seitenstreifen" },
   "Bande zip dos": { en: "Back zip band", es: "Banda de cremallera trasera", de: "Hintere Reißverschlussblende" },
   "Bande zip devant": { en: "Front zip band", es: "Banda de cremallera delantera", de: "Vordere Reißverschlussblende" },
+  Anse: { en: "Handle", es: "Asa", de: "Henkel" },
   Pièce: { en: "Piece", es: "Pieza", de: "Teil" },
 
   // Points and curves of the editor
@@ -160,6 +162,10 @@ const TERMS: Record<string, { en: string; es: string; de: string }> = {
   "Tour de bras": { en: "Upper arm", es: "Contorno de brazo", de: "Oberarm" },
   "Taille → hanche": { en: "Waist → hip", es: "Cintura → cadera", de: "Taille → Hüfte" },
   "Soufflet (longueur)": { en: "Gusset (length)", es: "Fuelle (largo)", de: "Seitenstreifen (Länge)" },
+  "Anse (longueur)": { en: "Handle (length)", es: "Asa (largo)", de: "Henkel (Länge)" },
+  "Longueur des anses": { en: "Handle length", es: "Largo de las asas", de: "Henkellänge" },
+  "Largeur des anses": { en: "Handle width", es: "Ancho de las asas", de: "Henkelbreite" },
+  "Écart des anses": { en: "Handle spacing", es: "Separación de las asas", de: "Henkelabstand" },
   "Longueur à coudre": { en: "Length to sew", es: "Largo a coser", de: "Zu nähende Länge" },
   "Fourche (devant + dos)": { en: "Crotch (front + back)", es: "Tiro (delantero + espalda)", de: "Schritt (vorne + hinten)" },
   "Fermeture à glissière": { en: "Zip", es: "Cremallera", de: "Reißverschluss" },
@@ -180,6 +186,7 @@ const TERMS: Record<string, { en: string; es: string; de: string }> = {
   côté: { en: "side", es: "lado", de: "Seite" },
   encolure: { en: "neckline", es: "escote", de: "Halsausschnitt" },
   fermeture: { en: "zip", es: "cremallera", de: "Reißverschluss" },
+  anses: { en: "handles", es: "asas", de: "Henkel" },
   "poitrine finie": { en: "finished chest", es: "pecho acabado", de: "fertige Brustweite" },
 };
 

@@ -11,7 +11,7 @@ import { NO_EDITS, standsAlone, type Belt, type BodyMeasures, type Clasp, type S
 import { BodySdf } from "../../lib/sim/bodySdf";
 import { CpuClothSolver } from "../../lib/sim/cloth";
 import { grabPoint, selectGrab } from "../../lib/sim/grab";
-import { floorAt, RestDetector, SELF_DELAY, type ClothParams } from "../../lib/sim/model";
+import { floorAt, RestDetector, selfFrom, type ClothParams } from "../../lib/sim/model";
 import { TEXTILES } from "../../lib/textiles/catalog";
 import { fillingMechanics, fillingOf } from "../../lib/textiles/fillings";
 import { loadMannequin, vertexNormals } from "./mannequin";
@@ -310,11 +310,11 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
       const v = speed(solver.pos, before, FRAME_DT);
       const c = crossings(solver.pos, model);
       const s = strain(solver.pos, model);
-      if (t > params.sewTime + SELF_DELAY + 0.3) {
+      if (t > selfFrom(params) + 0.3) {
         cross.push(c);
         strainP99Max = Math.max(strainP99Max, s.p99);
       }
-      if (!alone && t > params.sewTime + SELF_DELAY + 0.3) {
+      if (!alone && t > selfFrom(params) + 0.3) {
         const field = bodyField(t, solver.pos);
         const p = penetration(solver.pos, field, clearance);
         // (bodyField has just posed the body at t.)

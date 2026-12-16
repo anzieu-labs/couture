@@ -153,6 +153,7 @@ function prepareAlone(req: Pick<DressRequest, "mode" | "pattern" | "torso" | "cl
     ...req.cloth,
     ...(hints.damping !== undefined && { damping: hints.damping }),
     ...(hints.duration !== undefined && { duration: hints.duration }),
+    ...(hints.selfDelay !== undefined && { selfDelay: hints.selfDelay }),
     floorY: torso.floorY,
     stuffing: hints.stuffing ?? 0,
     floorGrip: FLOOR_GRIP,
