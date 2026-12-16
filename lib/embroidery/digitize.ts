@@ -466,8 +466,12 @@ function sectionsOf(inside: (x: number, y: number) => boolean, box: [number, num
   return sections;
 }
 
-/** The stitches of a section, entered from the end nearest `from`; positions in the image's frame. */
-function stitchSection(section: Section, angle: number, stitchLength: number, from: Pt | null): Pt[] {
+/**
+ * The stitches of a section, entered from the end nearest `from`; positions in the image's frame. With `to` (where
+ * the needle goes next), entered so as to end near it: the needle reaches the far start by a run under the section
+ * itself, still to sew, and the section, sewn back, leaves it next to what comes after.
+ */
+function stitchSection(section: Section, angle: number, stitchLength: number, from: Pt | null, to?: Pt | null): Pt[] {
   const c = Math.cos(angle), s = Math.sin(angle);
   const toXY = (u: number, v: number): Pt => [u * c - v * s, u * s + v * c];
   const options: { rows: Section; leftFirst: boolean }[] = [
@@ -477,12 +481,15 @@ function stitchSection(section: Section, angle: number, stitchLength: number, fr
     { rows: [...section].reverse(), leftFirst: false },
   ];
   let pick = options[0];
-  if (from) {
+  if (from || to) {
     let best = Infinity;
     for (const o of options) {
-      const r = o.rows[0];
+      const r = o.rows[0], z = o.rows[o.rows.length - 1];
       const p = toXY(o.leftFirst ? r.a : r.b, r.v);
-      const d = (p[0] - from[0]) ** 2 + (p[1] - from[1]) ** 2;
+      // The last row runs the same way as the first when the rows are odd in number.
+      const last = ((o.rows.length - 1) % 2 === 0) === o.leftFirst;
+      const q = toXY(last ? z.b : z.a, z.v);
+      const d = (from ? len(p, from) : 0) + (to ? 2 * len(q, to) : 0);
       if (d < best) {
         best = d;
         pick = o;
@@ -1182,7 +1189,7 @@ const CANDIDATES = 4;
  * stroke still to sew, and sews each one on its way back: no run crosses finished satin, no stroke leaves it stranded.
  * Two strokes hang together where their stitches meet.
  */
-function branchesFirst<P extends { ends: Pt[] }>(strokes: P[], cover: Map<P, number[]>, at: Pt | null, w: number, pxMm: number): P[] {
+function branchesFirst<P extends { ends: Pt[] }>(strokes: P[], cover: Map<P, number[]>, at: Pt | null, w: number, h: number, pxMm: number): P[] {
   const n = strokes.length;
   const owners = new Map<number, number[]>();
   strokes.forEach((s, k) => {
@@ -1211,23 +1218,54 @@ function branchesFirst<P extends { ends: Pt[] }>(strokes: P[], cover: Map<P, num
       for (let dy = -r; dy <= r; dy++)
         for (let dx = -r; dx <= r; dx++) {
           const x = px + dx, y = py + dy;
-          if (Math.max(Math.abs(dx), Math.abs(dy)) === r && x >= 0 && x < w && y >= 0 && sets[k].has(y * w + x)) return r;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) === r && x >= 0 && x < w && y >= 0 && y < h && sets[k].has(y * w + x)) return r;
         }
     return 16;
   };
-  /** Where stroke b meets stroke a: b's end on a (the foot of an arm on its stem, wherever along the stem). */
+  /**
+   * Where piece b meets piece a: b's end on a (the foot of an arm on its stem, wherever along the stem). A fill's
+   * section is judged by its first row's two ends: sections are cut row after row, and one starts right under the
+   * section it splits from.
+   */
+  const junctions = new Map<number, Pt>();
   const junction = (a: number, b: number): Pt => {
-    const [p, q] = ends(b);
-    return reach(a, p) <= reach(a, q) ? p : q;
+    let j = junctions.get(a * n + b);
+    if (!j) {
+      let best = Infinity;
+      // (The last row's ends too when the first row is nowhere near: a section that b's neighbour splits off below.)
+      const first = ends(b).slice(0, 2);
+      for (const e of Math.min(...first.map((e) => reach(a, e))) >= 16 ? ends(b) : first) {
+        const r = reach(a, e);
+        if (r < best) {
+          best = r;
+          j = e;
+        }
+      }
+      junctions.set(a * n + b, j!);
+    }
+    return j!;
   };
   const seen = new Uint8Array(n);
   const order: P[] = [];
-  const visit = (k: number, from: Pt) => {
-    seen[k] = 1;
-    // The strokes hanging on this one, nearest where the needle came in first.
-    const kids = near[k].filter((c) => !seen[c]).sort((a, b) => len(junction(k, a), from) - len(junction(k, b), from));
-    for (const c of kids) if (!seen[c]) visit(c, junction(k, c));
-    order.push(strokes[k]);
+  // A walk down the pieces, each put in the order once those hanging on it are (no recursion: a fill can have
+  // thousands of sections in a chain).
+  const visit = (root: number, from: Pt) => {
+    const kidsOf = (k: number, from: Pt) => {
+      seen[k] = 1;
+      // The pieces hanging on this one, nearest where the needle came in first.
+      return near[k].filter((c) => !seen[c]).sort((a, b) => len(junction(k, a), from) - len(junction(k, b), from));
+    };
+    const stack = [{ k: root, kids: kidsOf(root, from), at: 0 }];
+    while (stack.length) {
+      const top = stack[stack.length - 1];
+      if (top.at < top.kids.length) {
+        const c = top.kids[top.at++];
+        if (!seen[c]) stack.push({ k: c, kids: kidsOf(c, junction(top.k, c)), at: 0 });
+      } else {
+        order.push(strokes[top.k]);
+        stack.pop();
+      }
+    }
   };
   // The walk starts from the trunk — the stroke most others hang on, then the longest —, sewn last: the needle comes
   // to the patch by a jump anyway, and every branch is then reached under the trunk still to sew.
@@ -1332,7 +1370,7 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
       }
 
       // What is sewn, in pieces each entered from its end nearest the needle, with the rows it lays (for what it covers).
-      type Piece = { ends: Pt[]; stitch: (from: Pt | null, done?: (p: Pt) => boolean, ahead?: (p: Pt) => boolean) => Pt[]; rows: [Pt, Pt][]; radius?: number; satin?: true };
+      type Piece = { ends: Pt[]; stitch: (from: Pt | null, done?: (p: Pt) => boolean, ahead?: (p: Pt) => boolean, to?: Pt | null) => Pt[]; rows: [Pt, Pt][]; radius?: number; satin?: true };
       const passes: Piece[][] = [];
       const fill = (sections: Section[], a: number, length: number, rows: number, slivers: boolean): Piece[] =>
         sections
@@ -1343,7 +1381,7 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
             const xy = (u: number, v: number): Pt => [u * c - v * sn, u * sn + v * c];
             const ends = [sec[0], sec[sec.length - 1]].flatMap((r) => [xy(r.a, r.v), xy(r.b, r.v)]);
             // Its rows cover the fabric between them too.
-            return { ends, rows: sec.map((r) => [xy(r.a, r.v), xy(r.b, r.v)] as [Pt, Pt]), radius: Math.max(0.2, rows / 2), stitch: (from: Pt | null) => stitchSection(sec, a, length, from) };
+            return { ends, rows: sec.map((r) => [xy(r.a, r.v), xy(r.b, r.v)] as [Pt, Pt]), radius: Math.max(0.2, rows / 2), stitch: (from: Pt | null, _done?: unknown, _ahead?: unknown, to?: Pt | null) => stitchSection(sec, a, length, from, to) };
           });
       const filled = strokes.length ? rest : inside;
       if (filled) {
@@ -1393,22 +1431,33 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
 
       let fresh = true; // a new patch: never sewn to from the last one, unless next to it
       for (const pass of passes) {
-        // The strokes in the order of a walk from the trunk, each sewn after those that hang on it.
-        const pending = pass[0]?.satin ? branchesFirst(pass, cover, at, w, pxMm) : [...pass];
+        // The strokes, and a fill's sections, in the order of a walk from the trunk, each sewn after those that hang on it.
+        const pending = branchesFirst(pass, cover, at, w, h, pxMm);
         while (pending.length) {
-          // A fill's sections: the nearest to the needle first (by their nearest end). Of the few nearest, the first
-          // the needle can reach by a run that does not show; when none, the nearest, after a jump. The strokes: in
-          // their order.
+          // In their order; when the next cannot be reached by a run that does not show, the nearest few after it are
+          // tried, and else it is sewn after a jump.
           const near: { i: number; d: number }[] = pass[0]?.satin
-            ? [{ i: 0, d: 0 }]
-            : pending.map((piece, i) => ({ i, d: at ? Math.min(...piece.ends.map((p) => len(p, at!))) : 0 })).sort((p, q) => p.d - q.d);
+            ? [{ i: 0, d: 0 }] // the strokes strictly in their order: a trunk sewn early closes the way to its branches
+            : pending.map((piece, i) => ({ i, d: i === 0 ? -1 : at ? Math.min(...piece.ends.map((p) => len(p, at!))) : i })).sort((p, q) => p.d - q.d);
           type Next = { i: number; pts: Pt[]; route: ReturnType<typeof routeInside>; linked: boolean };
           // Whether the needle can run on from where it is, or jumps anyway (a new patch, a new path).
           const runs = !!at && !!path.length && !fresh;
           let next: Next | null = null;
           for (const { i } of near.slice(0, CANDIDATES)) {
             const piece = pending[i];
-            const pts: Pt[] = piece.satin ? piece.stitch(at, done, aheadOf(piece)) : piece.stitch(at);
+            // Where the needle goes after it: the next piece in the order, by its end nearest.
+            const after = pending.find((q) => q !== piece);
+            let to: Pt | null = null;
+            if (after && runs) {
+              let best = Infinity;
+              for (const e of after.ends)
+                for (const p of piece.ends)
+                  if (len(e, p) < best) {
+                    best = len(e, p);
+                    to = e;
+                  }
+            }
+            const pts: Pt[] = piece.satin ? piece.stitch(at, done, aheadOf(piece)) : piece.stitch(at, undefined, undefined, to);
             const start = pts[0];
             // From one piece to the next of the same patch, a run inside it rather than a jump (the SE700 trims only
             // at a colour change: each jump is a thread to snip by hand) — but only when the run is hidden under what

@@ -12,7 +12,9 @@ npm run embroidery:bench -- --update   # réécrit la référence, une fois le c
 
 Motifs : lettrage A–Z, a–z, 0–9 dans six polices (Georgia, Times, Helvetica, Futura, Arial Black, Snell Roundhand :
 feuilles dessinées dans le navigateur, `fixtures/*.txt.gz`), des traits croisés et en anneau (N I X, O S), des lettres
-collées à un soulignement, une carte trois couleurs.
+collées à un soulignement, une carte trois couleurs, une illustration (un piano à queue de 63 × 66 mm, contours noirs
+épais, touches, dorures : `fixtures/piano.rgba.gz`, l'image telle que l'app la trame, à 0,2 mm le pixel, avec les
+réglages du projet où elle a été brodée).
 
 Mesures, pour chacun :
 - points, et sauts (fils à couper sur une machine qui ne coupe pas en cours de couleur) ;

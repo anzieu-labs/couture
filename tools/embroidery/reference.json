@@ -1,58 +1,58 @@
 {
   "lettres Georgia": {
-    "stitches": 11768,
+    "stitches": 11965,
     "jumps": 55,
-    "coverage": 96.7,
+    "coverage": 96.6,
     "hole": 0.6,
-    "spill": 32.4,
+    "spill": 32.3,
     "longest": 5.9,
     "tiny": 12,
-    "shown": 79.6,
-    "ms": 369
+    "shown": 76.4,
+    "ms": 343
   },
   "lettres Times": {
-    "stitches": 9367,
-    "jumps": 65,
+    "stitches": 9381,
+    "jumps": 64,
     "coverage": 95.7,
     "hole": 2.08,
     "spill": 50.4,
     "longest": 6.9,
-    "tiny": 18,
-    "shown": 31.9,
-    "ms": 185
+    "tiny": 17,
+    "shown": 33,
+    "ms": 193
   },
   "lettres Helvetica": {
-    "stitches": 10563,
+    "stitches": 10555,
     "jumps": 65,
     "coverage": 96.5,
     "hole": 0.88,
     "spill": 23.8,
     "longest": 4.7,
     "tiny": 1,
-    "shown": 31.2,
-    "ms": 242
+    "shown": 30,
+    "ms": 207
   },
   "lettres Futura": {
-    "stitches": 10740,
-    "jumps": 73,
+    "stitches": 10735,
+    "jumps": 72,
     "coverage": 95.5,
     "hole": 0.8,
     "spill": 18.4,
     "longest": 5.7,
-    "tiny": 5,
+    "tiny": 4,
     "shown": 26.4,
-    "ms": 209
+    "ms": 215
   },
   "lettres Arial Black": {
-    "stitches": 10713,
-    "jumps": 71,
+    "stitches": 10731,
+    "jumps": 70,
     "coverage": 95.3,
     "hole": 0.76,
     "spill": 17.7,
     "longest": 6.1,
-    "tiny": 3,
-    "shown": 32.2,
-    "ms": 206
+    "tiny": 4,
+    "shown": 29.4,
+    "ms": 211
   },
   "lettres Snell": {
     "stitches": 7943,
@@ -63,18 +63,18 @@
     "longest": 7,
     "tiny": 9,
     "shown": 22,
-    "ms": 166
+    "ms": 150
   },
   "N I X": {
-    "stitches": 947,
+    "stitches": 935,
     "jumps": 4,
     "coverage": 99.2,
     "hole": 0.36,
     "spill": 18.9,
     "longest": 5.9,
     "tiny": 0,
-    "shown": 4.8,
-    "ms": 59
+    "shown": 3.5,
+    "ms": 58
   },
   "O S": {
     "stitches": 789,
@@ -85,28 +85,39 @@
     "longest": 4.6,
     "tiny": 0,
     "shown": 1.2,
-    "ms": 36
+    "ms": 30
   },
   "mot souligné": {
-    "stitches": 1391,
+    "stitches": 1390,
     "jumps": 0,
-    "coverage": 98.8,
+    "coverage": 98.7,
     "hole": 0.4,
     "spill": 24.4,
     "longest": 5,
     "tiny": 0,
-    "shown": 0.8,
-    "ms": 43
+    "shown": 0.5,
+    "ms": 39
   },
   "carte 3 couleurs": {
-    "stitches": 1648,
-    "jumps": 2,
+    "stitches": 1708,
+    "jumps": 0,
     "coverage": 98.7,
     "hole": 0.4,
     "spill": 6.8,
     "longest": 6.6,
-    "tiny": 6,
-    "shown": 1.2,
-    "ms": 91
+    "tiny": 5,
+    "shown": 0.4,
+    "ms": 83
+  },
+  "piano illustration": {
+    "stitches": 7452,
+    "jumps": 32,
+    "coverage": 99.4,
+    "hole": 0.28,
+    "spill": 3.3,
+    "longest": 6.3,
+    "tiny": 122,
+    "shown": 8.7,
+    "ms": 412
   }
 }

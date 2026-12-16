@@ -1,5 +1,5 @@
 // The embroidery digitizer's regression bench: a set of reference designs (lettering in six typefaces, crossed and
-// ringed strokes, letters on an underline, a multicolour card), each digitized and measured — stitches, jumps
+// ringed strokes, letters on an underline, a multicolour card, an illustration), each digitized and measured — stitches, jumps
 // (threads to snip on a machine that does not trim mid-colour), how much of the image the stitches cover, the
 // largest hole left, stitches out of the image, stitches too long or too short, running stitches laid over finished
 // work (they show on top: the digitizer would rather jump), time.
@@ -9,13 +9,14 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
-import { digitize, DEFAULT_OPTIONS, type Plan } from "../../lib/embroidery/digitize";
+import { digitize, DEFAULT_OPTIONS, type DigitizeOptions, type Plan } from "../../lib/embroidery/digitize";
+import { PALETTES } from "../../lib/embroidery/threads";
 import { designOf } from "../../lib/embroidery/plan";
 import { DEFAULT_MACHINE } from "../../lib/embroidery/machines";
 
 const here = new URL(".", import.meta.url).pathname;
 const PX_MM = 0.2;
-type Image = { rgba: Uint8ClampedArray; w: number; h: number };
+type Image = { rgba: Uint8ClampedArray; w: number; h: number; options?: Partial<DigitizeOptions> };
 
 /** A glyph sheet drawn in the browser (canvas, 64 px type: about 13 mm capitals at PX_MM), run-length coded greys. */
 function sheet(name: string): Image {
@@ -50,6 +51,13 @@ const seg = (x: number, y: number, ax: number, ay: number, bx: number, by: numbe
   return Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) < width / 2;
 };
 
+/** An image as the app rasterizes it (RGBA, 0.2 mm a pixel), gzipped. */
+function raster(name: string, w: number, h: number, options: Partial<DigitizeOptions>): Image {
+  const rgba = new Uint8ClampedArray(gunzipSync(readFileSync(join(here, "fixtures", `${name}.rgba.gz`))));
+  if (rgba.length !== w * h * 4) throw new Error(`${name}.rgba.gz : ${rgba.length} octets, ${w} × ${h} attendus`);
+  return { rgba, w, h, options };
+}
+
 const DESIGNS: Record<string, () => Image> = {
   "lettres Georgia": () => sheet("georgia"),
   "lettres Times": () => sheet("times"),
@@ -81,6 +89,10 @@ const DESIGNS: Record<string, () => Image> = {
       if (d1 < 70) return [220, 30, 40];
       return null;
     }),
+  // An illustration (a grand piano: thick black outlines, keys, gold), 63 × 66 mm, with the settings it was sewn with:
+  // a black patch cut into hundreds of fill sections, many small ones apart.
+  "piano illustration": () =>
+    raster("piano", 315, 330, { palette: PALETTES.brother.threads, colors: 4, spacing: 0.4, stitchLength: 3, satinWidth: 2, pull: 0.1, angle: 45 }),
 };
 
 interface Result {
@@ -151,7 +163,7 @@ function measure(img: Image, plan: Plan): Pick<Result, "coverage" | "hole" | "sp
 
 function run(img: Image): Result {
   const t = performance.now();
-  const plan = digitize(img.rgba, { ...DEFAULT_OPTIONS, width: img.w, height: img.h, pxMm: PX_MM, palette: null, colors: 3 });
+  const plan = digitize(img.rgba, { ...DEFAULT_OPTIONS, width: img.w, height: img.h, pxMm: PX_MM, palette: null, colors: 3, ...img.options });
   const ms = performance.now() - t;
   const { design, summary } = designOf(plan, "Bench", plan.layers.map((l) => l.thread), DEFAULT_MACHINE.hoops[DEFAULT_MACHINE.hoops.length - 1], DEFAULT_MACHINE.speed);
   let longest = 0, tiny = 0;
