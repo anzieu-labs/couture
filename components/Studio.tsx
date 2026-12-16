@@ -773,6 +773,22 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const overlay = editorOpen && !!garment.measures;
   // The editor is shown (it needs the body's measures): in the side panel, in place of the tabs.
   const editing = overlay;
+  // The window making room for the 2D editor (the panel widening, the 3D view and its title
+  // moving aside): a frame after the editor is put in, not with it. Putting it in takes the page a
+  // moment (a few hundred ms): the slide started with it was over when the page drew again, and
+  // the 3D view jumped. Back at once when it closes.
+  const [roomy, setRoomy] = useState(false);
+  if (roomy && !editing) setRoomy(false);
+  // The 3D view as wide as it is beside the editor (half the window more) from the moment the
+  // editor is put in until it has slid back: the picture is not drawn again at another size while
+  // it slides (the canvas, reconfigured, showed blank for a frame or more: a flash).
+  const [wide, setWide] = useState(false);
+  if (editing && !wide) setWide(true);
+  useEffect(() => {
+    if (!editing) return;
+    let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => setRoomy(true))));
+    return () => cancelAnimationFrame(frame);
+  }, [editing]);
   const { pattern: drafted, edits } = garment;
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -1614,14 +1630,18 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       {/* ------------------------------------------------------------ 3D */}
       {/* Desktop: the whole window, under the floating panel too (while the pattern is edited, the half the 2D editor leaves free). */}
       <section
-        className={`relative h-[58dvh] shrink-0 md:absolute md:inset-y-0 md:right-0 md:h-auto md:transition-[left] md:duration-500 md:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${editing ? "md:left-1/2" : "md:left-0"}`}
+        className={`relative h-[58dvh] shrink-0 md:absolute md:inset-y-0 md:right-0 md:h-auto motion-reduce:animate-none ${roomy ? "md:left-1/2 md:animate-slide-from-left-half" : wide && !editing ? "md:left-0 md:animate-slide-from-right-half" : "md:left-0"}`}
         aria-label={t.preview}
+        onAnimationEnd={(e) => {
+          if (e.target === e.currentTarget && !editing) setWide(false);
+        }}
       >
         <div className="@container relative size-full">
           {/* While the pattern is edited, the drawing runs under the editor too (to the window's left edge), its middle kept on the half of the window the editor leaves free. */}
           <div
             ref={viewportRef}
-            className={`absolute inset-0 overflow-hidden md:right-auto md:transition-[left,width] md:duration-500 md:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${editing ? "md:-left-full md:w-[300%]" : "md:left-0 md:w-full"}`}
+            // Half the window wider while the editor is there or sliding (the picture keeps its size), and sliding with the section, half as far the other way.
+            className={`absolute inset-0 overflow-hidden md:right-auto motion-reduce:animate-none ${roomy ? "md:-left-[50vw] md:w-[150vw] md:animate-slide-from-right-quarter" : wide ? `md:-left-[25vw] md:w-[150vw] ${editing ? "" : "md:animate-slide-from-left-quarter"}` : "md:left-0 md:w-full"}`}
           />
 
           {/* The garment, as a magazine would title it: beside the mannequin, where the window is wide enough (the
@@ -1629,8 +1649,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
           {ready && !assistantOpen && (
             <div
               ref={sheetRef}
-              aria-hidden={editing}
-              className={`pointer-events-none absolute right-10 top-1/2 hidden w-72 -translate-y-1/2 transition-opacity motion-reduce:transition-none min-[56rem]:block ${editing ? "opacity-0 duration-200" : "opacity-100 delay-300 duration-500"}`}
+              aria-hidden={editing || roomy}
+              className={`pointer-events-none absolute right-10 top-1/2 hidden w-72 -translate-y-1/2 transition-opacity motion-reduce:transition-none min-[56rem]:block ${editing || roomy ? "opacity-0 duration-200" : "opacity-100 delay-300 duration-500"}`}
             >
               {sheetContent}
             </div>
@@ -1728,7 +1748,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       {/* --------------------------------------------------------- Panel */}
       {/* Desktop: a card always open on the left, the window's whole height — under the top bar, half the window wide, while the pattern is edited in 2D (the island would cover it); phone: under the 3D view. */}
       <aside
-        className={`flex min-h-0 flex-1 flex-col border-line bg-panel md:absolute md:bottom-6 md:left-6 md:z-10 md:flex-none md:overflow-hidden md:rounded-3xl md:border md:shadow-sm md:transition-[top,width] md:duration-500 md:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${editing ? "md:top-[104px] md:w-[calc(50%-36px)]" : "md:top-6 md:w-[360px]"}`}
+        className={`flex min-h-0 flex-1 flex-col border-line bg-panel md:absolute md:bottom-6 md:left-6 md:z-10 md:flex-none md:overflow-hidden md:rounded-3xl md:border md:shadow-sm md:transition-[top,width] md:duration-500 md:ease-[cubic-bezier(0.45,0,0.2,1)] motion-reduce:transition-none ${roomy ? "md:top-[104px] md:w-[calc(50%-36px)]" : "md:top-6 md:w-[360px]"}`}
         aria-label={t.workshop}
       >
         {/* The tab and, in its place, the textile picker while a textile is chosen, or the 2D editor while the pattern is edited. */}

@@ -34,3 +34,29 @@ body {
     cursor: pointer;
   }
 }
+
+/*
+ * The 3D view sliding aside for the 2D editor, and back (components/Studio.tsx): moved by a
+ * transform, which the compositor plays on its own — a change of `left` waited for the page,
+ * busy putting the editor in, and the view jumped. Each starts from where the view was, its
+ * offsets told in parts of the window, and ends where its layout now puts it. In the theme:
+ * keyframes outside it are left out of the built stylesheet.
+ */
+@theme {
+  --animate-slide-from-left-half: slide-from-left-half 500ms cubic-bezier(0.45, 0, 0.2, 1);
+  --animate-slide-from-right-half: slide-from-right-half 500ms cubic-bezier(0.45, 0, 0.2, 1);
+  --animate-slide-from-left-quarter: slide-from-left-quarter 500ms cubic-bezier(0.45, 0, 0.2, 1);
+  --animate-slide-from-right-quarter: slide-from-right-quarter 500ms cubic-bezier(0.45, 0, 0.2, 1);
+  @keyframes slide-from-left-half {
+    from { transform: translateX(-50vw); }
+  }
+  @keyframes slide-from-right-half {
+    from { transform: translateX(50vw); }
+  }
+  @keyframes slide-from-left-quarter {
+    from { transform: translateX(-25vw); }
+  }
+  @keyframes slide-from-right-quarter {
+    from { transform: translateX(25vw); }
+  }
+}

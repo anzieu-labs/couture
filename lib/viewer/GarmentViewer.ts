@@ -1188,6 +1188,9 @@ export class GarmentViewer {
     this.camera.fov = shape < 0.8 ? 38 : 28;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+    // Drawn again at once: a canvas given another size is blank until it is, and the next frame
+    // may be a while (the page busy): the view flashed empty.
+    this.renderer.render(this.scene, this.camera);
   }
 
   private setupStudio() {
