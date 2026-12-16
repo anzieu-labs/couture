@@ -67,6 +67,54 @@ function sewn(path: Pt[]): Pt[] {
   return [...tieIn, ...clean.slice(1, -1), ...tieOff];
 }
 
+/** A jump within a colour: from where the needle leaves (`from`) to where it lands (0.1 mm, as the design's stitches). */
+export type Jump = { from: { x: number; y: number }; to: { x: number; y: number } };
+
+/**
+ * The jumps within a colour: each a thread the machine carries from one path to the next, to snip by hand when it
+ * cannot trim mid-colour — the summary's jumps, one by one.
+ */
+export function jumpsOf(design: Design): Jump[] {
+  const out: Jump[] = [];
+  design.stitches.forEach((st, i) => {
+    const trim = design.stitches[i - 1];
+    if (st.cmd === "jump" && trim?.cmd === "trim") out.push({ from: { x: trim.x, y: trim.y }, to: { x: st.x, y: st.y } });
+  });
+  return out;
+}
+
+/**
+ * Jumps on a preview (positions already in pixels): the thread carried across, in red, `width` pixels wide, and a red
+ * dot ringed in white, `r` pixels across its middle, where the needle lands.
+ */
+export function drawJumps(ctx: CanvasRenderingContext2D, jumps: Jump[], r: number, width: number) {
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (const { from, to } of jumps) {
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+  }
+  // Edged in white, to be seen on red thread or fabric too.
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = width + Math.max(1, width * 0.6);
+  ctx.stroke();
+  ctx.strokeStyle = JUMP_COLOR;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.fillStyle = JUMP_COLOR;
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = Math.max(1, r * 0.35);
+  for (const { to } of jumps) {
+    ctx.beginPath();
+    ctx.arc(to.x, to.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
+/** The colour of a jump's mark, on the previews and their legend. */
+export const JUMP_COLOR = "#e0312b";
+
 export interface Summary {
   widthMm: number;
   heightMm: number;
@@ -88,17 +136,20 @@ export function designOf(plan: Plan, name: string, threads: ThreadColor[], hoop:
   let jumps = 0, count = 0;
   plan.layers.forEach((layer, li) => {
     if (li > 0) {
-      const last = stitches[stitches.length - 1];
+      // (At the centre when nothing was sewn yet: a first colour whose paths were all too small. The change is kept,
+      // so that each colour's stitches stay with its thread.)
+      const last = stitches[stitches.length - 1] ?? { x: 0, y: 0 };
       stitches.push({ x: last.x, y: last.y, cmd: "color" });
     }
-    layer.paths.forEach((path, pi) => {
+    layer.paths.forEach((path) => {
       const pts = sewn(path).map(at);
       if (pts.length < 2) return;
       if (stitches.length && stitches[stitches.length - 1].cmd === "stitch") {
         const last = stitches[stitches.length - 1];
         stitches.push({ x: last.x, y: last.y, cmd: "trim" });
+        // A jump within the colour, after a trim: a thread to snip (jumpsOf finds each).
+        jumps++;
       }
-      if (pi > 0) jumps++;
       stitches.push({ ...pts[0], cmd: "jump" });
       for (const p of pts) stitches.push({ ...p, cmd: "stitch" });
       count += pts.length;

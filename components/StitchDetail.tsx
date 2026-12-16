@@ -1,18 +1,19 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { messages } from "@/lib/i18n";
 import type { Hoop } from "@/lib/embroidery/machines";
 import type { Design } from "@/lib/embroidery/pes";
+import { drawJumps, JUMP_COLOR, jumpsOf } from "@/lib/embroidery/plan";
 import { hexRgb, rgbHex, type ThreadColor } from "@/lib/embroidery/threads";
 import { useT } from "./hooks/useT";
 
 const T = messages({
-  fr: { title: "Broderie en détail", close: "Fermer", zoomIn: "Zoomer", zoomOut: "Dézoomer", fit: "Tout voir", hint: "Molette ou pincement pour zoomer, glisser pour se déplacer." },
-  en: { title: "Embroidery in detail", close: "Close", zoomIn: "Zoom in", zoomOut: "Zoom out", fit: "Show all", hint: "Scroll or pinch to zoom, drag to move around." },
-  es: { title: "Bordado en detalle", close: "Cerrar", zoomIn: "Acercar", zoomOut: "Alejar", fit: "Ver todo", hint: "Rueda o pellizco para acercar, arrastra para moverte." },
-  de: { title: "Stickerei im Detail", close: "Schließen", zoomIn: "Vergrößern", zoomOut: "Verkleinern", fit: "Alles zeigen", hint: "Mausrad oder Pinch zum Zoomen, ziehen zum Verschieben." },
+  fr: { title: "Broderie en détail", close: "Fermer", zoomIn: "Zoomer", zoomOut: "Dézoomer", fit: "Tout voir", hint: "Molette ou pincement pour zoomer, glisser pour se déplacer.", jumpLegend: "Saut : fil à couper" },
+  en: { title: "Embroidery in detail", close: "Close", zoomIn: "Zoom in", zoomOut: "Zoom out", fit: "Show all", hint: "Scroll or pinch to zoom, drag to move around.", jumpLegend: "Jump: thread to trim" },
+  es: { title: "Bordado en detalle", close: "Cerrar", zoomIn: "Acercar", zoomOut: "Alejar", fit: "Ver todo", hint: "Rueda o pellizco para acercar, arrastra para moverte.", jumpLegend: "Salto: hilo que cortar" },
+  de: { title: "Stickerei im Detail", close: "Schließen", zoomIn: "Vergrößern", zoomOut: "Verkleinern", fit: "Alles zeigen", hint: "Mausrad oder Pinch zum Zoomen, ziehen zum Verschieben.", jumpLegend: "Sprung: Faden abschneiden" },
 });
 
 /** A 40 wt thread lying on the fabric (mm). */
@@ -42,6 +43,25 @@ function segmentsOf(design: Design): Segment[] {
   return out;
 }
 
+/** What a preview's red threads and dots are, small, over the preview: a switch that shows or hides them. */
+export function JumpLegend({ on, onChange, className = "" }: { on: boolean; onChange: (on: boolean) => void; className?: string }) {
+  const t = useT(T);
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={(e) => {
+        e.stopPropagation();
+        onChange(!on);
+      }}
+      className={`pointer-events-auto flex items-center gap-1.5 rounded-full bg-white/85 px-2.5 py-1 text-[11px] text-ink shadow-sm transition-opacity hover:bg-white ${on ? "" : "opacity-60"} ${className}`}
+    >
+      <span className="size-2 rounded-full" style={on ? { background: JUMP_COLOR, boxShadow: "0 0 0 1px #fff" } : { boxShadow: `inset 0 0 0 1.5px ${JUMP_COLOR}` }} aria-hidden />
+      <span className={on ? "" : "line-through"}>{t.jumpLegend}</span>
+    </button>
+  );
+}
+
 const mix = (rgb: [number, number, number], to: number, t: number) => rgbHex(rgb.map((c) => Math.round(c + (to - c) * t)) as [number, number, number]);
 
 /**
@@ -56,6 +76,8 @@ export function StitchDetail({
   fabric,
   hoop,
   picture,
+  showJumps,
+  onShowJumps,
   onClose,
 }: {
   design: Design;
@@ -65,11 +87,15 @@ export function StitchDetail({
   hoop: Hoop;
   /** The image under the stitches, faint, when it is shown (mm). */
   picture: { bitmap: ImageBitmap; w: number; h: number } | null;
+  /** The jumps drawn (their threads in red, a dot where each lands), and the switch that shows or hides them. */
+  showJumps: boolean;
+  onShowJumps: (on: boolean) => void;
   onClose: () => void;
 }) {
   const t = useT(T);
   const ref = useRef<HTMLCanvasElement>(null);
   const segments = useRef<Segment[]>([]);
+  const jumps = useMemo(() => jumpsOf(design), [design]);
   const bounds = useRef({ x0: 0, y0: 0, x1: 1, y1: 1 });
   // The view: pixels a mm, and the mm shown at the canvas's centre.
   const [view, setView] = useState<{ k: number; cx: number; cy: number } | null>(null);
@@ -252,6 +278,14 @@ export function StitchDetail({
           ctx.fill();
         }
       }
+      // Each jump: its thread in red, to be cut, and a red dot where the needle lands (over everything, never hiding much).
+      if (showJumps)
+        drawJumps(
+          ctx,
+          jumps.map(({ from, to }) => ({ from: { x: X(from.x / 10), y: Y(from.y / 10) }, to: { x: X(to.x / 10), y: Y(to.y / 10) } })),
+          Math.min(10 * dpr, Math.max(4 * dpr, 0.35 * k)),
+          Math.min(4 * dpr, Math.max(1.5 * dpr, w * 0.5)),
+        );
     };
     // Once a frame at most, however fast the view moves.
     const later = () => {
@@ -265,7 +299,7 @@ export function StitchDetail({
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [view, design, threads, fabric, hoop, picture]);
+  }, [view, design, jumps, showJumps, threads, fabric, hoop, picture]);
 
   // Zoomed around a point of the canvas (CSS px), by a factor.
   const zoomAt = (px: number, py: number, factor: number) =>
@@ -358,7 +392,10 @@ export function StitchDetail({
             </svg>
           </button>
         </div>
-        <p className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-white/85 px-3 py-1 text-[11px] text-ink">{t.hint}</p>
+        <div className="pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1.5">
+          {jumps.length > 0 && <JumpLegend on={showJumps} onChange={onShowJumps} />}
+          <p className="rounded-full bg-white/85 px-3 py-1 text-[11px] text-ink">{t.hint}</p>
+        </div>
       </div>
     </div>,
     document.body,

@@ -7,7 +7,7 @@ import type { DigitizeRequest, DigitizeResponse } from "@/lib/embroidery/digitiz
 import { FORMATS, writeDesign, type FormatId } from "@/lib/embroidery/formats";
 import { DEFAULT_MACHINE, hoopName, machineById, MACHINES, maxSize, transferOf, type Hoop } from "@/lib/embroidery/machines";
 import { pecName, type Design } from "@/lib/embroidery/pes";
-import { designOf } from "@/lib/embroidery/plan";
+import { designOf, drawJumps, jumpsOf } from "@/lib/embroidery/plan";
 import { hexRgb, PALETTES, rgbHex, type ThreadColor } from "@/lib/embroidery/threads";
 import type { EmbroideryPlacement } from "@/lib/viewer/EmbroideryDecal";
 import type { GarmentViewer } from "@/lib/viewer/GarmentViewer";
@@ -19,7 +19,7 @@ import { embroideryImageUrl, onEmbroideryRequest, useMyEmbroideries, type MyEmbr
 import type { ProjectEmbroidery } from "./hooks/useMyProjects";
 import { useLanguage } from "./hooks/useT";
 import { RangeField } from "./RangeField";
-import { StitchDetail } from "./StitchDetail";
+import { JumpLegend, StitchDetail } from "./StitchDetail";
 import { Section } from "./Section";
 import { Gloss, GlossaryScopeProvider } from "./Term";
 
@@ -432,6 +432,8 @@ export function EmbroideryPanel({
   // Threads chosen by hand, by colour (layer) index; the others are the nearest to the image's colour.
   const [chosen, setChosen] = useState<Record<number, ThreadColor>>({});
   const [showImage, setShowImage] = useState(false);
+  // The jumps shown on the previews (their threads in red, a dot where each lands): the legend switches them.
+  const [showJumps, setShowJumps] = useState(true);
   const [large, setLarge] = useState(false);
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
 
@@ -805,9 +807,12 @@ export function EmbroideryPanel({
       {picture && dims && (
         <>
           <Section title={t.preview} aside={busy ? t.computing : summary ? `${fmt(summary.widthMm)} × ${fmt(summary.heightMm)} mm` : undefined}>
-            <button type="button" onClick={() => setLarge(true)} disabled={!built?.design} className="block w-full enabled:cursor-zoom-in" title={t.enlarge}>
-              <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} fabric={fabric} className="aspect-square w-full rounded-xl ring-1 ring-line" />
-            </button>
+            <div className="relative">
+              <button type="button" onClick={() => setLarge(true)} disabled={!built?.design} className="block w-full enabled:cursor-zoom-in" title={t.enlarge}>
+                <StitchPreview design={built?.design ?? null} threads={threads} hoop={hoop} picture={showImage ? picture : null} dims={dims} fabric={fabric} showJumps={showJumps} className="aspect-square w-full rounded-xl ring-1 ring-line" />
+              </button>
+              {!!summary?.jumps && <JumpLegend on={showJumps} onChange={setShowJumps} className="absolute bottom-2 left-2" />}
+            </div>
             <label className="mt-2 flex items-center gap-2 text-xs">
               <input type="checkbox" checked={showImage} onChange={(e) => setShowImage(e.target.checked)} className="accent-ink" />
               {t.overlay}
@@ -1064,6 +1069,8 @@ export function EmbroideryPanel({
           fabric={fabric}
           hoop={hoop}
           picture={showImage && picture ? { bitmap: picture.bitmap, w: dims.w, h: dims.h } : null}
+          showJumps={showJumps}
+          onShowJumps={setShowJumps}
           onClose={() => setLarge(false)}
         />
       )}
@@ -1086,6 +1093,7 @@ function StitchPreview({
   picture,
   dims,
   fabric,
+  showJumps,
   className,
 }: {
   design: Design | null;
@@ -1094,9 +1102,12 @@ function StitchPreview({
   picture: Picture | null;
   dims: { w: number; h: number };
   fabric: string;
+  /** The jumps drawn: their threads in red, a dot where each lands. */
+  showJumps: boolean;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const jumps = useMemo(() => (design ? jumpsOf(design) : []), [design]);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -1167,6 +1178,14 @@ function StitchPreview({
           }
         }
         ctx.stroke();
+        // Each jump: its thread in red, to be cut, and a red dot where the needle lands.
+        if (showJumps)
+          drawJumps(
+            ctx,
+            jumps.map(({ from, to }) => ({ from: { x: from.x * s, y: from.y * s }, to: { x: to.x * s, y: to.y * s } })),
+            Math.max(2.5 * devicePixelRatio, 0.5 * k),
+            Math.max(1, THREAD_MM * k),
+          );
       }
       ctx.restore();
     };
@@ -1174,6 +1193,6 @@ function StitchPreview({
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [design, threads, hoop, picture, dims, fabric]);
+  }, [design, jumps, showJumps, threads, hoop, picture, dims, fabric]);
   return <canvas ref={ref} className={className} />;
 }
