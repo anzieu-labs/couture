@@ -20,10 +20,15 @@ Mesures, pour chacun :
 - plus grand trou : la plus grande plage d'encre laissée nue (mm²) ;
 - hors motif : fil posé hors de l'encre (en part de l'encre : la compensation de traction et l'anticrénelage en
   comptent une partie, c'est un repère relatif) ;
-- point le plus long (7 mm au plus), points de moins de 0,3 mm, temps.
+- point le plus long (7 mm au plus), points de moins de 0,3 mm ;
+- liaisons dessus : longueur des points de liaison posés par-dessus du déjà brodé (ils se voient). La numérisation
+  préfère un saut (arrêt et reprise du fil) à une liaison de plus de 1,5 mm sur du fini : une hausse des sauts face à
+  une ancienne référence peut être voulue, une hausse de ce chiffre ne l'est pas ;
+- temps.
 
 `--check` échoue si : couverture en baisse de plus d'un point, trou plus grand (de moitié, et d'au moins 0,5 mm²),
-plus de sauts, plus de 2 points de fil hors motif, 25 % de points en plus, ou un point de plus de 7 mm.
+plus de sauts, plus de 2 points de fil hors motif, 25 % de liaisons dessus en plus (et 2 mm), 25 % de points en plus,
+ou un point de plus de 7 mm.
 
 ## Formats de fichier (`npm run embroidery:sample`)
 

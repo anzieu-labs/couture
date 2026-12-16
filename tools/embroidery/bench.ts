@@ -1,7 +1,8 @@
 // The embroidery digitizer's regression bench: a set of reference designs (lettering in six typefaces, crossed and
 // ringed strokes, letters on an underline, a multicolour card), each digitized and measured — stitches, jumps
 // (threads to snip on a machine that does not trim mid-colour), how much of the image the stitches cover, the
-// largest hole left, stitches out of the image, stitches too long or too short, time.
+// largest hole left, stitches out of the image, stitches too long or too short, running stitches laid over finished
+// work (they show on top: the digitizer would rather jump), time.
 //   npm run embroidery:bench            the table
 //   npm run embroidery:bench -- --check against tools/embroidery/reference.json: fails on a regression
 //   npm run embroidery:bench -- --update writes the reference (after a change judged good)
@@ -94,6 +95,8 @@ interface Result {
   longest: number;
   /** Stitches shorter than 0.3 mm (a machine sews into the same hole). */
   tiny: number;
+  /** Running stitches between two pieces laid over finished work (mm): they show on top. */
+  shown: number;
   ms: number;
 }
 
@@ -159,7 +162,7 @@ function run(img: Image): Result {
     longest = Math.max(longest, d);
     if (d > 0 && d < 0.3) tiny++;
   }
-  return { stitches: summary.stitches, jumps: summary.jumps, ...measure(img, plan), longest, tiny, ms };
+  return { stitches: summary.stitches, jumps: summary.jumps, ...measure(img, plan), longest, tiny, shown: plan.shownMm ?? 0, ms };
 }
 
 const results: Record<string, Result> = {};
@@ -171,6 +174,7 @@ const round = (r: Result) => ({
   hole: +r.hole.toFixed(2),
   spill: +r.spill.toFixed(1),
   longest: +r.longest.toFixed(1),
+  shown: +r.shown.toFixed(1),
   ms: Math.round(r.ms),
 });
 const refPath = join(here, "reference.json");
@@ -194,6 +198,7 @@ const rows = Object.entries(results).map(([name, r]) => {
     "hors motif %": `${r.spill.toFixed(1)}${d("spill", 1)}`,
     "point max mm": r.longest.toFixed(1),
     "points < 0,3": r.tiny,
+    "liaisons dessus mm": `${r.shown.toFixed(1)}${ref?.shown !== undefined ? d("shown", 1) : ""}`,
     ms: Math.round(r.ms),
   };
 });
@@ -218,6 +223,8 @@ if (process.argv.includes("--check")) {
     if (r.hole > Math.max(0.5, ref.hole * 1.5)) problems.push(`${name} : trou de ${r.hole.toFixed(2)} mm² (référence ${ref.hole})`);
     if (r.jumps > ref.jumps) problems.push(`${name} : ${r.jumps} sauts (référence ${ref.jumps})`);
     if (r.spill > ref.spill + 2) problems.push(`${name} : ${r.spill.toFixed(1)} % de fil hors motif (référence ${ref.spill} %)`);
+    if (r.tiny > ref.tiny + 10) problems.push(`${name} : ${r.tiny} points de moins de 0,3 mm (référence ${ref.tiny})`);
+    if (ref.shown !== undefined && r.shown > ref.shown * 1.25 + 2) problems.push(`${name} : ${r.shown.toFixed(1)} mm de liaisons par-dessus le brodé (référence ${ref.shown})`);
     if (r.stitches > ref.stitches * 1.25) problems.push(`${name} : ${r.stitches} points (référence ${ref.stitches})`);
   }
   if (problems.length) {

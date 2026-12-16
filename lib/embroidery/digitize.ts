@@ -75,6 +75,8 @@ export interface Plan {
   widthMm: number;
   heightMm: number;
   layers: Layer[];
+  /** Running stitches laid over finished work between two pieces (mm, all colours): what shows on top. */
+  shownMm?: number;
 }
 
 // ------------------------------------------------------------------ colours
@@ -522,9 +524,76 @@ function travel(a: Pt, b: Pt, step: number): Pt[] {
   return Array.from({ length: n }, (_, i) => [a[0] + ((b[0] - a[0]) * (i + 1)) / n, a[1] + ((b[1] - a[1]) * (i + 1)) / n] as Pt);
 }
 
+/** How a run between two pieces lies over each pixel of the patch: what it costs to cross it. */
+export interface Ground {
+  /** Thread still to be sewn there (a satin, a fill to come): a run there is hidden under it. */
+  hidden: (i: number) => boolean;
+  /**
+   * How much a run shows there: 0 under what is still to sew; 1 over finished work, where it lies on top; a quarter
+   * along the patch's outermost pixels, where it lies in the edge's needle holes, and on the bare slivers nothing covers.
+   */
+  shows: (i: number) => number;
+}
+
+/** The weight of a pixel crossed by a run: under what is still to come it costs nothing more than its length; over finished work, a lot. */
+const HIDDEN = 1, EDGE = 6, ON_TOP = 40;
+/** How much a run along a finished edge shows, against one over finished work. */
+const EDGE_SHOWS = 1 / 4;
+
+/** A min-heap of pixel indices by cost. */
+class Heap {
+  private items: number[] = [];
+  private keys: number[] = [];
+  get size() {
+    return this.items.length;
+  }
+  push(item: number, key: number) {
+    const it = this.items, k = this.keys;
+    let i = it.length;
+    it.push(item);
+    k.push(key);
+    while (i > 0) {
+      const up = (i - 1) >> 1;
+      if (k[up] <= key) break;
+      it[i] = it[up];
+      k[i] = k[up];
+      i = up;
+    }
+    it[i] = item;
+    k[i] = key;
+  }
+  pop(): [number, number] {
+    const it = this.items, k = this.keys;
+    const top: [number, number] = [it[0], k[0]];
+    const item = it.pop()!, key = k.pop()!;
+    if (it.length) {
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i, mk = key;
+        if (l < it.length && k[l] < mk) {
+          m = l;
+          mk = k[l];
+        }
+        if (r < it.length && k[r] < mk) m = r;
+        if (m === i) break;
+        it[i] = it[m];
+        k[i] = k[m];
+        i = m;
+      }
+      it[i] = item;
+      k[i] = key;
+    }
+    return top;
+  }
+}
+
 /**
- * A way from a to b that stays inside the patch, as a few straight legs: the shortest path over
- * its pixels (8-connected), then pulled taut. Null when there is none.
+ * A way from a to b that stays inside the patch, as a few straight legs, and how much of it (mm)
+ * lies on top of finished work. As embroidery software lays its travel runs: under the satin and
+ * fill still to come where it can, else along bare ground (the patch's edge), over what is already
+ * sewn only as a last resort. The cheapest path over the patch's pixels (8-connected), then pulled
+ * taut without cutting over finished work. Null when there is none.
  */
 function routeInside(
   ids: Int32Array,
@@ -535,13 +604,22 @@ function routeInside(
   inside: (x: number, y: number) => boolean,
   a: Pt,
   b: Pt,
-  blocked?: Set<number>,
-): Pt[] | null {
-  if (blocked) {
-    const open = inside;
-    inside = (x, y) => open(x, y) && !blocked.has(Math.floor(y / pxMm) * w + Math.floor(x / pxMm));
-  }
-  if (lineInside(inside, a, b)) return [b];
+  ground: Ground,
+): { legs: Pt[]; onTop: number } | null {
+  const pixelOf = (x: number, y: number) => Math.floor(y / pxMm) * w + Math.floor(x / pxMm);
+  // A straight leg may cross what is hidden or bare, never what is finished.
+  const clear = (x: number, y: number) => inside(x, y) && ground.shows(pixelOf(x, y)) < 1;
+  /** How much of a straight leg (mm) lies on finished work. */
+  const topOf = (p: Pt, q: Pt) => {
+    const n = Math.ceil(len(p, q) / 0.2);
+    let on = 0;
+    for (let i = 1; i < n; i++) {
+      const t = i / n;
+      on += ground.shows(pixelOf(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t));
+    }
+    return n > 0 ? (on * len(p, q)) / n : 0;
+  };
+  if (lineInside(clear, a, b)) return { legs: [b], onTop: topOf(a, b) };
   const pixel = (p: Pt) => {
     const px = Math.floor(p[0] / pxMm), py = Math.floor(p[1] / pxMm);
     // Ends sewn a little past the edge (pull compensation): the nearest pixel of the patch.
@@ -555,16 +633,19 @@ function routeInside(
   };
   const from = pixel(a), to = pixel(b);
   if (from < 0 || to < 0) return null;
-  // The way crossing the fewest pixels already sewn (`blocked`), then the shortest (0-1 breadth-first search).
+  const weight = (j: number) => {
+    if (ground.hidden(j)) return HIDDEN;
+    const shows = ground.shows(j);
+    return shows >= 1 ? ON_TOP : EDGE;
+  };
   const prev = new Map<number, number>([[from, -1]]);
   const cost = new Map<number, number>([[from, 0]]);
-  const deque: number[] = [from];
-  let head = 0;
-  const front: number[] = [];
-  while (front.length || head < deque.length) {
-    const i = front.length ? front.pop()! : deque[head++];
+  const heap = new Heap();
+  heap.push(from, 0);
+  while (heap.size) {
+    const [i, c] = heap.pop();
     if (i === to) break;
-    const c = cost.get(i)!;
+    if (c > cost.get(i)!) continue;
     const x = i % w, y = (i - x) / w;
     for (let dy = -1; dy <= 1; dy++)
       for (let dx = -1; dx <= 1; dx++) {
@@ -572,12 +653,11 @@ function routeInside(
         if ((!dx && !dy) || xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
         const j = yy * w + xx;
         if (ids[j] !== id) continue;
-        const step = blocked?.has(j) && j !== to ? 1 : 0;
-        if (cost.has(j) && cost.get(j)! <= c + step) continue;
-        cost.set(j, c + step);
+        const cj = c + (dx && dy ? Math.SQRT2 : 1) * (j === to ? HIDDEN : weight(j));
+        if (cost.has(j) && cost.get(j)! <= cj) continue;
+        cost.set(j, cj);
         prev.set(j, i);
-        if (step) deque.push(j);
-        else front.push(j);
+        heap.push(j, cj);
       }
   }
   if (!prev.has(to)) return null;
@@ -594,7 +674,7 @@ function routeInside(
   while (k < cells.length - 1) {
     let far = k + 1;
     for (let j = cells.length - 1; j > far; j--)
-      if (lineInside(inside, here, cells[j])) {
+      if (lineInside(clear, here, cells[j])) {
         far = j;
         break;
       }
@@ -602,7 +682,23 @@ function routeInside(
     legs.push(here);
     k = far;
   }
-  return legs;
+  // Over finished work the legs go pixel by pixel: a point less than a stitch away is skipped when the shortcut
+  // stays in the patch and shows no more than the way round it, so that no stitch is a needle's width long.
+  const kept: Pt[] = [];
+  let last = a;
+  legs.forEach((p, i) => {
+    const after = legs[i + 1];
+    const skip =
+      after && len(last, p) < 1 && lineInside(inside, last, after) && topOf(last, after) <= topOf(last, p) + topOf(p, after) + 0.05;
+    if (!skip) {
+      kept.push(p);
+      last = p;
+    }
+  });
+  // What shows, measured on the stitches as laid.
+  let onTop = 0;
+  kept.reduce((p, q) => ((onTop += topOf(p, q)), q), a);
+  return { legs: kept, onTop };
 }
 
 // ------------------------------------------------------------------ satin along the strokes
@@ -1004,14 +1100,56 @@ function satinStroke(
     /** The top stitches, edge to edge (mm). */
     rows: top,
     ends: [full[0], full[full.length - 1]] as Pt[],
-    /** Sewn from the end nearest `from`: the run there and back as underlay and padding, then the satin. */
-    stitch(from: Pt | null): Pt[] {
+    /**
+     * Sewn from the end nearest `from`: the run there and back as underlay and padding, then the satin.
+     * Where an end of it runs into a stroke already sewn (`done`: a point lies on finished satin), its rows
+     * stop a little way in rather than pile a second column on the first: the lump a junction makes. `ahead`:
+     * whether something else still to sew lies near a point.
+     */
+    stitch(from: Pt | null, done?: (p: Pt) => boolean, ahead?: (p: Pt) => boolean): Pt[] {
+      // How far along the middle line (mm) the rows kept start and stop.
+      let lo = -Infinity, hi = Infinity;
+      if (done && !stroke.closed) {
+        const onDone = ([a, b]: [Pt, Pt]) => [0.1, 0.3, 0.5, 0.7, 0.9].every((t) => done([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]));
+        let first = 0, last = top.length - 1;
+        while (first <= last && onDone(top[first])) first++;
+        while (last >= first && onDone(top[last])) last--;
+        // A whole column over finished work (a stroke inside another): sewn whole, as it was.
+        if (first <= last) {
+          // A few rows into the finished one are kept, so that the two hold together with no gap.
+          first = Math.max(0, first - OVERLAP_ROWS);
+          last = Math.min(top.length - 1, last + OVERLAP_ROWS);
+          if (first > 0) lo = topRows.at[first] * o.spacing;
+          if (last < top.length - 1) hi = topRows.at[last] * o.spacing;
+        }
+      }
+      const within = (d: number) => d >= lo - 0.01 && d <= hi + 0.01;
+      const keep = (r: { rows: [Pt, Pt][]; at: number[]; middle: Pt[] }, step: number) => {
+        const idx = r.at.map((a, i) => (within(a * step) ? i : -1)).filter((i) => i >= 0);
+        return { rows: idx.map((i) => r.rows[i]), at: idx.map((i) => r.at[i]), middle: r.middle };
+      };
+      // The run's points lie every 2 mm along the line, its last one at the line's end.
+      const fullLength = full.reduce((m, p, i) => (i ? m + len(full[i - 1], p) : 0), 0);
+      const runKept = run.filter((_, i) => within(i === run.length - 1 ? fullLength : i * 2));
       const forward = !from || len(from, full[0]) <= len(from, full[full.length - 1]);
       const fwd = <T,>(xs: T[]) => (forward ? xs : [...xs].reverse());
+      const topKept = keep(topRows, o.spacing);
+      const padKept = pad ? keep(pad, 1) : null;
+      // A stroke whose far end leads nowhere still to sew, entered where something still is (the arm of an E, the leg
+      // of a K, a letter hanging from an underline): sewn out and back, so that the needle ends where it came in, next
+      // to what is left, not stranded at the tip with finished satin all around. Its underlay then walks out along one
+      // edge and back along the other.
+      const [entry, exit] = forward ? [full[0], full[full.length - 1]] : [full[full.length - 1], full[0]];
+      const dead = !stroke.closed && !!ahead && !ahead(exit) && ahead(entry);
+      if (dead && o.underlay && padKept?.rows.length && topKept.rows.length > 2) {
+        const edge = (t: number) => resample(topKept.rows.map(([a, b]) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] as Pt), 2);
+        // Out along one edge and back along the other, the padding out, the satin back.
+        return [...fwd(edge(0.25)), ...fwd(edge(0.75)).reverse(), ...fwd(zigzag(padKept)), ...fwd(zigzag(topKept)).reverse()];
+      }
       const layers: Pt[][] = [];
-      if (o.underlay) layers.push(run);
-      if (pad?.rows.length) layers.push(zigzag(pad));
-      layers.push(zigzag(topRows));
+      if (o.underlay && runKept.length > 1) layers.push(runKept);
+      if (padKept?.rows.length) layers.push(zigzag(padKept));
+      layers.push(zigzag(topKept));
       // The first layer from the end nearest the needle, each next one back the other way: the satin starts where the last ended.
       const out: Pt[] = [];
       let dir = true;
@@ -1022,6 +1160,89 @@ function satinStroke(
       return out;
     },
   };
+}
+
+/** Rows of a satin kept over the stroke it runs into (about 0.7 mm at the usual density): they tie the two together. */
+const OVERLAP_ROWS = 2;
+
+/**
+ * Of a run between two pieces, how much (mm) may lie over finished work: a stitch or two out of the last piece's edge,
+ * sunk in it. Longer, the thread is tied off and the needle jumps. A run along an edge or bare ground counts a quarter
+ * of its length: up to about 6 mm, not a whole outline traced in thread.
+ */
+const MAX_ON_TOP = 1.5;
+
+/** How many of the pieces nearest the needle are tried for a hidden run before it jumps to the nearest. */
+const CANDIDATES = 4;
+
+/**
+ * The satin strokes of a patch in the order embroiderers sew joined strokes: a walk from the trunk (the stroke most
+ * others hang on), each stroke sewn only once the strokes that hang on it are (an arm before the stem it springs from, the
+ * letters before the underline that joins them). The needle then reaches each next stroke by a run laid under a
+ * stroke still to sew, and sews each one on its way back: no run crosses finished satin, no stroke leaves it stranded.
+ * Two strokes hang together where their stitches meet.
+ */
+function branchesFirst<P extends { ends: Pt[] }>(strokes: P[], cover: Map<P, number[]>, at: Pt | null, w: number, pxMm: number): P[] {
+  const n = strokes.length;
+  const owners = new Map<number, number[]>();
+  strokes.forEach((s, k) => {
+    for (const i of cover.get(s) ?? []) {
+      const o = owners.get(i);
+      if (!o) owners.set(i, [k]);
+      else if (o[o.length - 1] !== k) o.push(k);
+    }
+  });
+  // Which strokes meet: they share pixels.
+  const near: number[][] = strokes.map(() => []);
+  owners.forEach((o) => {
+    for (let a = 0; a < o.length; a++)
+      for (let b = a + 1; b < o.length; b++) {
+        if (near[o[a]].includes(o[b])) continue;
+        near[o[a]].push(o[b]);
+        near[o[b]].push(o[a]);
+      }
+  });
+  const ends = (k: number) => strokes[k].ends;
+  const sets = strokes.map((st) => new Set(cover.get(st)));
+  /** How far (pixels, up to 15) a point is from what stroke k covers. */
+  const reach = (k: number, p: Pt) => {
+    const px = Math.floor(p[0] / pxMm), py = Math.floor(p[1] / pxMm);
+    for (let r = 0; r <= 15; r++)
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++) {
+          const x = px + dx, y = py + dy;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) === r && x >= 0 && x < w && y >= 0 && sets[k].has(y * w + x)) return r;
+        }
+    return 16;
+  };
+  /** Where stroke b meets stroke a: b's end on a (the foot of an arm on its stem, wherever along the stem). */
+  const junction = (a: number, b: number): Pt => {
+    const [p, q] = ends(b);
+    return reach(a, p) <= reach(a, q) ? p : q;
+  };
+  const seen = new Uint8Array(n);
+  const order: P[] = [];
+  const visit = (k: number, from: Pt) => {
+    seen[k] = 1;
+    // The strokes hanging on this one, nearest where the needle came in first.
+    const kids = near[k].filter((c) => !seen[c]).sort((a, b) => len(junction(k, a), from) - len(junction(k, b), from));
+    for (const c of kids) if (!seen[c]) visit(c, junction(k, c));
+    order.push(strokes[k]);
+  };
+  // The walk starts from the trunk — the stroke most others hang on, then the longest —, sewn last: the needle comes
+  // to the patch by a jump anyway, and every branch is then reached under the trunk still to sew.
+  const size = (k: number) => cover.get(strokes[k])?.length ?? 0;
+  let from: Pt | null = at;
+  while (order.length < n) {
+    let root = -1;
+    for (let k = 0; k < n; k++) {
+      if (seen[k]) continue;
+      if (root < 0 || near[k].length > near[root].length || (near[k].length === near[root].length && size(k) > size(root))) root = k;
+    }
+    visit(root, from ?? ends(root)[0]);
+    from = order[order.length - 1].ends[0];
+  }
+  return order;
 }
 
 // ------------------------------------------------------------------ all of it
@@ -1053,6 +1274,8 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
   layers.sort((a, b) => b.area - a.area);
 
   let at: Pt | null = null;
+  // How many pieces still to sew cover each pixel (of the patch being sewn).
+  const future = new Uint16Array(w * h);
   for (const layer of layers) {
     if (!layer.regions.length) continue;
     const paths: Pt[][] = [];
@@ -1108,8 +1331,8 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
         }
       }
 
-      // What is sewn, in pieces each entered from its end nearest the needle.
-      type Piece = { ends: Pt[]; stitch: (from: Pt | null) => Pt[]; rows?: [Pt, Pt][] };
+      // What is sewn, in pieces each entered from its end nearest the needle, with the rows it lays (for what it covers).
+      type Piece = { ends: Pt[]; stitch: (from: Pt | null, done?: (p: Pt) => boolean, ahead?: (p: Pt) => boolean) => Pt[]; rows: [Pt, Pt][]; radius?: number; satin?: true };
       const passes: Piece[][] = [];
       const fill = (sections: Section[], a: number, length: number, rows: number, slivers: boolean): Piece[] =>
         sections
@@ -1117,8 +1340,10 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
           .filter((sec) => sec.length && (slivers || sec.reduce((m, r) => m + r.b - r.a, 0) * rows >= 0.3))
           .map((sec) => {
             const c = Math.cos(a), sn = Math.sin(a);
-            const ends = [sec[0], sec[sec.length - 1]].flatMap((r) => [r.a, r.b].map((u) => [u * c - r.v * sn, u * sn + r.v * c] as Pt));
-            return { ends, stitch: (from: Pt | null) => stitchSection(sec, a, length, from) };
+            const xy = (u: number, v: number): Pt => [u * c - v * sn, u * sn + v * c];
+            const ends = [sec[0], sec[sec.length - 1]].flatMap((r) => [xy(r.a, r.v), xy(r.b, r.v)]);
+            // Its rows cover the fabric between them too.
+            return { ends, rows: sec.map((r) => [xy(r.a, r.v), xy(r.b, r.v)] as [Pt, Pt]), radius: Math.max(0.2, rows / 2), stitch: (from: Pt | null) => stitchSection(sec, a, length, from) };
           });
       const filled = strokes.length ? rest : inside;
       if (filled) {
@@ -1131,53 +1356,101 @@ export function digitize(rgba: Uint8ClampedArray, o: DigitizeOptions): Plan {
       }
       if (strokes.length) passes.push(strokes);
 
-      let fresh = true; // a new patch: never sewn to from the last one, unless next to it
-      // The pixels its satin strokes have covered so far: a run between strokes keeps off them where it can.
-      const sewn = new Set<number>();
-      for (const pass of passes) {
-        const pending = [...pass];
-        while (pending.length) {
-          // The piece whose nearest end is nearest.
-          let si = 0;
-          if (at) {
-            let best = Infinity;
-            pending.forEach((piece, i) => {
-              for (const p of piece.ends) {
-                const d = len(p, at!);
-                if (d < best) {
-                  best = d;
-                  si = i;
-                }
-              }
-            });
-          }
-          const piece = pending.splice(si, 1)[0];
-          const pts = piece.stitch(at);
-          if (!pts.length) continue;
-          const start = pts[0];
-          // From one piece to the next of the same patch, a run inside it rather than a jump: many machines do not
-          // trim the thread mid-colour, and each jump is a thread to snip by hand.
-          // Through what is not sewn yet (the next strokes cover the run), and only else over satin already sewn.
-          const route =
-            at && path.length && len(at, start) >= 1 && !fresh
-              ? routeInside(ids, region.id, w, h, pxMm, inside, at, start, sewn)
-              : null;
-          if (at && path.length && (len(at, start) < 1 || route)) {
-            // Running stitches inside the patch, to where the next rows start: the fill covers them.
-            let from = at;
-            for (const leg of route ?? []) {
-              path.push(...travel(from, leg, 2.5));
-              from = leg;
+      // What each piece covers, and how many pieces still to sew cover each pixel: a run there is hidden under them.
+      const cover = new Map<Piece, number[]>();
+      for (const pass of passes)
+        for (const piece of pass) {
+          const px = [...covered(ids, w, h, region, pxMm, piece.rows, piece.radius ?? 0.2)];
+          cover.set(piece, px);
+          for (const i of px) future[i]++;
+        }
+      // What is sewn, and of it the satin: the top of the work, which only a satin over it would hide.
+      const sewn = new Set<number>(), satinDone = new Set<number>();
+      const hidden = (i: number) => future[i] > 0 && !satinDone.has(i);
+      const edge = (i: number) => {
+        const x = i % w;
+        return x === 0 || x === w - 1 || ids[i - 1] !== region.id || ids[i + 1] !== region.id || ids[i - w] !== region.id || ids[i + w] !== region.id;
+      };
+      // Bare ground inside the patch (a sliver nothing covers) shows a little, as an edge does.
+      const ground: Ground = { hidden, shows: (i) => (hidden(i) ? 0 : !sewn.has(i) || edge(i) ? EDGE_SHOWS : 1) };
+      const done = (p: Pt) => satinDone.has(Math.floor(p[1] / pxMm) * w + Math.floor(p[0] / pxMm));
+      /** Whether, near a point (about a column's half width), something still to sew other than `piece` lies. */
+      const aheadOf = (piece: Piece) => {
+        const own = new Set(cover.get(piece));
+        const r = Math.max(1, Math.round(1.5 / pxMm));
+        return (p: Pt) => {
+          const px = Math.floor(p[0] / pxMm), py = Math.floor(p[1] / pxMm);
+          for (let dy = -r; dy <= r; dy++)
+            for (let dx = -r; dx <= r; dx++) {
+              const x = px + dx, y = py + dy;
+              if (x < 0 || y < 0 || x >= w || y >= h) continue;
+              const i = y * w + x;
+              if (ids[i] === region.id && future[i] - (own.has(i) ? 1 : 0) > 0 && !satinDone.has(i)) return true;
             }
-            if (route) path.pop(); // the rows start there
-          } else {
-            if (path.length) paths.push(path);
-            path = [];
+          return false;
+        };
+      };
+
+      let fresh = true; // a new patch: never sewn to from the last one, unless next to it
+      for (const pass of passes) {
+        // The strokes in the order of a walk from the trunk, each sewn after those that hang on it.
+        const pending = pass[0]?.satin ? branchesFirst(pass, cover, at, w, pxMm) : [...pass];
+        while (pending.length) {
+          // A fill's sections: the nearest to the needle first (by their nearest end). Of the few nearest, the first
+          // the needle can reach by a run that does not show; when none, the nearest, after a jump. The strokes: in
+          // their order.
+          const near: { i: number; d: number }[] = pass[0]?.satin
+            ? [{ i: 0, d: 0 }]
+            : pending.map((piece, i) => ({ i, d: at ? Math.min(...piece.ends.map((p) => len(p, at!))) : 0 })).sort((p, q) => p.d - q.d);
+          type Next = { i: number; pts: Pt[]; route: ReturnType<typeof routeInside>; linked: boolean };
+          // Whether the needle can run on from where it is, or jumps anyway (a new patch, a new path).
+          const runs = !!at && !!path.length && !fresh;
+          let next: Next | null = null;
+          for (const { i } of near.slice(0, CANDIDATES)) {
+            const piece = pending[i];
+            const pts: Pt[] = piece.satin ? piece.stitch(at, done, aheadOf(piece)) : piece.stitch(at);
+            const start = pts[0];
+            // From one piece to the next of the same patch, a run inside it rather than a jump (the SE700 trims only
+            // at a colour change: each jump is a thread to snip by hand) — but only when the run is hidden under what
+            // is still to sew, or goes along bare ground. Over finished work it would lie on top and show: the thread
+            // is tied off and the needle jumps instead.
+            // Within a millimetre (even of a new patch): one stitch on, as from one row to the next.
+            const close: boolean = !!at && !!path.length && !!start && len(at, start) < 1;
+            const route: ReturnType<typeof routeInside> = runs && start && !close ? routeInside(ids, region.id, w, h, pxMm, inside, at!, start, ground) : null;
+            const linked: boolean = close || (!!route && route.onTop <= MAX_ON_TOP);
+            const here: Next = { i, pts, route, linked };
+            next ??= here;
+            if (linked) {
+              next = here;
+              break;
+            }
           }
-          path.push(...pts);
-          at = pts[pts.length - 1];
-          fresh = false;
-          if (piece.rows) for (const i of covered(ids, w, h, region, pxMm, piece.rows, 0.2)) sewn.add(i);
+          const piece = pending.splice(next!.i, 1)[0];
+          const mine = cover.get(piece)!;
+          const { pts, route, linked } = next! as Next;
+          if (pts.length) {
+            if (linked) {
+              // Running stitches inside the patch, to where the next rows start: what is sewn next covers them.
+              let from = at!;
+              plan.shownMm = (plan.shownMm ?? 0) + (route?.onTop ?? 0);
+              for (const leg of route?.legs ?? []) {
+                path.push(...travel(from, leg, 2.5));
+                from = leg;
+              }
+              if (route) path.pop(); // the rows start there
+            } else {
+              if (path.length) paths.push(path);
+              path = [];
+            }
+            path.push(...pts);
+            at = pts[pts.length - 1];
+            fresh = false;
+          }
+          for (const i of mine) {
+            future[i]--;
+            sewn.add(i);
+            if (piece.satin) satinDone.add(i);
+          }
         }
       }
     }
