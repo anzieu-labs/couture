@@ -1,5 +1,7 @@
 import type { SkinWeights } from "../avatar/anny";
 import type { TorsoFrame } from "../avatar/bodyMeasures";
+import type { DogScales } from "../avatar/dog/body";
+import type { DogMeasures } from "../avatar/dog/sizes";
 import type { Gait, Posture, Side } from "../avatar/motion";
 import type { Pattern } from "../pattern/types";
 import type { SdfGrid } from "../sim/bodySdf";
@@ -29,6 +31,11 @@ export interface DressRequest {
     rig: { labels: string[]; parents: number[] };
   };
   torso: TorsoFrame;
+  /**
+   * A dog's garment (pattern/types.ts onDog): the dog it is sewn on (lib/avatar/dog/body.ts),
+   * instead of the mannequin in `body` — which stays still meanwhile.
+   */
+  dog?: { measures: DogMeasures; scales: DogScales; positions: Float32Array; normals: Float32Array; indices: Uint32Array };
   cloth: Partial<ClothParams>;
   /** Motion to apply once the garment is sewn ("cpu" mode). */
   motion: MotionSettings;

@@ -3,9 +3,10 @@ import { Skeleton } from "../avatar/skeleton";
 import { meshPattern, type GarmentMesh } from "../pattern/mesh";
 import { BodySdf } from "../sim/bodySdf";
 import { buildClothModel, type ClothModel, type ClothParams, DEFAULT_CLOTH } from "../sim/model";
-import { standsAlone } from "../pattern/types";
+import { onDog, standsAlone } from "../pattern/types";
 import { orientAway, orientOutward } from "./orient";
-import { placeAlone, placeGarment, seatGarment } from "./place";
+import { placeAlone, placeBands, placeGarment, seatGarment } from "./place";
+import { placeOnDog } from "./placeDog";
 import type { DressRequest } from "./protocol";
 
 /**
@@ -161,11 +162,41 @@ function prepareAlone(req: Pick<DressRequest, "mode" | "pattern" | "torso" | "cl
   return { mesh, initial, sdf: noBody(), params, model: buildClothModel(mesh, initial, params) };
 }
 
-export function prepareGarment(req: Pick<DressRequest, "mode" | "pattern" | "body" | "torso" | "cloth">): PreparedGarment {
+/**
+ * A dog's garment (pattern/types.ts onDog): put on the dog and sewn on it, the dog standing
+ * still — the floor under its paws (y = 0 in its frame).
+ */
+function prepareOnDog(req: Pick<DressRequest, "mode" | "pattern" | "cloth" | "dog">, spacing: number, mesh: GarmentMesh): PreparedGarment {
+  const { mode, pattern, dog } = req;
+  if (!dog) throw new Error("Pas de chien pour ce vêtement.");
+  const initial = placeOnDog(mesh, { ...dog.measures, ...pattern.dog }, dog.scales);
+  placeBands(mesh, initial);
+  const { min, max, h } = collisionBox(initial, dog.positions, pattern.sim?.fallRoom ?? DEFAULT_FALL);
+  const sdf = new BodySdf(dog.positions, dog.normals, min, max, h, 0.05, undefined, undefined, [], dog.indices, (LARGEST_TRIANGLE * spacing) / 100);
+  orientOutward(mesh, initial, sdf);
+  const hints = pattern.sim ?? {};
+  const params: ClothParams = {
+    ...DEFAULT_CLOTH,
+    substeps: SUBSTEPS[mode],
+    selfInterval: SELF_INTERVAL[mode],
+    selfIntervalHeld: SELF_INTERVAL_HELD[mode],
+    selfLists: SELF_LISTS[mode],
+    skinGap: skinGapFor(spacing),
+    ...req.cloth,
+    ...(hints.damping !== undefined && { damping: hints.damping }),
+    ...(hints.duration !== undefined && { duration: hints.duration }),
+    ...(hints.settleTime !== undefined && { settleTime: hints.settleTime }),
+    floorY: 0,
+  };
+  return { mesh, initial, sdf, params, model: buildClothModel(mesh, initial, params) };
+}
+
+export function prepareGarment(req: Pick<DressRequest, "mode" | "pattern" | "body" | "torso" | "cloth" | "dog">): PreparedGarment {
   const { mode, pattern, body, torso } = req;
   const spacing = SPACING[mode] * (pattern.sim?.spacingScale ?? 1);
   const mesh = meshPattern(pattern, spacing);
   if (standsAlone(pattern.kind)) return prepareAlone(req, spacing, mesh);
+  if (onDog(pattern.kind)) return prepareOnDog(req, spacing, mesh);
   // Everything from here on is about the body as it stands: the garment is placed around it,
   // and collides with it.
   const skeleton = new Skeleton(body.rig.labels, body.rig.parents, body.joints, body.positions, body.skin);

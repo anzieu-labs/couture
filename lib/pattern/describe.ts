@@ -3,7 +3,7 @@ import { nearestEnds, validClasps } from "./clasp";
 import { polylineLength, resample, spline, type P2 } from "./curves";
 import { copyFree, draftFree, edgePoints, hoodPiece, isFlat, isHood, shapeOf, type FreeCurve, type FreePattern, type FreePiece, type FreeSeam } from "./free";
 import { garmentDef } from "./garments";
-import { NO_EDITS, type Belt, type BodyMeasures, type Clasp, type Zone } from "./types";
+import { NO_EDITS, type Belt, type BodyMeasures, type Clasp, type Zone, type HumanZone } from "./types";
 import { patternIssues } from "./validate";
 
 /**
@@ -37,7 +37,7 @@ export interface Sketch {
   pieces: {
     id: string;
     name: string;
-    zone: Zone;
+    zone: HumanZone;
     /** Corners, counter-clockwise (cm). */
     points: SketchPoint[];
     /** As many as points: edge i goes from point i to the next; `via`, the points it bends through. */
@@ -52,7 +52,7 @@ export interface Sketch {
 /** How long a description may be (characters): a garment, not a text to answer. */
 export const DESCRIPTION_MAX = 600;
 
-export const ZONE_IDS = ["front", "back", "armL", "armR", "hoodL", "hoodR", "capeFront", "capeBack", "legFrontL", "legFrontR", "legBackL", "legBackR"] as const satisfies readonly Zone[];
+export const ZONE_IDS = ["front", "back", "armL", "armR", "hoodL", "hoodR", "capeFront", "capeBack", "legFrontL", "legFrontR", "legBackL", "legBackR"] as const satisfies readonly HumanZone[];
 /** Sewn edges may differ by this much of their length (a sleeve cap's ease) before the pattern is said not to fit. */
 const SEAM_FIT = 0.1;
 /** How far from a parabola (cm) a draft's curve may be to be told by its middle point alone. */
@@ -176,7 +176,7 @@ export function readSketch(sketch: Sketch, m: BodyMeasures): SketchReading {
     pieces.push({
       id,
       name: piece.name.trim() || id,
-      zone: ZONE_IDS.includes(piece.zone) ? piece.zone : "front",
+      zone: (ZONE_IDS as readonly Zone[]).includes(piece.zone) ? (piece.zone as HumanZone) : "front",
       points,
       edges: edges.map((e, i) => {
         const curve = curveOf(points[i], points[(i + 1) % n], e.via);

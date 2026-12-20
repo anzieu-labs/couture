@@ -716,6 +716,26 @@ export function PatternPanel({
                   // On a child the lengths are graded with the body (lib/pattern/grade.ts): shown as its pattern has them.
                   const body = isWorn(garment) ? measures : null;
                   const g = (x: number) => gradedValue(s, x, body);
+                  // A choice (a dog's build): one button for each.
+                  if (s.choices)
+                    return (
+                      <div key={s.key}>
+                        <div className="mb-1 text-xs font-medium">{s.label}</div>
+                        <div className="flex flex-wrap gap-1" role="group" aria-label={s.label}>
+                          {s.choices.map((choice, i) => (
+                            <button
+                              key={choice}
+                              type="button"
+                              aria-pressed={Math.round(v) === i}
+                              onClick={() => onParams({ ...params, [s.key]: i })}
+                              className="rounded-full border border-line px-2.5 py-1 text-xs transition-colors hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-white"
+                            >
+                              {choice}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
                   return (
                     <RangeField
                       key={s.key}

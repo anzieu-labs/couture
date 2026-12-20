@@ -141,7 +141,7 @@ export function WorkshopSheet({ garment, params, free, edits, clasps, belts, poc
     ? []
     : garment.params.map((spec) => {
         const v = params[spec.key] ?? garment.defaults[spec.key];
-        const value = spec.auto && v <= 0 ? t.auto : spec.unit ? `${v} ${spec.unit}` : units.length(gradedValue(spec, v, isWorn(garment) ? measures : null), 0);
+        const value = spec.choices ? (spec.choices[Math.round(v)] ?? "") : spec.auto && v <= 0 ? t.auto : spec.unit ? `${v} ${spec.unit}` : units.length(gradedValue(spec, v, isWorn(garment) ? measures : null), 0);
         return { label: termIn(spec.label, language), value };
       });
   const row = "grid grid-cols-[88px_1fr] gap-3 border-t border-line/80 py-2";

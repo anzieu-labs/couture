@@ -1,7 +1,7 @@
 import { localized } from "../i18n";
 import { termIn } from "../i18n/terms";
 import { distanceToPolyline, polylineLength, resample, spline, type P2 } from "./curves";
-import { PointSet, type BodyMeasures, type Edge, type Pattern, type PatternEdits, type Piece, type Seam, type Zone } from "./types";
+import { PointSet, type BodyMeasures, type Edge, type Pattern, type PatternEdits, type Piece, type Seam, type Zone, type HumanZone } from "./types";
 
 /**
  * A pattern the user draws: pieces made of points, joined by edges that are straight or bent,
@@ -23,7 +23,7 @@ import { PointSet, type BodyMeasures, type Edge, type Pattern, type PatternEdits
  * the mesh, the simulation and the exports know no difference.
  */
 
-export const ZONES: Record<Zone, string> = {
+export const ZONES: Record<HumanZone, string> = {
   front: "Devant",
   back: "Dos",
   armL: "Bras gauche",
@@ -71,7 +71,7 @@ export interface FreeEdge {
 export interface FreePiece {
   id: string;
   name: string;
-  zone: Zone;
+  zone: HumanZone;
   /** Corners, counter-clockwise; edge i goes from point i to the next. */
   points: P2[];
   edges: FreeEdge[];
@@ -504,7 +504,7 @@ function capePiece(id: string, name: string, zone: "capeFront" | "capeBack", m: 
 }
 
 /** A piece more: a rectangle of the size of the zone it is worn on — or, on the head, a half of a hood; on the shoulders, a piece of a cape. */
-export function addPiece(free: FreePattern, zone: Zone, m: BodyMeasures): FreePattern {
+export function addPiece(free: FreePattern, zone: HumanZone, m: BodyMeasures): FreePattern {
   if (isFlat(zone)) {
     const count = free.pieces.filter((p) => p.zone === zone).length;
     const piece = capePiece(`piece${free.next}`, count ? `${ZONES[zone]} ${count + 1}` : ZONES[zone], zone, m, count % 2 === 1);
@@ -576,7 +576,7 @@ export function removePiece(free: FreePattern, pieceId: string): FreePattern {
   return { ...free, pieces: free.pieces.filter((p) => p.id !== pieceId), seams: free.seams.filter((s) => s.a.piece !== pieceId && s.b.piece !== pieceId) };
 }
 
-export const setZone = (free: FreePattern, pieceId: string, zone: Zone): FreePattern => withPiece(free, pieceId, (p) => ({ ...p, zone }));
+export const setZone = (free: FreePattern, pieceId: string, zone: HumanZone): FreePattern => withPiece(free, pieceId, (p) => ({ ...p, zone }));
 
 /** A piece moved up or down the body (cm): where it is drawn is where it is worn. */
 export const movePiece = (free: FreePattern, pieceId: string, dy: number): FreePattern =>
@@ -594,7 +594,7 @@ export const pieceTop = (piece: FreePiece): number => Math.max(...piece.points.m
 export function simpleFree(m: BodyMeasures): FreePattern {
   const w = (m.bust + 10) / 4, len = m.hpsToHip + 10, ad = m.hpsToArmpit + 6;
   const nw = m.neck / 6 + 2, sw = m.shoulderWidth / 2, sd = 4;
-  const panel = (id: string, name: string, zone: Zone, nd: number): FreePiece => ({
+  const panel = (id: string, name: string, zone: HumanZone, nd: number): FreePiece => ({
     id,
     name,
     zone,
@@ -616,6 +616,7 @@ export function simpleFree(m: BodyMeasures): FreePattern {
 
 /** Where a piece of a draft is worn when it does not say (Piece.zone): by the draft's kind and the piece's id. */
 export function defaultZone(kind: Pattern["kind"], id: string): Zone {
+  if (kind === "dog") return id === "belly" ? "dogBelly" : id === "sleeveL" ? "dogLegL" : id === "sleeveR" ? "dogLegR" : id === "bandana" ? "dogNeck" : "dogBack";
   if (kind === "trousers") return id === "front-" ? "legFrontR" : id === "back+" ? "legBackL" : id === "back-" ? "legBackR" : "legFrontL";
   if (kind === "cape") return id === "hood+" ? "hoodL" : id === "hood-" ? "hoodR" : id === "back" ? "capeBack" : "capeFront";
   return id === "back" ? "back" : id === "sleeve+" ? "armL" : id === "sleeve-" ? "armR" : "front";
@@ -638,7 +639,7 @@ export function copyFree(pattern: Pattern, m: BodyMeasures): FreePattern {
     return {
       id: piece.id,
       name: seen > 1 ? `${piece.name} ${seen}` : piece.name,
-      zone: piece.zone ?? zone(piece.id),
+      zone: (piece.zone ?? zone(piece.id)) as HumanZone,
       points: lower(piece.edges.map((e) => e.pts[0])),
       edges: piece.edges.map((e) => {
         const curve = shapeOf(e.pts);
@@ -654,8 +655,8 @@ export function copyFree(pattern: Pattern, m: BodyMeasures): FreePattern {
 {
   const fr = { ...ZONES };
   localized(ZONES, {
-    en: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "en")])) as Record<Zone, string>,
-    es: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "es")])) as Record<Zone, string>,
-    de: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "de")])) as Record<Zone, string>,
+    en: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "en")])) as Record<HumanZone, string>,
+    es: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "es")])) as Record<HumanZone, string>,
+    de: Object.fromEntries(Object.entries(fr).map(([k, v]) => [k, termIn(v, "de")])) as Record<HumanZone, string>,
   });
 }

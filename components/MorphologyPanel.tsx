@@ -5,6 +5,7 @@ import { GIRTH_LOCAL_CHANGE, type Girth, type GirthTargets } from "@/lib/avatar/
 import { LOCAL_TAPES, localChangeCm, localValueFor, type LocalSpan } from "@/lib/avatar/localMeasures";
 import type { Measurements } from "@/lib/avatar/measure";
 import { ADULT_AGE, canBePregnant, childSize, followStature, PREGNANCY_MONTHS, statureRange } from "@/lib/avatar/growth";
+import { LETTER_SIZES, letterSizeOf, sizeBody, sizeInterval, sizeTargets, type LetterSize } from "@/lib/avatar/sizes";
 import { AGE_STOPS, ageStop, LOCAL_CHANGE_LABELS, MORPHOLOGY_SLIDERS, type Morphology, type SliderDef } from "@/lib/avatar/morphology";
 import { messages } from "@/lib/i18n";
 import { term } from "@/lib/i18n/terms";
@@ -52,6 +53,8 @@ const T = messages({
     girl: "Fille",
     size: (n: number) => `T. ${n}`,
     sizeHelp: "Taille de vêtement enfant (stature en cm, norme EN 13402) ; les tours suivent les tableaux de mensurations par taille.",
+    letterSize: "Taille standard",
+    letterHelp: (size: string, lo: number, hi: number, women: boolean) => `${size} : tour de ${women ? "poitrine" : "thorax"} de ${lo} à ${hi} cm (EN 13402-3). Pose la stature, la corpulence et les tours de poitrine, taille et hanches du tableau de mensurations.`,
     pregnancy: "Grossesse",
     notPregnant: "Non",
     months: (n: number) => `${String(n).replace(".", ",")} mois`,
@@ -73,6 +76,8 @@ const T = messages({
     girl: "Girl",
     size: (n: number) => `Size ${n}`,
     sizeHelp: "Children's clothing size (height in cm, EN 13402); the girths follow the body measurement charts for that size.",
+    letterSize: "Standard size",
+    letterHelp: (size: string, lo: number, hi: number, women: boolean) => `${size}: ${women ? "bust" : "chest"} girth ${lo} to ${hi} cm (EN 13402-3). Sets the height, the build and the bust, waist and hip girths of the size chart.`,
     pregnancy: "Pregnancy",
     notPregnant: "No",
     months: (n: number) => `${n} month${n > 1 ? "s" : ""}`,
@@ -94,6 +99,8 @@ const T = messages({
     girl: "Niña",
     size: (n: number) => `T. ${n}`,
     sizeHelp: "Talla infantil (estatura en cm, norma EN 13402); los contornos siguen las tablas de medidas de esa talla.",
+    letterSize: "Talla estándar",
+    letterHelp: (size: string, lo: number, hi: number, women: boolean) => `${size}: contorno de ${women ? "pecho" : "tórax"} de ${lo} a ${hi} cm (EN 13402-3). Fija la estatura, la complexión y los contornos de pecho, cintura y cadera de la tabla de medidas.`,
     pregnancy: "Embarazo",
     notPregnant: "No",
     months: (n: number) => `${String(n).replace(".", ",")} mes${n > 1 ? "es" : ""}`,
@@ -115,6 +122,8 @@ const T = messages({
     girl: "Mädchen",
     size: (n: number) => `Gr. ${n}`,
     sizeHelp: "Kindergröße (Körpergröße in cm, EN 13402); die Umfänge folgen den Maßtabellen dieser Größe.",
+    letterSize: "Standardgröße",
+    letterHelp: (size: string, lo: number, hi: number) => `${size}: Brustumfang ${lo} bis ${hi} cm (EN 13402-3). Setzt Körpergröße, Statur sowie Brust-, Taillen- und Hüftumfang der Maßtabelle.`,
     pregnancy: "Schwangerschaft",
     notPregnant: "Nein",
     months: (n: number) => `${String(n).replace(".", ",")} Monat${n > 1 ? "e" : ""}`,
@@ -204,6 +213,20 @@ export function MorphologyPanel(props: Props) {
   );
   const localCount = Object.values(value.local).filter((v) => v !== 0).length;
   const child = value.ageYears < ADULT_AGE;
+  /** The size the body wears by its chest or bust (EN 13402-3), once measured. */
+  const currentSize = !child && measurements ? letterSizeOf(value.gender, measurements) : null;
+  /**
+   * A letter size, as an avatar's size presets: the chart's stature, build and musculature, and its chest or
+   * bust, waist and hips pinned (fit.ts), so they hold while the other sliders move. The other
+   * fitting adjustments are kept.
+   */
+  const applySize = (size: LetterSize) => {
+    const b = sizeBody(value.gender, size);
+    const local = { ...value.local };
+    for (const key of Object.values(GIRTH_LOCAL_CHANGE)) delete local[key];
+    onChange({ ...value, statureCm: b.statureCm, weight: b.weight, muscle: b.muscle, local });
+    onTargets(sizeTargets(b));
+  };
   const setLocal = (key: string, v: number) => onChange({ ...value, local: { ...value.local, [key]: v } });
 
   return (
@@ -252,6 +275,28 @@ export function MorphologyPanel(props: Props) {
             );
           })}
         </div>
+        {!child && (
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted">{t.letterSize}</span>
+            <div className="inline-flex gap-1 rounded-full border border-line bg-white/60 p-1" role="group" aria-label={t.letterSize}>
+              {LETTER_SIZES.map((size) => {
+                const [lo, hi] = sizeInterval(value.gender, size);
+                return (
+                  <button
+                    key={size}
+                    type="button"
+                    title={t.letterHelp(size, lo, hi, value.gender >= 0.5)}
+                    onClick={() => applySize(size)}
+                    aria-pressed={size === currentSize}
+                    className="rounded-full px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:text-ink aria-pressed:bg-ink aria-pressed:text-white"
+                  >
+                    {size}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div className="space-y-4">
           {MORPHOLOGY_SLIDERS.filter((s) => !((value.gender < 0.5 || value.ageYears < BUST_FROM) && FEMALE_ONLY.has(s.key))).map((s) => {
             if (s.key === "ageYears") {

@@ -1,3 +1,4 @@
+import type { DogMeasures } from "../avatar/dog/sizes";
 import type { P2 } from "./curves";
 
 /**
@@ -42,9 +43,10 @@ export interface BodyMeasures {
 
 /**
  * Garment kinds (also selects the 3D placement before sewing). A cushion is not a garment: it
- * is sewn shut, filled and stands by itself, with no body in it (standsAlone).
+ * is sewn shut, filled and stands by itself, with no body in it (standsAlone). A dog's garment
+ * is worn by the dog mannequin (lib/avatar/dog), not by the human one (onDog).
  */
-export type GarmentKind = "tshirt" | "cape" | "skirt" | "trousers" | "cushion";
+export type GarmentKind = "tshirt" | "cape" | "skirt" | "trousers" | "cushion" | "dog";
 
 /**
  * Whether what is sewn stands by itself instead of being worn: nothing of the body is in it
@@ -52,6 +54,9 @@ export type GarmentKind = "tshirt" | "cape" | "skirt" | "trousers" | "cushion";
  * floor (lib/garment/prepare.ts), and the mannequin is not shown with it (lib/viewer).
  */
 export const standsAlone = (kind: GarmentKind) => kind === "cushion";
+
+/** Whether it is worn by the dog (lib/avatar/dog, Pattern.dog): sewn on it, shown with it instead of the mannequin. */
+export const onDog = (kind: GarmentKind) => kind === "dog";
 
 export type PieceId = string;
 
@@ -63,7 +68,15 @@ export type PieceId = string;
  * (L: the wearer's left, the x > 0 side), wrapped round the hips above the crotch and round
  * that leg below it.
  */
-export type Zone = "front" | "back" | "armL" | "armR" | "hoodL" | "hoodR" | "capeFront" | "capeBack" | "legFrontL" | "legFrontR" | "legBackL" | "legBackR";
+export type Zone = HumanZone | DogZone;
+/** The zones of the human mannequin (what a drawn pattern is worn on: lib/pattern/free.ts). */
+export type HumanZone = "front" | "back" | "armL" | "armR" | "hoodL" | "hoodR" | "capeFront" | "capeBack" | "legFrontL" | "legFrontR" | "legBackL" | "legBackR";
+
+/**
+ * Where a piece of a dog's garment is put on the dog (lib/garment/placeDog.ts): over its back,
+ * under its chest, round a front leg (L: x > 0), round its neck.
+ */
+export type DogZone = "dogBack" | "dogBelly" | "dogLegL" | "dogLegR" | "dogNeck";
 
 /** Which allowance the cut line adds outside the edge (see `lib/pattern/markings.ts`). */
 export type EdgeAllowance = "seam" | "hem" | "none";
@@ -346,6 +359,8 @@ export interface Pattern {
   /** Short size description (exports). */
   sizeNote: SizePart[];
   checks: SeamCheck[];
+  /** A dog's garment (onDog): the dog it is drafted for, and sewn on. */
+  dog?: DogMeasures & { ease?: number };
   /** Simulation hints. */
   sim?: {
     /** Mesh spacing multiplier (large garments use a coarser mesh). */

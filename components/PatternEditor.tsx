@@ -12,7 +12,7 @@ import { finishesOf, finishLabel, finishPieces, withRibBands, type Finish } from
 import { hasFeature, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
 import { POCKET, POCKET_SIZE, validPockets } from "@/lib/pattern/pocket";
 import { DART, gathered, nearestArc, newShaping, openingOf, PLEAT, placeShaping, sewnLength, shapingFits, shapingMarks } from "@/lib/pattern/shaping";
-import { NO_EDITS, seamSideLength, type Belt, type BodyMeasures, type Clasp, type Handle, type Pattern, type PatternEdits, type Piece, type PiecePoint, type Pocket, type Seam, type Shaping, type Zone } from "@/lib/pattern/types";
+import { NO_EDITS, seamSideLength, type Belt, type BodyMeasures, type Clasp, type Handle, type Pattern, type PatternEdits, type Piece, type PiecePoint, type Pocket, type Seam, type Shaping, type HumanZone } from "@/lib/pattern/types";
 import { outline, patternIssues } from "@/lib/pattern/validate";
 import { messages, tr } from "@/lib/i18n";
 import { term } from "@/lib/i18n/terms";
@@ -2355,7 +2355,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                   <div className="absolute left-0 top-full z-20 mt-2 w-56 rounded-xl border border-line bg-panel p-2 shadow-lg" role="menu" aria-label={t.newPiece}>
                     <p className="mb-1.5 px-0.5 text-[11px] leading-snug text-muted">{t.newPieceHelp}</p>
                     <div className="grid grid-cols-2 gap-1.5">
-                      {(Object.keys(ZONES) as Zone[]).map((zone) => (
+                      {(Object.keys(ZONES) as HumanZone[]).map((zone) => (
                         <button
                           key={zone}
                           type="button"
@@ -2720,12 +2720,12 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                     </span>
                     <select
                       value={piece.zone}
-                      onChange={(e) => onFree(setZone(free, piece.id, e.target.value as Zone))}
+                      onChange={(e) => onFree(setZone(free, piece.id, e.target.value as HumanZone))}
                       title={t.zoneTitle}
                       aria-label={t.zoneOf(piece.name)}
                       className="w-36 shrink-0 rounded-md border border-line bg-white px-1.5 py-1 text-xs"
                     >
-                      {(Object.keys(ZONES) as Zone[]).map((zone) => (
+                      {(Object.keys(ZONES) as HumanZone[]).map((zone) => (
                         <option key={zone} value={zone}>
                           {ZONES[zone]}
                         </option>

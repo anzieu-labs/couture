@@ -34,6 +34,12 @@ const SEAM_STYLES: Record<string, { color: string; label: string }> = {
   ...Object.fromEntries(["bottomFront", "bottomBack", "sideFront", "sideBack"].map((kind) => [kind, { color: "#3f7cac", label: "Soufflet" }])),
   handleFront: { color: "#c0643e", label: "Anses" },
   handleBack: { color: "#c0643e", label: "Anses" },
+  // A dog's garments (lib/pattern/dog.ts).
+  dogSideBack: { color: "#3f7cac", label: "Côtés" },
+  dogSideFront: { color: "#3f7cac", label: "Côtés" },
+  dogArmhole: { color: "#8a6bb8", label: "Emmanchures" },
+  dogUnderarm: { color: "#4f9a6a", label: "Dessous de bras" },
+  dogNape: { color: "#c0643e", label: "Nuque" },
   // A rib band sewn on as a piece (lib/pattern/finish.ts withRibBands): to its edge, and its ends together.
   rib: { color: "#3f9a96", label: "Bord-côte" },
   ribEnd: { color: "#3f9a96", label: "Bord-côte" },
@@ -59,7 +65,8 @@ export function edgeColorer(pattern: Pattern): (piece: string, edge: string) => 
 export function seamLegend(pattern: Pattern): { color: string; label: string }[] {
   const seen = new Map<string, string>();
   for (const s of pattern.seams) {
-    const style = SEAM_STYLES[s.id.replace(/[+-]$/, "")];
+    // Numbered seams ("dart·3", a dog sweater's "dogArmhole·2") under their kind.
+    const style = SEAM_STYLES[s.id.replace(/[+-]$/, "").replace(/·\d+$/, "")];
     if (style && !seen.has(style.label)) seen.set(style.label, style.color);
   }
   return [...seen].map(([label, color]) => ({ label, color }));
@@ -68,6 +75,7 @@ export function seamLegend(pattern: Pattern): { color: string; label: string }[]
 // In the language of the page (lib/i18n).
 const LABELS: Record<string, { en: string; es: string; de: string }> = {
   Épaules: { en: "Shoulders", es: "Hombros", de: "Schultern" },
+  Nuque: { en: "Nape", es: "Nuca", de: "Nacken" },
   Côtés: { en: "Sides", es: "Costados", de: "Seiten" },
   Emmanchures: { en: "Armholes", es: "Sisas", de: "Armlöcher" },
   "Dessous de bras": { en: "Underarms", es: "Bajo del brazo", de: "Unterarme" },

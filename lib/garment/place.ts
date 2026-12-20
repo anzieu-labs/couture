@@ -244,7 +244,7 @@ export function placeGarment(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFr
  * from a hem). Laid as long as the edge — the band is shorter: sewing draws it in, as a rib band
  * is stretched on —, where nothing else is: it starts where it will be sewn.
  */
-function placeBands(mesh: GarmentMesh, out: Float32Array) {
+export function placeBands(mesh: GarmentMesh, out: Float32Array) {
   const bands = mesh.finishBands;
   if (!bands?.some(Boolean)) return;
   const at = (v: number): V3 => [out[3 * v], out[3 * v + 1], out[3 * v + 2]];
@@ -357,7 +357,7 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
       // Circumference = sleeve width, unless the arm is wider (tight sleeve).
       const radius = Math.max(hw / Math.PI, torso.upperArmRadius + 0.008);
       const phi = x / radius;
-      const { center, up, fwd } = arms[zone](-0.03 * small - y + sleeveStart);
+      const { center, up, fwd } = arms[zone as "armL" | "armR"](-0.03 * small - y + sleeveStart);
       const c = Math.cos(phi) * radius, sn = Math.sin(phi) * radius;
       for (let a = 0; a < 3; a++) out[o + a] = center[a] + up[a] * c + fwd[a] * sn;
     }

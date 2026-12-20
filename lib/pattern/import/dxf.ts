@@ -28,7 +28,7 @@ const ERRORS = messages({
 });
 import type { P2 } from "../curves";
 import { shapeOf, type FreePattern, type FreePiece } from "../free";
-import type { BodyMeasures, Zone } from "../types";
+import type { BodyMeasures, HumanZone } from "../types";
 
 /**
  * Reads the pieces of a pattern from an AAMA or ASTM D6673 DXF file (ASCII; what Gerber,
@@ -208,7 +208,7 @@ function turn(pts: P2[], i: number): number {
 const MOST_CORNERS = 40;
 
 /** A closed outline (cm, its closing point left out) as a piece: corners, and edges that keep the outline's shape. */
-function pieceOf(id: string, name: string, zone: Zone, loop: P2[], turns: P2[], nextEdge: number): FreePiece | null {
+function pieceOf(id: string, name: string, zone: HumanZone, loop: P2[], turns: P2[], nextEdge: number): FreePiece | null {
   let pts = loop.filter((p, i) => i === 0 || !near(p, loop[i - 1], 1e-4));
   if (pts.length > 1 && near(pts[0], pts[pts.length - 1], 1e-4)) pts = pts.slice(0, -1);
   if (pts.length < 3 || Math.abs(area(pts)) < 1) return null;
@@ -241,7 +241,7 @@ function pieceOf(id: string, name: string, zone: Zone, loop: P2[], turns: P2[], 
 }
 
 /** Where a piece is worn, from its name (French or English); the front when it says nothing. */
-function zoneOf(name: string, sleeves: number): Zone {
+function zoneOf(name: string, sleeves: number): HumanZone {
   if (/capuche|hood/i.test(name)) return /droit|right/i.test(name) ? "hoodR" : "hoodL";
   if (/manche|sleeve|bras|arm/i.test(name)) return sleeves % 2 ? "armR" : "armL";
   return /\bdos\b|back|arri[eè]re/i.test(name) ? "back" : "front";

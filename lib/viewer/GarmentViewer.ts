@@ -4,6 +4,9 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { AnnyModel, type BodyShape, type LocalChanges, type Phenotype } from "../avatar/anny";
 import { measureForPattern, type TorsoFrame } from "../avatar/bodyMeasures";
 import { loadAnnyModel } from "../avatar/loadAnny";
+import type { DogBody } from "../avatar/dog/body";
+import type { DogRequest, DogResponse } from "../avatar/dog/dog.worker";
+import type { DogMeasures } from "../avatar/dog/sizes";
 import { measureBody, type BodyMeasurement } from "../avatar/measure";
 import { garmentEase, type Ease } from "../garment/ease";
 import { Animator, CADENCE, MOTION_DELAY, NORMAL_GAIT, standingBody, type Gait, type Posture, type Side } from "../avatar/motion";
@@ -11,7 +14,7 @@ import { BONE_STRIDE, Skeleton, skinVertices, type Vec3 } from "../avatar/skelet
 import { GarmentSimulator } from "../garment/GarmentSimulator";
 import { MeshSlicer } from "../geometry/slice";
 import type { P2 } from "../pattern/curves";
-import { standsAlone, type BodyMeasures, type Handle, type Pattern, type Pocket } from "../pattern/types";
+import { onDog, standsAlone, type BodyMeasures, type Handle, type Pattern, type Pocket } from "../pattern/types";
 import { PLINTH, REST, restDeadline, selfFrom, type ClothParams } from "../sim/model";
 import { UNTANGLE_INTERVAL } from "../sim/selfCollision";
 import type { Textile } from "../textiles/catalog";
@@ -49,7 +52,7 @@ const VIEWS: Record<ViewPreset, { pos: [number, number, number]; target: [number
   profil: { pos: [4.5, 1.2, 0.2], target: [0, 0.94, 0] },
   dos: { pos: [0, 1.2, -4.5], target: [0, 0.94, 0] },
   buste: { pos: [0.55, 1.42, 1.85], target: [0, 1.2, 0] },
-  // A thing lying on the plinth (showBody): from closer, and from above.
+  // A thing lying on the plinth (showFigure): from closer, and from above.
   objet: { pos: [0, 1.55, 1.45], target: [0, 0.12, 0] },
 };
 
@@ -204,6 +207,18 @@ export class GarmentViewer {
   private cursor = "";
   private readonly bodyGeo = new THREE.BufferGeometry();
   private readonly body: THREE.Mesh;
+  /** The dog a dog's garment is sewn on (pattern/types.ts onDog), shown instead of the mannequin. */
+  private readonly dogMesh: THREE.Mesh;
+  private dog: DogBody | null = null;
+  /** The dogs built (lib/avatar/dog/body.ts, about a second each), by their measures: the last few. */
+  private readonly dogs = new Map<string, DogBody>();
+  /** Builds the dogs off the main thread (lib/avatar/dog/dog.worker.ts), made on the first dog. */
+  private dogWorker: Worker | null = null;
+  /** The latest build asked for: the worker skips the ones asked for before it (dog.worker.ts). */
+  private dogWaiting: { id: number; resolve: (dog: DogBody) => void; reject: (e: unknown) => void } | null = null;
+  private dogRequests = 0;
+  /** Height of the figure's frame that stands the mannequin on the plinth (setBody); a dog stands on it at 0. */
+  private humanLift = 0;
   private readonly fabric: FabricMaterial;
   private readonly simulator: GarmentSimulator;
   private garment: Garment | null = null;
@@ -291,12 +306,19 @@ export class GarmentViewer {
     this.body.castShadow = this.body.receiveShadow = true;
     this.body.frustumCulled = false; // posed on the CPU, bounds of the standing pose
     this.figure.add(this.body);
+    this.dogMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshPhysicalMaterial({ color: "#d9c8b0", roughness: 0.7, clearcoat: 0.05, clearcoatRoughness: 0.7 }));
+    this.dogMesh.castShadow = this.dogMesh.receiveShadow = true;
+    this.dogMesh.visible = false;
+    this.figure.add(this.dogMesh);
     this.scene.add(this.figure);
     this.setBody(anny.defaults());
     this.handles = new HandHandles(this.camera, renderer.domElement, this.figure, this.controls);
     this.handles.onDrag = (side, target) => this.setHandTarget(side, target);
-    // Hidden (showBody), the body hides nothing from the pointer.
-    const skin = () => (this.body.visible ? { positions: this.bodyGeo.getAttribute("position").array, triangles: anny.indices } : null);
+    // Hidden (showFigure), the body hides nothing from the pointer.
+    const skin = () =>
+      this.body.visible ? { positions: this.bodyGeo.getAttribute("position").array, triangles: anny.indices }
+      : this.dogMesh.visible && this.dog ? { positions: this.dog.positions, triangles: this.dog.indices }
+      : null;
     // Before the pattern overlay and the cloth's hold: a press on the embroidery moves it.
     this.embroidery = new EmbroideryDecal(this.camera, renderer.domElement, this.figure, this.controls, () => this.pickable(), skin, () => this.garmentRest);
     this.embroidery.onPlace = (shown, done) => {
@@ -360,7 +382,8 @@ export class GarmentViewer {
     const shape = this.anny.compute(phenotype, localChanges, this.restPositions);
     let minY = Infinity;
     for (let i = 1; i < shape.positions.length; i += 3) minY = Math.min(minY, shape.positions[i]);
-    this.figure.position.y = PLINTH_H - minY;
+    this.humanLift = PLINTH_H - minY;
+    if (!this.dogMesh?.visible) this.figure.position.y = this.humanLift;
     (attr.array as Float32Array).set(shape.positions);
     this.bodyGeo.computeVertexNormals();
     this.restNormals.set(normals.array as Float32Array);
@@ -535,12 +558,36 @@ export class GarmentViewer {
     this.finishing = finishing;
     // The new garment is placed on the body standing still: ease back to that meanwhile.
     this.animator.fadeToRest(this.clock);
+    this.onSimProgress?.(0);
+    if (!onDog(pattern.kind) || !pattern.dog) return this.sew(pattern, torso, cloth, null);
+    const key = dogKey(pattern.dog);
+    const built = this.dogs.get(key);
+    if (built) return this.sew(pattern, torso, cloth, built);
+    // The garment asked for before must not arrive while the dog is being built.
+    this.simulator.cancel();
+    void this.buildDog(pattern.dog).then((dog) => {
+      this.dogs.set(key, dog);
+      if (this.dogs.size > 6) this.dogs.delete(this.dogs.keys().next().value!);
+      // Another garment asked for meanwhile: that one is sewn, not this one.
+      if (this.dressing === pattern && this.shape) this.sew(pattern, torso, cloth, dog);
+    }, (e: unknown) => {
+      // Nothing is sewn: the sewing ends where it stands (the garment before stays), as a failed simulation's does.
+      console.error("Dog build failed:", e);
+      if (this.dressing === pattern) this.onSimProgress?.(1);
+    });
+  }
+
+  /** dress, once its dog (if any) is built: shows the dog and sends the garment to the simulator. */
+  private sew(pattern: Pattern, torso: TorsoFrame, cloth: Partial<ClothParams>, dog: DogBody | null) {
+    if (!this.shape) return;
+    if (dog) this.putDog(dog);
     const { labels, parents } = this.anny.meta.bones;
     this.simulator.dress({
       mode: this.gpuDevice ? "gpu" : "cpu",
       pattern,
       torso,
       cloth,
+      ...(dog && { dog: { measures: dog.measures, scales: dog.scales, positions: dog.positions, normals: dog.normals, indices: dog.indices } }),
       body: {
         positions: Float32Array.from(this.shape.positions),
         normals: Float32Array.from(this.restNormals),
@@ -551,7 +598,44 @@ export class GarmentViewer {
       },
       motion: { walking: this.walkWanted, cadence: this.cadence, hands: this.animator.handTargets, posture: this.posture, gait: this.gait },
     });
-    this.onSimProgress?.(0);
+  }
+
+  /** Builds the dog of these measures in the dog worker; a build asked for before and not done yet is dropped. */
+  private buildDog(measures: DogMeasures): Promise<DogBody> {
+    if (!this.dogWorker) {
+      const worker = new Worker(new URL("../avatar/dog/dog.worker.ts", import.meta.url), { type: "module" });
+      worker.onmessage = (e: MessageEvent<DogResponse>) => {
+        const w = this.dogWaiting;
+        if (w?.id !== e.data.id) return;
+        this.dogWaiting = null;
+        if ("dog" in e.data) w.resolve(e.data.dog);
+        else w.reject(new Error(e.data.error));
+      };
+      // The worker could not load: the next dog gets a new one.
+      worker.onerror = (e) => {
+        this.dogWaiting?.reject(e.message);
+        this.dogWaiting = null;
+        worker.terminate();
+        if (this.dogWorker === worker) this.dogWorker = null;
+      };
+      this.dogWorker = worker;
+    }
+    const id = ++this.dogRequests;
+    this.dogWorker.postMessage({ id, measures } satisfies DogRequest);
+    return new Promise((resolve, reject) => (this.dogWaiting = { id, resolve, reject }));
+  }
+
+  /** Puts this dog in the dog's mesh, in a geometry of its own (the last one freed). */
+  private putDog(dog: DogBody) {
+    if (dog === this.dog) return;
+    this.dog = dog;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(dog.positions, 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(dog.normals, 3));
+    geo.setIndex(new THREE.BufferAttribute(dog.indices, 1));
+    geo.computeBoundingSphere();
+    this.dogMesh.geometry.dispose();
+    this.dogMesh.geometry = geo;
   }
 
   setFabric(textile: Textile, colors: TextileColors, scale = 1) {
@@ -673,18 +757,31 @@ export class GarmentViewer {
   }
 
   /**
-   * The mannequin shown, or not: a thing that stands by itself (pattern/types.ts standsAlone)
-   * is sewn with no body in it and shown alone on the plinth, looked at from above and from as
-   * close as its size asks (a wipe is 10 cm, a cushion 60). Changed when the new garment comes
-   * on screen, `initial` being where it is laid; the camera goes to its view then, and again
-   * only when another thing comes — not each time the same one is sewn again.
+   * What stands on the plinth: the mannequin; the dog, for a dog's garment (pattern/types.ts
+   * onDog); or nothing, for a thing that stands by itself (pattern/types.ts standsAlone), sewn
+   * with no body in it and shown alone, looked at from above and from as close as its size asks
+   * (a wipe is 10 cm, a cushion 60). Changed when the new garment comes on screen, `initial`
+   * being where it is laid; the camera goes to its view then, and again only when another thing
+   * (or another dog) comes — not each time the same one is sewn again.
    */
-  private showBody(on: boolean, initial: Float32Array) {
-    const name = on ? null : (this.dressing?.name ?? "");
-    if (this.body.visible === on && this.framed === name) return;
-    this.body.visible = on;
+  private showFigure(which: "human" | "dog" | "none", initial: Float32Array) {
+    const dog = which === "dog" ? this.dog : null;
+    const name = which === "human" ? null : dog ? `dog:${dog.measures.back}:${dog.measures.chest}:${dog.measures.height}` : (this.dressing?.name ?? "");
+    if (this.body.visible === (which === "human") && this.dogMesh.visible === !!dog && this.framed === name) return;
+    this.body.visible = which === "human";
+    this.dogMesh.visible = !!dog;
+    // The dog's frame has its paws at 0 (lib/avatar/dog/body.ts), the mannequin's its own.
+    this.figure.position.y = dog ? PLINTH_H : this.humanLift;
     this.framed = name;
-    if (on) return this.goTo("face");
+    if (which === "human") return this.goTo("face");
+    if (dog) {
+      // From the front left and a little above, the whole dog in view: its length is about one and a half backs, its middle a little ahead of the origin (lib/avatar/dog/body.ts).
+      const { back, height } = dog.measures;
+      const length = (1.5 * back) / 100, target: [number, number, number] = [0, PLINTH_H + (0.6 * height) / 100, (0.05 * back) / 100];
+      const dist = Math.max(this.controls.minDistance, 3.6 * Math.max(length, (1.4 * height) / 100));
+      const dir = new THREE.Vector3(0.8, 0.35, 0.6).normalize().multiplyScalar(dist);
+      return this.moveTo([target[0] + dir.x, target[1] + dir.y, target[2] + dir.z], target);
+    }
     let reach = 0;
     for (let i = 0; i < initial.length; i += 3) reach = Math.max(reach, Math.hypot(initial[i], initial[i + 2]));
     const { pos, target } = VIEWS.objet;
@@ -698,7 +795,8 @@ export class GarmentViewer {
 
   private addGarment(garment: Garment, initial: Float32Array) {
     this.removeGarment();
-    this.showBody(!this.dressing || !standsAlone(this.dressing.kind), initial);
+    const kind = this.dressing?.kind;
+    this.showFigure(!kind ? "human" : standsAlone(kind) ? "none" : onDog(kind) ? "dog" : "human", initial);
     garment.mesh.castShadow = garment.mesh.receiveShadow = true;
     this.figure.add(garment.mesh);
     this.garment = garment;
@@ -1232,6 +1330,7 @@ export class GarmentViewer {
     if (this.resized.timer) clearTimeout(this.resized.timer);
     this.controls.dispose();
     this.simulator.dispose();
+    this.dogWorker?.terminate();
     this.removeGarment();
     this.handles.dispose();
     this.grabber.dispose();
@@ -1250,3 +1349,6 @@ export class GarmentViewer {
     this.renderer.domElement.remove();
   }
 }
+
+/** A dog's measures as a key of the dogs built. */
+const dogKey = (m: DogMeasures) => JSON.stringify([m.back, m.chest, m.neck, m.waist, m.height, m.chestAspect, m.muzzle]);

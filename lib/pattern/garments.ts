@@ -2,6 +2,7 @@ import { localized } from "../i18n";
 import { termIn } from "../i18n/terms";
 import { BAG, DEFAULT_BAG, draftBag, type BagParams } from "./bag";
 import { DEFAULT_TOTE, draftTote, TOTE, type ToteParams } from "./tote";
+import { BANDANA, DEFAULT_BANDANA, DEFAULT_DOG_COAT, DEFAULT_DOG_SWEATER, DOG_COAT, DOG_SWEATER, draftBandana, draftDogCoat, draftDogSweater, type BandanaParams, type DogGarmentParams } from "./dog";
 import { CUSHION, DEFAULT_CUSHION, draftCushion, type CushionParams } from "./cushion";
 import { DEFAULT_HEART, DEFAULT_POUCH, DEFAULT_ROUND, DEFAULT_WIPE, draftHeart, draftPouch, draftRound, draftWipe, HEART, POUCH, ROUND, WIPE, type HeartParams, type PouchParams, type RoundParams, type WipeParams } from "./plush";
 import { CAPE, CAPE_CLASPS, capeAutoLength, capeletAutoLength, DEFAULT_CAPE, draftCape, type CapeParams, type CapeStyle } from "./cape";
@@ -22,7 +23,9 @@ import { type Belt, type BodyMeasures, type Clasp, type GarmentKind, type Patter
  * garment is put on the body before sewing, lib/garment/place.ts).
  *
  * After the garments, the things that are not worn (OBJECTS: a cushion): one of each, with no
- * cut, drafted from their own settings — nothing of them comes from the body.
+ * cut, drafted from their own settings — nothing of them comes from the body. A dog's garments
+ * are among them: not worn by the mannequin, drafted from the dog's size and build, which are
+ * among their settings, and sewn on the dog (lib/pattern/dog.ts).
  */
 
 export type GarmentParams = Record<string, number>;
@@ -68,6 +71,8 @@ export interface ParamSpec {
   /** Labels under both ends of the slider, and the text shown instead of the value at its maximum. */
   ends?: [string, string];
   maxLabel?: string;
+  /** A choice among these, by index (min 0, max their count − 1), shown as buttons instead of a slider. */
+  choices?: string[];
 }
 
 /**
@@ -396,6 +401,18 @@ const STYLES: Style[] = [
 
 export const garmentId = (style: string, cut: Cut) => `${style}.${cut}`;
 
+/**
+ * The dog a dog's garment is drafted on and sewn on (lib/avatar/dog/sizes.ts): its size, the back
+ * length (the French habit names a dog's size by it, in cm); its build; its chest and neck let
+ * out or taken in from the size's.
+ */
+const DOG_SIZE: ParamSpec[] = [
+  { key: "back", label: "Taille du chien (longueur de dos)", min: 20, max: 70, step: 1 },
+  { key: "build", label: "Silhouette", min: 0, max: 3, step: 1, choices: ["Standard", "Dos long", "Poitrail large", "Poitrine profonde"] },
+  { key: "chest", label: "Tour de poitrine (écart à la taille)", min: -12, max: 12, step: 0.5 },
+  { key: "neck", label: "Tour de cou (écart à la taille)", min: -6, max: 6, step: 0.5 },
+];
+
 /** How full a thing is: 100 % is what its sides hold without stretching. Set in the filling's tab. */
 const FILL: ParamSpec = { key: "fill", label: "Quantité", min: 40, max: 120, step: 5, unit: "%", ends: ["Mou", "Tendu"], tab: "stuffing" };
 
@@ -512,6 +529,50 @@ export const OBJECTS: GarmentDef[] = [
     defaults: { ...DEFAULT_TOTE },
     draft: (_m, p) => draftTote(p as unknown as ToteParams),
   },
+  {
+    id: "dogcoat",
+    style: "dogcoat",
+    kind: "dog",
+    features: [],
+    name: DOG_COAT.name,
+    short: "Manteau chien",
+    description: "Un manteau pour chien : un dos sur l'échine et les flancs, un plastron sous la poitrine, deux trous pour les pattes avant.",
+    image: "/garments/dogcoat.webp",
+    params: [...DOG_SIZE, { key: "ease", label: "Aisance poitrine", min: 2, max: 16, step: 0.5 }, { key: "length", label: "Longueur (part du dos)", min: 60, max: 105, step: 5, unit: "%" }],
+    defaults: { ...DEFAULT_DOG_COAT },
+    draft: (_m, p) => draftDogCoat(p as unknown as DogGarmentParams),
+  },
+  {
+    id: "dogsweater",
+    style: "dogsweater",
+    kind: "dog",
+    features: [],
+    name: DOG_SWEATER.name,
+    short: "Pull chien",
+    description: "Un pull pour chien : dos, ventre jusqu'à la taille et deux manches courtes aux pattes avant.",
+    image: "/garments/dogsweater.webp",
+    params: [
+      ...DOG_SIZE,
+      { key: "ease", label: "Aisance poitrine", min: 0, max: 12, step: 0.5 },
+      { key: "length", label: "Longueur (part du dos)", min: 60, max: 100, step: 5, unit: "%" },
+      { key: "sleeves", label: "Longueur des manches (0 : sans)", min: 0, max: 20, step: 0.5 },
+    ],
+    defaults: { ...DEFAULT_DOG_SWEATER },
+    draft: (_m, p) => draftDogSweater(p as unknown as DogGarmentParams),
+  },
+  {
+    id: "bandana",
+    style: "bandana",
+    kind: "dog",
+    features: [],
+    name: BANDANA.name,
+    short: "Bandana",
+    description: "Un bandana noué au cou du chien : un bandeau fermé derrière la nuque, une pointe sur le poitrail.",
+    image: "/garments/bandana.webp",
+    params: [...DOG_SIZE.filter((s) => s.key !== "chest"), { key: "ease", label: "Aisance au cou", min: 0, max: 10, step: 0.5 }, { key: "drop", label: "Pointe (part du tour de cou)", min: 20, max: 60, step: 5, unit: "%" }],
+    defaults: { ...DEFAULT_BANDANA },
+    draft: (_m, p) => draftBandana(p as unknown as BandanaParams),
+  },
 ];
 
 /** Every garment — each style in both cuts — then the things that are not worn. */
@@ -564,6 +625,9 @@ const DESCRIPTIONS: Record<string, { en: string; es: string; de: string }> = {
   wipe: { en: "A square with rounded corners in two layers sewn all the way round, flat: no filling.", es: "Un cuadrado de esquinas redondeadas en dos capas cosidas por todo el contorno, plano: sin relleno.", de: "Ein Quadrat mit abgerundeten Ecken aus zwei Lagen, rundherum genäht, flach: keine Füllung." },
   pouch: { en: "Two rectangles sewn on three sides, the top left open: a flat pouch.", es: "Dos rectángulos cosidos por tres lados, la parte de arriba abierta: un neceser plano.", de: "Zwei Rechtecke an drei Seiten genäht, oben offen: eine flache Tasche." },
   tote: { en: "A tote open at the top: front, back, a gusset round the bottom, two handles caught in the hem.", es: "Un bolso tote abierto por arriba: delantero, espalda, un fuelle que rodea el fondo y dos asas metidas en el dobladillo.", de: "Eine oben offene Tragetasche: Vorderteil, Rückenteil, ein Seitenstreifen um den Boden, zwei im Saum mitgefasste Henkel." },
+  dogcoat: { en: "A dog coat: a back over the spine and the flanks, a chest piece underneath, two holes for the front legs.", es: "Un abrigo para perro: una espalda sobre el lomo y los flancos, un peto bajo el pecho y dos agujeros para las patas delanteras.", de: "Ein Hundemantel: ein Rückenteil über Rücken und Flanken, ein Bruststück darunter, zwei Löcher für die Vorderbeine." },
+  dogsweater: { en: "A dog sweater: back, belly up to the waist and two short sleeves on the front legs.", es: "Un jersey para perro: espalda, vientre hasta la cintura y dos mangas cortas en las patas delanteras.", de: "Ein Hundepullover: Rücken, Bauch bis zur Taille und zwei kurze Ärmel an den Vorderbeinen." },
+  bandana: { en: "A bandana for a dog's neck: a band closed at the nape, a point over the chest.", es: "Un pañuelo para el cuello del perro: una banda cerrada en la nuca y una punta sobre el pecho.", de: "Ein Halstuch für den Hund: ein im Nacken geschlossenes Band, eine Spitze über der Brust." },
   bag: { en: "A bag worn at the waist: front, back, gusset and zip band, strap with a clip buckle.", es: "Una bolsa que se lleva en la cintura: delantero, espalda, fuelle y banda de cremallera, correa con hebilla de clip.", de: "Eine an der Taille getragene Tasche: Vorderteil, Rückenteil, Seitenstreifen und Reißverschlussblende, Gurt mit Steckschnalle." },
 };
 
@@ -580,10 +644,11 @@ for (const g of GARMENTS) {
     if (localizedSpecs.has(spec)) continue;
     localizedSpecs.add(spec);
     const ends = spec.ends;
+    const choices = spec.choices;
     localized(spec, {
-      en: { label: termIn(spec.label, "en"), ...(ends && { ends: ends.map((e) => termIn(e, "en")) as [string, string] }) },
-      es: { label: termIn(spec.label, "es"), ...(ends && { ends: ends.map((e) => termIn(e, "es")) as [string, string] }) },
-      de: { label: termIn(spec.label, "de"), ...(ends && { ends: ends.map((e) => termIn(e, "de")) as [string, string] }) },
+      en: { label: termIn(spec.label, "en"), ...(ends && { ends: ends.map((e) => termIn(e, "en")) as [string, string] }), ...(choices && { choices: choices.map((c) => termIn(c, "en")) }) },
+      es: { label: termIn(spec.label, "es"), ...(ends && { ends: ends.map((e) => termIn(e, "es")) as [string, string] }), ...(choices && { choices: choices.map((c) => termIn(c, "es")) }) },
+      de: { label: termIn(spec.label, "de"), ...(ends && { ends: ends.map((e) => termIn(e, "de")) as [string, string] }), ...(choices && { choices: choices.map((c) => termIn(c, "de")) }) },
     });
   }
 }
