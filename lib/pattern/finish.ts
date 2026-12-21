@@ -132,7 +132,8 @@ export function freeRings(withBands: Pattern): FreeRing[] {
   for (const band of pattern.bands ?? []) for (const e of band.edges) sewn.add(sideKey(e.piece, e.edge));
   const seen = new Set<string>();
   const out: FreeRing[] = [];
-  for (const piece of pattern.pieces)
+  // A patch pocket's edges are not free: turned under and stitched on its piece (pocket.ts).
+  for (const piece of pattern.pieces.filter((p) => !p.patch))
     for (const edge of piece.edges) {
       const k = sideKey(piece.id, edge.id);
       if (edge.allowance === "none" || sewn.has(k) || seen.has(k)) continue;

@@ -359,6 +359,8 @@ export interface Pattern {
   /** Short size description (exports). */
   sizeNote: SizePart[];
   checks: SeamCheck[];
+  /** The webbing it is carried by, bought, with its clip buckle and its slider: its width (mm) and length (cm) — a bag's strap. */
+  webbing?: { width: number; length: number };
   /** A dog's garment (onDog): the dog it is drafted for, and sewn on. */
   dog?: DogMeasures & { ease?: number };
   /** Simulation hints. */

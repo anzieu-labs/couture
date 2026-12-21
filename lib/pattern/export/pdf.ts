@@ -297,6 +297,8 @@ export interface PdfInfo {
   units?: Units;
   /** The order the pieces are sewn in, printed after the cover: what every step takes for granted, then the steps ("1. …"). */
   assembly?: { note: string; steps: string[] };
+  /** What to buy (lib/pattern/supplies.ts), listed above the sewing order. */
+  supplies?: { title: string; lines: string[] };
 }
 
 /** Does the segment ab cross the rectangle (Liang–Barsky)? */
@@ -456,7 +458,7 @@ function numbers(page: Page, sheet: Sheet, map: (p: P2) => P2, k: number) {
 }
 
 /**
- * The pages of the assembly steps (none when there are none): a title, the note, the steps,
+ * The pages of the assembly steps (none when there are none): what to buy, a title, the note, the steps,
  * wrapped and indented under their number; under them, where there is room, the pieces drawn
  * small with their numbers, to find a piece the steps name.
  */
@@ -468,11 +470,24 @@ function montage(info: PdfInfo, paper: { w: number; h: number }, m: number, shee
   const start = (more: boolean) => {
     page = new Page(paper.h, paper.w);
     pages.push(page);
-    page.text([m, m + 0.9], tr(W).order(!!more), 0.75, { bold: true });
+    page.text([m, m + 0.9], !more && info.supplies ? info.supplies.title : tr(W).order(!!more), 0.75, { bold: true });
     page.text([m, m + 1.7], info.title, 0.38, { gray: 0.25 });
     y = m + 2.8;
   };
   start(false);
+  if (info.supplies) {
+    for (const supply of info.supplies.lines) {
+      for (const [j, line] of wrap(supply, size, width - 0.5).entries()) {
+        if (j === 0) page.text([m, y], "-", size, {});
+        page.text([m + 0.5, y], line, size, {});
+        y += step;
+      }
+      y += 0.1;
+    }
+    y += 1;
+    page.text([m, y], tr(W).order(false), 0.75, { bold: true });
+    y += 1.1;
+  }
   const indent = textWidth("00. ", true) * size;
   for (const [i, para] of [info.assembly.note, ...info.assembly.steps].entries()) {
     const lead = i > 0 ? (para.match(/^\d+\. /)?.[0] ?? "") : "";

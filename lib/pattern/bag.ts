@@ -183,6 +183,7 @@ export function draftBag(p: BagParams = DEFAULT_BAG): Pattern {
       `boucle clip et boucle de réglage ${WEBBING.width} mm`,
     ],
     checks: [],
+    webbing: { width: WEBBING.width, length: strap },
     sim: { stuffing: (litres * CONTENTS) / 1000, damping: 3 },
   };
 }

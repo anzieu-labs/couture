@@ -1412,7 +1412,7 @@ plus tard. **Effort** : S (jours), M (1 à 2 semaines), L (plusieurs semaines, r
 | Fonction CLO | Dans Couture | Écart |
 |---|---|---|
 | Placement / nesting, estimation du métrage | Oui (`marker.ts`, tissu plié ou à plat) | Raccord de motif, tissu à sens (velours) |
-| Fiche technique, fiche de présentation | Ordre de montage numéroté dans les exports | **Fiche de fournitures** (métrage, fil, boutons, zip, entoilage) ; pas à pas illustré par la 3D |
+| Fiche technique, fiche de présentation | Ordre de montage numéroté dans les exports, pas à pas en 3D, fiche de fournitures (`supplies.ts`) | Entoilage pièce par pièce (étape 14) |
 | Plateforme collaborative, commentaires | Projets, lien de lecture, import | Commentaires sur un projet partagé : ★ |
 | Génération par IA (AI Studio) | Assistant : patron décrit en texte, croquis → patron | Image d'ambiance du vêtement porté : ★ |
 
@@ -1474,6 +1474,12 @@ rang.
 
 11. **Fiche de fournitures et pas à pas** — ★★ / S. Métrage (depuis le plan de coupe), fil,
     boutons, zip, entoilage, élastique ; ordre de montage rejoué en 3D (§ 8.4, C8).
+    **Fait (2026-12-21)** : `lib/pattern/supplies.ts`, montrée à l'étape Export et imprimée au-dessus
+    de l'ordre de montage (PDF, SVG). Tissu, bord-côte, biais, élastique, boutons, pressions, zip,
+    sangle et boucles, garniture, couleurs à broder. Fil estimé : 2,5 m par mètre de piqûre, 7 m par
+    mètre de zigzag (valeurs Coats), 25 % en plus. Entoilage : la ceinture rigide seulement, le reste
+    attend l'étape 14. Au passage, les poches plaquées ne reçoivent plus de parementures à la coupe
+    et ont leur étape dans l'ordre de montage.
 12. **Photo de son tissu** — ★★ / M. Prise de vue ou import, redressement, recherche du raccord,
     échelle par une règle posée dessus ; motif aussi dans le plan de coupe (raccords, tissu à sens).
 13. **Superposition de vêtements** — ★★ / L. Deux modèles portés ensemble (haut rentré ou non,

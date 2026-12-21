@@ -1462,7 +1462,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
         <h1 className="sr-only">Couture</h1>
         {/* Keeps the island clear of the panel, and centred in the window on a wide screen (the settings and the account take as much on the right). */}
         <span className="hidden md:block md:w-[360px] md:shrink-0" aria-hidden />
-        <div className="hidden min-w-0 flex-1 justify-center md:flex">
+        {/* The island shows what fits the room it has (container widths): every part's words, those of the open part only, or the icons alone; less of it while the save buttons are there. */}
+        <div className="@container hidden min-w-0 flex-1 justify-center md:flex">
           <div className="pointer-events-auto relative flex min-w-0 items-center gap-1 rounded-full border border-line bg-white/85 p-1.5 shadow-sm backdrop-blur">
             {/* Back to the projects: the page one arrives on. */}
             <button
@@ -1483,6 +1484,14 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             <div role="tablist" aria-label={t.workshop} className="hidden min-w-0 items-center gap-0.5 md:flex">
               {tabs.map(({ id }) => {
                 const active = id === "patron" ? (tab === id && !inPanel) || picking || editing : id === "tissu" ? (tab === id && !inPanel && !editing) || picker === "textile" : tab === id && !inPanel && !editing;
+                const saving = dirty || sending;
+                const words = active
+                  ? saving
+                    ? { text: "@min-[35rem]:flex", dot: "@min-[35rem]:hidden" }
+                    : { text: "@min-[24rem]:flex", dot: "@min-[24rem]:hidden" }
+                  : saving
+                    ? { text: "@min-[58rem]:flex", dot: "@min-[58rem]:hidden" }
+                    : { text: "@min-[44rem]:flex", dot: "@min-[44rem]:hidden" };
                 return (
                   <button
                     key={id}
@@ -1492,19 +1501,19 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                     onClick={() => openTab(id)}
                     title={`${t.tabs[id]} · ${partValue[id]}`}
                     aria-label={`${t.tabs[id]} · ${partValue[id]}${changedTabs.has(id) ? ` · ${t.unsaved}` : ""}`}
-                    className="group relative flex min-w-0 shrink items-center gap-2 rounded-full p-1 text-left transition-colors hover:bg-canvas aria-selected:bg-ink aria-selected:text-white xl:pr-4"
+                    className="group relative flex min-w-0 shrink items-center gap-2 rounded-full p-1 text-left transition-colors hover:bg-canvas aria-selected:bg-ink aria-selected:text-white"
                   >
                     <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full border border-line bg-canvas text-muted group-aria-selected:border-white/30" aria-hidden>
                       {partPreview(id)}
                     </span>
-                    {/* Narrower than a wide screen: the icon alone (its name on hover), the unsaved dot on it. */}
-                    {changedTabs.has(id) && <span className="absolute right-0.5 top-0.5 size-2 rounded-full border border-white bg-[#c2703d] xl:hidden" title={t.unsaved} />}
-                    <span className="hidden min-w-0 flex-col xl:flex">
-                      <span className="relative self-start text-[9.5px] font-semibold uppercase leading-4 tracking-[0.14em] text-muted group-aria-selected:text-white/60">
-                        {t.tabs[id]}
-                        {changedTabs.has(id) && <span className="absolute -right-2.5 top-1 size-1.5 rounded-full bg-[#c2703d]" title={t.unsaved} />}
+                    {/* No room for the words: the icon alone (its name on hover), the unsaved dot on it. */}
+                    {changedTabs.has(id) && <span className={`absolute right-0.5 top-0.5 size-2 rounded-full border border-white bg-[#c2703d] ${words.dot}`} title={t.unsaved} />}
+                    <span className={`hidden min-w-0 flex-col pr-3 ${words.text}`}>
+                      <span className="flex min-w-0 items-center gap-1 text-[9.5px] font-semibold uppercase leading-4 tracking-[0.14em] text-muted group-aria-selected:text-white/60">
+                        <span className="truncate">{t.tabs[id]}</span>
+                        {changedTabs.has(id) && <span className="size-1.5 shrink-0 rounded-full bg-[#c2703d]" title={t.unsaved} />}
                       </span>
-                      <span className="max-w-24 truncate text-[13px] font-medium leading-4 xl:max-w-32">{partValue[id]}</span>
+                      <span className="max-w-32 truncate text-[13px] font-medium leading-4">{partValue[id]}</span>
                     </span>
                   </button>
                 );
@@ -1523,7 +1532,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                     title={`${t.saveTitle} (${shortcut}S)`}
                     aria-expanded={asking !== null || signInToSave}
                     aria-busy={sending}
-                    className="flex h-9 items-center gap-2 whitespace-nowrap rounded-full bg-[#c2703d] px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90"
+                    className="flex h-9 items-center gap-2 whitespace-nowrap rounded-full bg-[#c2703d] px-3 text-[13px] @min-[26rem]:px-3.5 font-semibold text-white transition-opacity hover:opacity-90"
                   >
                     {sending && (
                       <svg viewBox="0 0 16 16" className="size-3.5 animate-spin" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
@@ -1532,7 +1541,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                       </svg>
                     )}
                     {visiting ? t.importProject : t.save}
-                    {!sending && <kbd className="hidden font-sans text-[11px] font-medium text-white/75 xl:inline">{shortcut}S</kbd>}
+                    {!sending && <kbd className="hidden font-sans text-[11px] font-medium text-white/75 @min-[43rem]:inline">{shortcut}S</kbd>}
                   </button>
                   {/* Not saved after all: back to what was saved. */}
                   <button
@@ -1540,10 +1549,14 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                     onClick={revert}
                     disabled={sending}
                     title={`${t.revertTitle} (${shortcut}Z)`}
-                    className="ml-1 flex h-9 items-center gap-2 whitespace-nowrap rounded-full border border-line bg-white px-3.5 text-[13px] font-medium text-ink transition-colors hover:border-ink disabled:opacity-40"
+                    aria-label={t.revert}
+                    className="ml-1 flex h-9 min-w-9 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-line bg-white text-[13px] @min-[26rem]:px-3.5 font-medium text-ink transition-colors hover:border-ink disabled:opacity-40"
                   >
-                    {t.revert}
-                    <kbd className="hidden font-sans text-[11px] font-medium text-muted xl:inline">{shortcut}Z</kbd>
+                    <svg viewBox="0 0 16 16" className="size-4 @min-[26rem]:hidden" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="M6 3 3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6" />
+                    </svg>
+                    <span className="hidden @min-[26rem]:inline">{t.revert}</span>
+                    <kbd className="hidden font-sans text-[11px] font-medium text-muted @min-[43rem]:inline">{shortcut}Z</kbd>
                   </button>
                 </div>
               </div>
@@ -1610,7 +1623,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
               onClick={() => setPicker(picker === "settings" ? null : "settings")}
               aria-expanded={picker === "settings"}
               aria-haspopup="dialog"
-              className="h-11 rounded-full px-4 text-[13px] font-medium text-[#4a443d] transition-colors hover:text-ink aria-expanded:text-ink aria-expanded:underline aria-expanded:underline-offset-4"
+              className="h-11 rounded-full px-4 text-[13px] font-medium text-[#4a443d] md:px-1.5 xl:px-4 transition-colors hover:text-ink aria-expanded:text-ink aria-expanded:underline aria-expanded:underline-offset-4"
             >
               {t.settings}
             </button>
@@ -1826,6 +1839,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                 textile={textile}
                 fabric={fabric}
                 onFabric={setFabric}
+                filling={isFilled(def) ? filling : null}
+                embroidery={embroidered?.colors.length ?? 0}
                 editorOpen={editorOpen}
                 onEditor={setEditorOpen}
                 editCount={Object.keys(garment.edits).length}

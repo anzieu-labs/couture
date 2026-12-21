@@ -348,7 +348,8 @@ export function useGarment(
   // "Monter pas à pas": the garment sewn with the seams of the first steps of its assembly only
   // (lib/pattern/assembly.ts seamStages), one step more each time; null: all of them. Over as
   // soon as the pattern changes.
-  const stages = useMemo(() => (sewn ? seamStages(sewn) : []), [sewn]);
+  // Told with its pockets, so that the steps bear the numbers of the printed sewing order.
+  const stages = useMemo(() => (sewn ? seamStages(withPockets(sewn, history.pockets)) : []), [sewn, history.pockets]);
   const [montage, setMontage] = useState<{ step: number; of: typeof sewn } | null>(null);
   const montageStep = montage && montage.of === sewn && montage.step < stages.length ? montage.step : null;
   const setMontageStep = useCallback((step: number | null) => setMontage(step === null ? null : { step, of: sewn }), [sewn]);

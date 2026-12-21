@@ -2,6 +2,7 @@ import { allowanceNote, cutPieces, type Allowances, type CutPiece } from "../mar
 import { assemblyNote, assemblySteps } from "../assembly";
 import { currentLanguage, LOCALE, messages, tr } from "../../i18n";
 import { term } from "../../i18n/terms";
+import { suppliesTitle } from "../supplies";
 import { layoutShelves, pieceBlock, rotateBlock, testSquareBlock, textBlock, type Block, type Sheet } from "../sheet";
 import type { P2 } from "../curves";
 import type { Pattern, PiecePoint } from "../types";
@@ -78,6 +79,8 @@ export interface ExportOptions {
    * test square. What is drawn stays at scale 1 whatever the unit, and the DXF in millimetres.
    */
   units?: Units;
+  /** What to buy, a line each (lib/pattern/supplies.ts suppliesTold): printed with the sewing order on the PDF and the SVG. */
+  supplies?: string[];
 }
 
 /** The smallest miniature: dimensions divided by this. */
@@ -107,6 +110,7 @@ export function miniature(pattern: Pattern, k: number): Pattern {
       ...(piece.foldLabel && { foldLabel: s(piece.foldLabel) }),
     })),
     dims: pattern.dims.map((d) => ({ ...d, value: d.value / k })),
+    ...(pattern.webbing && { webbing: { ...pattern.webbing, length: pattern.webbing.length / k } }),
     // Closures as small as the rest: their places are told from the outline, which they follow, and an offset from it.
     ...(pattern.clasps && { clasps: pattern.clasps.map((c) => ({ a: at(c.a), b: at(c.b), ...(c.row && { row: { ...c.row, size: c.row.size / k, to: { a: at(c.row.to.a), b: at(c.row.to.b) } } }) })) }),
     // Darts and pleats shrink with their pieces (told by fractions of their edges, gathers do already).
@@ -208,6 +212,7 @@ export function exportPdf(full: Pattern, o: ExportOptions): Blob {
     paper,
     units: o.units,
     details: [stamp(pattern, o.units), tr(W).pieces(summary(pieces)), allowanceNote(allowances, o.units), ...mini],
+    supplies: o.supplies?.length ? { title: suppliesTitle(), lines: o.supplies } : undefined,
     assembly: { note: assemblyNote(), steps: assemblySteps(pattern, o.units, o.allowances.finishes) },
   });
   return new Blob([bytes as BlobPart], { type: "application/pdf" });
@@ -218,6 +223,7 @@ export function exportSvg(full: Pattern, o: ExportOptions): Blob {
   const pieces = cutPieces(pattern, allowances, { fold: o.fold, units: o.units }).map(labelled);
   const blocks = [
     testSquareBlock(pattern.name, [stamp(pattern, o.units), tr(W).pieces(summary(pieces)), allowanceNote(allowances, o.units), ...mini, tr(W).scale], o.units),
+    ...(o.supplies?.length ? [textBlock(suppliesTitle(), o.supplies)] : []),
     textBlock(tr(W).order, [assemblyNote(), ...assemblySteps(pattern, o.units, o.allowances.finishes)]),
     ...pieces.map((p) => pieceBlock(p, "print", text)),
   ];

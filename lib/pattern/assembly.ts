@@ -61,6 +61,8 @@ const L = messages({
     darts: (pieces: string) => `Pinces : piquer les pinces de ${pieces}, du bord jusqu'à la pointe, crans face à face ; nouer les fils à la pointe et coucher chaque pince au fer dans le sens de sa flèche.`,
     pleats: (pieces: string, down: boolean) => `Plis : sur ${pieces}, plier chaque pli en amenant le trait plein sur le trait en tirets, dans le sens de la flèche, et le bâtir dans la marge${down ? " ; piquer ceux qui sont barrés d'un trait, du bord jusqu'à ce trait" : ""}.`,
     gathers: (list: string) => `Fronces : passer deux fils de fronce dans la marge entre les crans, puis froncer ${list}, avant de coudre ces bords.`,
+    pockets: (list: string) => `Poches : remplier deux fois le haut et le piquer, replier les autres marges sur l'envers, puis piquer ${list} sur trois côtés, le haut ouvert, avec un point d'arrêt à chaque coin.`,
+    pocketOn: (pocket: string, piece: string) => `${pocket} sur ${piece}`,
     gatherOn: (piece: string, from: string, to: string) => `${piece} de ${from} à ${to}`,
     edges: {
       shoulder: "l'épaule", side: "le côté", arm: "l'emmanchure", neck: "l'encolure", hem: "le bas", waist: "la taille", cf: "le milieu devant", face: "le tour du visage",
@@ -125,6 +127,8 @@ const L = messages({
     darts: (pieces: string) => `Darts: stitch the darts of ${pieces}, from the edge to the point, notches matched; tie the threads at the point and press each dart the way of its arrow.`,
     pleats: (pieces: string, down: boolean) => `Pleats: on ${pieces}, fold each pleat by bringing the solid line onto the dashed one, the way of the arrow, and baste it in the allowance${down ? "; stitch down those crossed by a line, from the edge to that line" : ""}.`,
     gathers: (list: string) => `Gathers: run two gathering threads in the allowance between the notches, then gather ${list}, before sewing those edges.`,
+    pockets: (list: string) => `Pockets: turn the top under twice and stitch it, fold the other allowances to the wrong side, then stitch ${list} on three sides, the top left open, backstitching at each corner.`,
+    pocketOn: (pocket: string, piece: string) => `${pocket} on ${piece}`,
     gatherOn: (piece: string, from: string, to: string) => `${piece} from ${from} to ${to}`,
     edges: {
       shoulder: "the shoulder", side: "the side", arm: "the armhole", neck: "the neckline", hem: "the hem", waist: "the waist", cf: "the centre front", face: "the face opening",
@@ -188,6 +192,8 @@ const L = messages({
     darts: (pieces: string) => `Pinzas: pespuntear las pinzas de ${pieces}, del borde hasta la punta, piquetes enfrentados; anudar los hilos en la punta y planchar cada pinza en el sentido de su flecha.`,
     pleats: (pieces: string, down: boolean) => `Pliegues: en ${pieces}, doblar cada pliegue llevando la línea continua sobre la discontinua, en el sentido de la flecha, e hilvanarlo en el margen${down ? "; pespuntear los que cruza una línea, del borde hasta esa línea" : ""}.`,
     gathers: (list: string) => `Frunces: pasar dos hilos de fruncir en el margen entre los piquetes y fruncir ${list}, antes de coser esos bordes.`,
+    pockets: (list: string) => `Bolsillos: doblar dos veces la parte de arriba y pespuntearla, doblar los otros márgenes hacia el revés y pespuntear ${list} por tres lados, con la parte de arriba abierta, rematando en cada esquina.`,
+    pocketOn: (pocket: string, piece: string) => `${pocket} sobre ${piece}`,
     gatherOn: (piece: string, from: string, to: string) => `${piece} de ${from} a ${to}`,
     edges: {
       shoulder: "el hombro", side: "el costado", arm: "la sisa", neck: "el escote", hem: "el bajo", waist: "la cintura", cf: "el centro delantero", face: "el contorno de la cara",
@@ -251,6 +257,8 @@ const L = messages({
     darts: (pieces: string) => `Abnäher: die Abnäher von ${pieces} von der Kante bis zur Spitze steppen, Knipsmarken aufeinander; die Fäden an der Spitze verknoten und jeden Abnäher in Pfeilrichtung bügeln.`,
     pleats: (pieces: string, down: boolean) => `Falten: an ${pieces} jede Falte legen, die durchgezogene Linie auf die gestrichelte, in Pfeilrichtung, und in der Zugabe heften${down ? "; die mit einem Querstrich bis zu diesem Strich absteppen" : ""}.`,
     gathers: (list: string) => `Kräuseln: zwei Reihfäden in der Zugabe zwischen den Knipsmarken einziehen, dann ${list} einkräuseln, bevor diese Kanten genäht werden.`,
+    pockets: (list: string) => `Taschen: die Oberkante doppelt einschlagen und steppen, die übrigen Zugaben nach links umlegen, dann ${list} an drei Seiten aufsteppen, oben offen, Ecken verriegeln.`,
+    pocketOn: (pocket: string, piece: string) => `${pocket} auf ${piece}`,
     gatherOn: (piece: string, from: string, to: string) => `${piece} von ${from} auf ${to}`,
     edges: {
       shoulder: "die Schulter", side: "die Seite", arm: "das Armloch", neck: "der Ausschnitt", hem: "der Saum", waist: "die Taille", cf: "die vordere Mitte", face: "die Gesichtsöffnung",
@@ -391,7 +399,8 @@ function assembly(withBands: Pattern, units: Units, finishes?: readonly Finish[]
   // A piece cut twice for the simulation (the two sleeves) is told once.
   const seenNames = new Set<string>();
   const once = pattern.pieces.filter((p) => !seenNames.has(p.name) && seenNames.add(p.name));
-  const free = once.flatMap((piece) =>
+  // A patch pocket's edges are told in its own step (shapingSteps).
+  const free = once.filter((p) => !p.patch).flatMap((piece) =>
     piece.edges.filter((e) => e.allowance !== "none" && !sewn.has(`${piece.id}/${e.id}`)).map((e) => ({ piece, edge: e.id, allowance: e.allowance })),
   );
   const t = tr(L);
@@ -487,7 +496,7 @@ function assembly(withBands: Pattern, units: Units, finishes?: readonly Finish[]
   return { steps: steps.map((s, i) => `${i + 1}. ${s}`), stages };
 }
 
-/** The steps that make the darts, the pleats and the gathers of the pieces (lib/pattern/shaping.ts), before any seam. */
+/** The steps that make the darts, the pleats and the gathers of the pieces (lib/pattern/shaping.ts) and sew their pockets on, before any seam. */
 function shapingSteps(pattern: Pattern, numbers: Map<string, number>, units: Units): string[] {
   const t = tr(L);
   const placed = pattern.shaping ?? [];
@@ -511,6 +520,12 @@ function shapingSteps(pattern: Pattern, numbers: Map<string, number>, units: Uni
     told.add(line);
   }
   if (gathers.length) steps.push(t.gathers(list(gathers)));
+  // Patch pockets: sewn flat on their piece, its darts already closed.
+  const pockets = pattern.pieces.flatMap((p) => {
+    const host = p.patch && byId.get(p.patch);
+    return host ? [t.pocketOn(ref(p.name, numbers.get(p.name)), ref(host.name, numbers.get(host.name)))] : [];
+  });
+  if (pockets.length) steps.push(t.pockets(list(pockets)));
   return steps;
 }
 

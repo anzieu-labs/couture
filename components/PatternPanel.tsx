@@ -11,13 +11,16 @@ import { CUT_LABELS, isWorn, type GarmentDef, type GarmentParams } from "@/lib/p
 import { gradedAuto, gradedValue, ungradedValue } from "@/lib/pattern/grade";
 import type { DxfImport } from "@/lib/pattern/import/dxf";
 import type { BodyMeasures, Pattern } from "@/lib/pattern/types";
+import { suppliesOf, suppliesTitle, suppliesTold } from "@/lib/pattern/supplies";
 import type { Textile } from "@/lib/textiles/catalog";
+import type { Filling } from "@/lib/textiles/fillings";
 import { setSettings, useSettings, useUnits } from "./hooks/useSettings";
 import { MarkerSection, useMarker, type FabricChoice } from "./MarkerSection";
 import { FinishList } from "./FinishList";
 import { RangeField } from "./RangeField";
 import { seamColor, seamLegend } from "./seamColors";
 import { Section } from "./Section";
+import { textileName } from "./TextilePicker";
 import { useT } from "./hooks/useT";
 import { Gloss } from "./Term";
 
@@ -46,9 +49,6 @@ const T = messages({
     pieces: "Pièces",
     miniMargins: "Marges du mini patron",
     marginsValue: (seam: string, hem: string, fold: boolean) => `${seam} · ourlets ${hem}${fold ? " · au pli" : ""}`,
-    miniFabric: "Tissu du mini patron",
-    fabric: "Tissu à acheter",
-    fabricValue: (length: string, width: string) => `${length} en ${width}`,
     summary: "Récapitulatif",
     printing: "Impression",
     paper: "Papier du PDF",
@@ -111,9 +111,6 @@ const T = messages({
     pieces: "Pieces",
     miniMargins: "Mini pattern's allowances",
     marginsValue: (seam: string, hem: string, fold: boolean) => `${seam} · hems ${hem}${fold ? " · on the fold" : ""}`,
-    miniFabric: "Mini pattern's fabric",
-    fabric: "Fabric to buy",
-    fabricValue: (length: string, width: string) => `${length} at ${width} wide`,
     summary: "Summary",
     printing: "Printing",
     paper: "PDF paper",
@@ -176,9 +173,6 @@ const T = messages({
     pieces: "Piezas",
     miniMargins: "Márgenes del minipatrón",
     marginsValue: (seam: string, hem: string, fold: boolean) => `${seam} · dobladillos ${hem}${fold ? " · al doblez" : ""}`,
-    miniFabric: "Tela del minipatrón",
-    fabric: "Tela que comprar",
-    fabricValue: (length: string, width: string) => `${length} en ${width} de ancho`,
     summary: "Resumen",
     printing: "Impresión",
     paper: "Papel del PDF",
@@ -241,9 +235,6 @@ const T = messages({
     pieces: "Teile",
     miniMargins: "Zugaben des Mini-Schnittmusters",
     marginsValue: (seam: string, hem: string, fold: boolean) => `${seam} · Säume ${hem}${fold ? " · im Bruch" : ""}`,
-    miniFabric: "Stoff des Mini-Schnittmusters",
-    fabric: "Zu kaufender Stoff",
-    fabricValue: (length: string, width: string) => `${length} bei ${width} Breite`,
     summary: "Übersicht",
     printing: "Drucken",
     paper: "PDF-Papier",
@@ -311,6 +302,9 @@ interface Props {
   textile: Textile;
   fabric: FabricChoice;
   onFabric: (f: FabricChoice) => void;
+  /** What it is filled with (null: it is not), and how many colours its embroidery has (0: none): among the supplies. */
+  filling: Filling | null;
+  embroidery: number;
   editorOpen: boolean;
   onEditor: (open: boolean) => void;
   /** Number of edited points. */
@@ -454,7 +448,7 @@ function FinishesSection({ pattern, cutting, onCutting }: { pattern: Pattern; cu
 
 /** What is about to be exported, at which scale, then the files. */
 function ExportStep({
-  pattern, garment, cutting, reduce, onReduce, textile, fabric, issue,
+  pattern, garment, cutting, reduce, onReduce, textile, fabric, filling, embroidery, issue,
 }: {
   pattern: Pattern | null;
   garment: GarmentDef;
@@ -463,6 +457,8 @@ function ExportStep({
   onReduce: (k: number) => void;
   textile: Textile;
   fabric: FabricChoice;
+  filling: Filling | null;
+  embroidery: number;
   issue: string | undefined;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -477,13 +473,17 @@ function ExportStep({
   // Its allowances are narrowed with it: what the files are cut with, and the fabric counted for.
   const cutAs = useMemo(() => ({ ...cutting, allowances: miniAllowances(cutting.allowances, reduce) }), [cutting, reduce]);
   const { complete, bought } = useMarker(mini, cutAs, textile, fabric);
+  // What to buy: shown here, and printed with the sewing order.
+  const supplies = mini
+    ? suppliesOf(mini, { allowances: cutAs.allowances, units: u.units, fabric: { name: textileName(textile), width: fabric.width, length: complete ? bought : null }, filling, embroidery, reduce })
+    : [];
   const run = (e: (typeof EXPORTS)[number]) => {
     if (!cut) return;
     setBusy(e.id);
     // Let the button repaint before the (synchronous) layout search.
     setTimeout(() => {
       try {
-        download(e.run(cut, { ...cutting, reduce, paper, units: u.units }), `${slug(term(cut.name))}${reduce > 1 ? `-mini-${reduce}` : ""}${e.id === "astm" ? "-astm" : ""}.${e.ext}`);
+        download(e.run(cut, { ...cutting, reduce, paper, units: u.units, supplies: suppliesTold(supplies) }), `${slug(term(cut.name))}${reduce > 1 ? `-mini-${reduce}` : ""}${e.id === "astm" ? "-astm" : ""}.${e.ext}`);
       } finally {
         setBusy(null);
       }
@@ -496,7 +496,6 @@ function ExportStep({
     [t.garment, garment.image && garment.cut ? `${garment.name} · ${CUT_LABELS[garment.cut].toLowerCase()}` : garment.name],
     [t.pieces, counts.size ? [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(", ") : "—"],
     [reduce > 1 ? t.miniMargins : t.margins, t.marginsValue(u.length(cutAs.allowances.seam), u.length(cutAs.allowances.hem), cutting.fold)],
-    [reduce > 1 ? t.miniFabric : t.fabric, complete ? t.fabricValue(u.fabric(bought), u.length(fabric.width, 0)) : "—"],
   ];
   return (
     <>
@@ -514,6 +513,27 @@ function ExportStep({
           ))}
         </dl>
       </Section>
+      {supplies.length > 0 && (
+        <Section title={suppliesTitle()} aside={reduce > 1 ? t.mini(reduce) : undefined}>
+          <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line text-xs">
+            {supplies.map((s, i) => (
+              <li key={i} className="bg-white px-3 py-2">
+                <span className="flex justify-between gap-3">
+                  <span className="font-medium">
+                    <Gloss>{s.label}</Gloss>
+                  </span>
+                  <span className="shrink-0 text-right font-medium tabular-nums">{s.quantity}</span>
+                </span>
+                {s.detail && (
+                  <span className="mt-0.5 block text-[11px] leading-snug text-muted">
+                    <Gloss>{s.detail}</Gloss>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       <Section title={t.printing}>
         <label className="mb-4 flex items-center justify-between gap-3 text-xs">
           <span className="font-medium">{t.paper}</span>
@@ -592,7 +612,7 @@ function ExportStep({
 }
 
 export function PatternPanel({
-  step, onStep, pattern, garment, imported, onDismissImported, params, onParams, measures, progress, cutting, onCutting, reduce, onReduce, textile, fabric, onFabric, editorOpen, onEditor, editCount, onResetEdits, issues,
+  step, onStep, pattern, garment, imported, onDismissImported, params, onParams, measures, progress, cutting, onCutting, reduce, onReduce, textile, fabric, onFabric, filling, embroidery, editorOpen, onEditor, editCount, onResetEdits, issues,
 }: Props) {
   const u = useUnits();
   const t = useT(T);
@@ -765,7 +785,7 @@ export function PatternPanel({
         </>
       )}
 
-      {step === "export" && <ExportStep pattern={pattern} garment={garment} cutting={cutting} reduce={reduce} onReduce={onReduce} textile={textile} fabric={fabric} issue={issues[0]} />}
+      {step === "export" && <ExportStep pattern={pattern} garment={garment} cutting={cutting} reduce={reduce} onReduce={onReduce} textile={textile} fabric={fabric} filling={filling} embroidery={embroidery} issue={issues[0]} />}
 
       {/* The garment is sewn again by itself whenever the pattern, the body or the fabric changes. */}
       <p className="text-[11px] text-muted">
