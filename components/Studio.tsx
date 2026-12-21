@@ -28,6 +28,7 @@ import type { FitMode } from "@/lib/viewer/fitMap";
 import type { Ease } from "@/lib/garment/ease";
 import type { ViewPreset } from "@/lib/viewer/GarmentViewer";
 import type { SeamProposal } from "@/lib/viewer/PatternOverlay";
+import type { TapeMode, TapeReading } from "@/lib/viewer/TapeMeasure";
 import { AssistantPanel } from "./AssistantPanel";
 import { FitLegend } from "./FitLegend";
 import Image from "next/image";
@@ -44,6 +45,7 @@ import { MorphologyPanel } from "./MorphologyPanel";
 import { PatternEditor } from "./PatternEditor";
 import { PatternPanel, type PatternStep } from "./PatternPanel";
 import { RangeField } from "./RangeField";
+import { TapePanel } from "./TapePanel";
 import { EmbroideryPanel, type EmbroideryShown } from "./EmbroideryPanel";
 import { SignInButton } from "./AccountButton";
 import { DEFAULT_OPTIONS } from "@/lib/embroidery/digitize";
@@ -210,11 +212,14 @@ const T = messages({
     cadence: "Cadence",
     perMinute: "pas/min",
     slowWalk: "Marche lente",
-    display: "Affichage du vêtement",
+    display: "Affichage",
+    displayLabel: "Affichage du vêtement",
     pose: "Pose",
     poseLabel: "Pose du mannequin",
     resewTitle: "Recommencer la couture : le vêtement est posé à nouveau sur le mannequin, cousu et drapé",
     resew: "Recoudre",
+    tape: "Mesurer",
+    tapeTitle: "Mètre ruban : le tour du vêtement et l'aisance à une hauteur, ou la longueur entre deux points",
     assistant: "Assistant",
     loading: "Chargement du mannequin…",
     noWebgl: "Impossible d'initialiser le rendu 3D sur ce navigateur.",
@@ -259,11 +264,14 @@ const T = messages({
     cadence: "Cadence",
     perMinute: "steps/min",
     slowWalk: "Slow walk",
-    display: "Garment display",
+    display: "Display",
+    displayLabel: "Garment display",
     pose: "Pose",
     poseLabel: "Mannequin's pose",
     resewTitle: "Sew again: the garment is put back on the mannequin, sewn and draped",
     resew: "Re-sew",
+    tape: "Measure",
+    tapeTitle: "Tape measure: the garment's girth and the ease at a height, or the length between two points",
     assistant: "Assistant",
     loading: "Loading the mannequin…",
     noWebgl: "3D rendering could not be started in this browser.",
@@ -308,11 +316,14 @@ const T = messages({
     cadence: "Cadencia",
     perMinute: "pasos/min",
     slowWalk: "Paso lento",
-    display: "Visualización de la prenda",
+    display: "Vista",
+    displayLabel: "Visualización de la prenda",
     pose: "Pose",
     poseLabel: "Pose del maniquí",
     resewTitle: "Volver a coser: la prenda se coloca de nuevo en el maniquí, se cose y se drapea",
     resew: "Volver a coser",
+    tape: "Medir",
+    tapeTitle: "Cinta métrica: el contorno de la prenda y la holgura a una altura, o la longitud entre dos puntos",
     assistant: "Asistente",
     loading: "Cargando el maniquí…",
     noWebgl: "No se pudo iniciar la vista 3D en este navegador.",
@@ -357,11 +368,14 @@ const T = messages({
     cadence: "Kadenz",
     perMinute: "Schritte/min",
     slowWalk: "Langsames Gehen",
-    display: "Darstellung des Kleidungsstücks",
+    display: "Ansicht",
+    displayLabel: "Darstellung des Kleidungsstücks",
     pose: "Pose",
     poseLabel: "Pose der Puppe",
     resewTitle: "Neu nähen: Das Kleidungsstück wird der Puppe wieder angezogen, genäht und drapiert",
     resew: "Neu nähen",
+    tape: "Messen",
+    tapeTitle: "Maßband: Umfang und Bewegungszugabe auf einer Höhe oder die Länge zwischen zwei Punkten",
     assistant: "Assistent",
     loading: "Puppe wird geladen…",
     noWebgl: "3D-Darstellung konnte in diesem Browser nicht gestartet werden.",
@@ -470,6 +484,9 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const [fitMode, setFitMode] = useState<FitMode | null>(null);
   // The garment's ease (lib/garment/ease.ts), shown with the snugness map once the garment has come to rest.
   const [ease, setEase] = useState<Ease[] | null>(null);
+  // The tape measure on the garment (lib/viewer/TapeMeasure.ts): what it measures (null: put away), and what it reads.
+  const [tape, setTape] = useState<TapeMode | null>(null);
+  const [tapeReading, setTapeReading] = useState<TapeReading | null>(null);
   const [cutting, setCutting] = useState<ExportOptions>({ allowances: DEFAULT_ALLOWANCES, fold: true });
   // The fabric the length to buy is worked out for (pattern tab).
   const [fabric, setFabric] = useState<FabricChoice>(DEFAULT_FABRIC);
@@ -739,6 +756,17 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       clearInterval(timer);
     };
   }, [fitMode, simProgress, viewerRef]);
+
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!ready || !viewer) return;
+    viewer.onTape = setTapeReading;
+    viewer.setTape(tape);
+    if (!tape) return;
+    const away = (e: KeyboardEvent) => e.key === "Escape" && setTape(null);
+    window.addEventListener("keydown", away);
+    return () => window.removeEventListener("keydown", away);
+  }, [ready, tape, viewerRef]);
 
   useEffect(() => {
     if (ready) viewerRef.current?.setWalking(worn && walking);
@@ -1662,10 +1690,17 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
           {ready && !assistantOpen && (
             <div
               ref={sheetRef}
-              aria-hidden={editing || roomy}
-              className={`pointer-events-none absolute right-10 top-1/2 hidden w-72 -translate-y-1/2 transition-opacity motion-reduce:transition-none min-[56rem]:block ${editing || roomy ? "opacity-0 duration-200" : "opacity-100 delay-300 duration-500"}`}
+              aria-hidden={editing || roomy || !!tape}
+              className={`pointer-events-none absolute right-10 top-1/2 hidden w-72 -translate-y-1/2 transition-opacity motion-reduce:transition-none min-[56rem]:block ${editing || roomy || tape ? "opacity-0 duration-200" : "opacity-100 delay-300 duration-500"}`}
             >
               {sheetContent}
+            </div>
+          )}
+
+          {/* The tape measure in hand: what it reads, in the garment's title's place. */}
+          {ready && simBackend && tape && (
+            <div className="absolute right-2 top-2 z-10 max-h-[calc(100%-6rem)] overflow-y-auto md:right-4 md:top-1/2 md:max-h-[calc(100%-13rem)] md:-translate-y-1/2 @min-[56rem]:right-10">
+              <TapePanel mode={tape} reading={tapeReading} onMode={setTape} onMove={(to) => viewerRef.current?.moveTape(to)} onClose={() => setTape(null)} />
             </div>
           )}
 
@@ -1690,22 +1725,22 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             {fitMode && <FitLegend mode={fitMode} ease={fitMode === "snug" && simProgress >= 1 ? ease : null} />}
             <div className="flex max-w-full flex-wrap items-center justify-center gap-x-6 gap-y-1 rounded-full bg-canvas/70 px-5 py-1 text-xs backdrop-blur">
               {simBackend && (
-                <div className="flex items-center gap-4" role="group" aria-label={t.display}>
-                  {DISPLAY_MODES.map((m) => (
-                    <button
-                      key={m.key}
-                      type="button"
-                      title={t.displays[m.key].title}
-                      onClick={() => setFitMode(m.id)}
-                      aria-pressed={fitMode === m.id}
-                      className="border-b-[1.5px] border-transparent py-1.5 font-medium text-muted transition-colors hover:text-ink aria-pressed:border-ink aria-pressed:font-semibold aria-pressed:text-ink"
-                    >
-                      {t.displays[m.key].label}
-                    </button>
-                  ))}
-                </div>
+                <label className="flex items-center gap-1.5 py-1.5">
+                  <span className="text-muted">{t.display}</span>
+                  <select
+                    value={DISPLAY_MODES.find((m) => m.id === fitMode)?.key}
+                    onChange={(e) => setFitMode(DISPLAY_MODES.find((m) => m.key === e.target.value)?.id ?? null)}
+                    className="cursor-pointer bg-transparent pr-1 font-medium outline-none"
+                    aria-label={t.displayLabel}
+                  >
+                    {DISPLAY_MODES.map((m) => (
+                      <option key={m.key} value={m.key} title={t.displays[m.key].title}>
+                        {t.displays[m.key].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
-              {simBackend && <span className="h-4 w-px bg-line" aria-hidden />}
               {ready && worn && (
                 <label className="flex items-center gap-1.5 py-1.5">
                   <span className="text-muted">{t.pose}</span>
@@ -1717,6 +1752,22 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                     ))}
                   </select>
                 </label>
+              )}
+              {simBackend && <span className="hidden h-4 w-px bg-line md:block" aria-hidden />}
+              {simBackend && (
+                <button
+                  type="button"
+                  title={t.tapeTitle}
+                  onClick={() => setTape(tape ? null : "round")}
+                  aria-pressed={!!tape}
+                  className="inline-flex items-center gap-1.5 border-b-[1.5px] border-transparent py-1.5 font-medium transition-opacity hover:opacity-70 aria-pressed:border-ink aria-pressed:font-semibold"
+                >
+                  <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="M2.5 13.5l11-11 4 4-11 11z" />
+                    <path d="M5.5 10.5l1.7 1.7M8.5 7.5l1.7 1.7M11.5 4.5l1.7 1.7" />
+                  </svg>
+                  {t.tape}
+                </button>
               )}
               <button
                 type="button"
@@ -1734,12 +1785,12 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             </div>
           </div>
 
-          {/* The way to the assistant while it is closed: bottom right of the view. */}
+          {/* The way to the assistant while it is closed: bottom right of the view, above the bar where the two would not fit side by side (the 2D editor open); on a phone, top left. */}
           {!assistantOpen && (
             <button
               type="button"
               onClick={() => setAssistantOpen(true)}
-              className="absolute bottom-4 right-4 z-10 inline-flex h-11 items-center gap-2 rounded-full border border-line bg-panel px-5 text-sm font-medium shadow-sm transition-colors hover:border-ink md:bottom-6 md:right-6"
+              className="absolute left-4 top-4 z-10 inline-flex h-11 items-center gap-2 rounded-full border border-line bg-panel px-5 text-sm font-medium shadow-sm transition-colors hover:border-ink md:bottom-20 md:left-auto md:right-6 md:top-auto md:@min-[56rem]:bottom-6"
             >
               <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
                 <path d="M10 2l1.8 4.6L16.5 8l-4.7 1.6L10 14l-1.8-4.4L3.5 8l4.7-1.4z" />

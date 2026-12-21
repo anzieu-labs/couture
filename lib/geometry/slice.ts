@@ -129,8 +129,9 @@ export class MeshSlicer {
   }
 }
 
-export function convexHullPerimeter(points: P2[]): number {
-  if (points.length < 3) return 0;
+/** The convex hull's corners, in order: what a tape pulled round the points touches. */
+export function convexHull(points: P2[]): P2[] {
+  if (points.length < 3) return points.slice();
   const pts = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const cr = (o: P2, a: P2, b: P2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   const half = (list: P2[]) => {
@@ -142,7 +143,12 @@ export function convexHullPerimeter(points: P2[]): number {
     h.pop();
     return h;
   };
-  const hull = half(pts).concat(half(pts.slice().reverse()));
+  return half(pts).concat(half(pts.slice().reverse()));
+}
+
+export function convexHullPerimeter(points: P2[]): number {
+  if (points.length < 3) return 0;
+  const hull = convexHull(points);
   let per = 0;
   for (let i = 0; i < hull.length; i++) {
     const a = hull[i], b = hull[(i + 1) % hull.length];

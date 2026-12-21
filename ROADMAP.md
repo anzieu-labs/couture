@@ -1360,7 +1360,7 @@ plus tard. **Effort** : S (jours), M (1 à 2 semaines), L (plusieurs semaines, r
 | **Lignes internes** : plis, pli creux, fronces, ligne de repassage, surpiqûre | Outils « Pli » (couché, creux, piqué) et « Fronces » ; lignes sur les exports | Pas de ligne de repassage ni de surpiqûre libres |
 | Marges, crans, droit-fil | Oui (`markings.ts`), coins d'ourlet en miroir | Crans de position sur lignes internes (lignes internes : étape 4) |
 | **Gradation** multi-tailles, POM, tableau de mesures | Non : une taille, celle du mannequin | Volontaire (sur mesure) ; utile seulement pour publier un patron |
-| Mètre / mesure de longueurs de couture, comparaison de coutures | Longueurs de coutures comparées dans l'éditeur | Pas de **mètre ruban** sur le vêtement 3D ni de mesure d'aisance |
+| Mètre / mesure de longueurs de couture, comparaison de coutures | Longueurs de coutures comparées dans l'éditeur | **Fait** : mètre ruban sur le vêtement 3D et aisance (§ 8.2, étape 1) |
 | Import DXF / PLT, export DXF AAMA | Import et export DXF AAMA, PDF tuilé, SVG | PLT (peu utile aux amateurs) ; ASTM : § 1, Export du patron |
 | Stylo 3D, croquis sur l'avatar, aplatissement en patron | L'assistant reproduit un croquis 2D envoyé | Pas de dessin sur le mannequin 3D : non retenu (§ 8.2) |
 
@@ -1386,7 +1386,7 @@ plus tard. **Effort** : S (jours), M (1 à 2 semaines), L (plusieurs semaines, r
 | Carte de contrainte / étirement / pression | Tension et étirement | Pas de vue par **chaîne / trame / biais**, ni de **pression sur le corps** (vêtement trop serré à un endroit) |
 | Carte d'étirement « portable » selon le tissu (2026.0) | Non | Seuil d'alerte par tissu : « ce jersey tient, ce lin non » |
 | Pose, marche, animation | Marche, course, assis, accroupi | Bras levés, mouvement personnalisé : ★ |
-| Coupe en section (cross-section) | Non | Voir l'aisance entre corps et tissu, l'ordre des couches |
+| Coupe en section (cross-section) | Dans le mètre ruban : corps et tissu à la hauteur mesurée | L'ordre des couches |
 
 #### 8.1.4 Tissus et matières
 
@@ -1436,13 +1436,21 @@ rang.
    le corps ; côté vêtement, la coupe des pièces qui font le tour du tronc (ni manches ni
    capuche), toutes ensemble. Mesuré (jersey, mannequin par défaut, solveur CPU) : t‑shirt homme
    +7 / +28 / +11 cm, oversize homme +21 / +42 / +26, t‑shirt femme +5 / +14 / +7, jupe femme
-   +3 aux hanches. Une hauteur que le vêtement n'entoure pas est omise. *Reste* : mesurer à la
-   hauteur cliquée, entre deux points, et la coupe en section.
+   +3 aux hanches. Une hauteur que le vêtement n'entoure pas est omise.
+   **Fait (2026-12-21, `lib/garment/tape.ts`, `lib/viewer/TapeMeasure.ts`, bouton « Mesurer » de la
+   vue 3D)** : l'outil mètre ruban, comme celui de CLO 3D. *Tour* : cliquer le vêtement, glisser
+   dessus ou régler la hauteur donne le tour du vêtement, celui du corps dessous et l'aisance,
+   avec la coupe des deux vue de dessus ; raccourcis poitrine, taille, hanches (mêmes chiffres que
+   la carte Serrage). Sur une manche, la coupe est prise en travers du bras ; sur un pantalon, une
+   jambe ; sous une jupe, les deux ; au-dessus des aisselles, les épaules avec les bras ; sur un
+   chien, en travers du dos. *Deux points* : longueur le long du tissu, coutures comprises (le
+   plus court des chemins coupés par un plan passant par les deux points), et en ligne droite ;
+   les points suivent le tissu et se déplacent. Les tours se prennent mannequin debout, immobile.
 2. **Carte d'ajustement lisible** — ★★★ / S→M.
    Ajouter à Tension / Étirement une vue **Serrage** (pression du tissu sur le corps) et un
    seuil par tissu : vert « à l'aise », orange « près du corps », rouge « trop serré pour ce
    tissu » (le jersey tolère 20 %, le lin 2 %). Réutilise le calcul existant.
-   **Fait (2026-12-15, `lib/viewer/fitMap.ts` mode `snug`, bouton « Serrage » de la vue 3D)** :
+   **Fait (2026-12-15, `lib/viewer/fitMap.ts` mode `snug`, affichage « Serrage » de la vue 3D)** :
    l'allongement chaîne / trame divisé par ce que ce tissu donne sous une charge légère
    (`Textile.stretch`) — c'est la tension divisée par la charge qui définit le module
    (`REFERENCE_LOAD`), donc le même calcul sur le CPU et le GPU. Légende : sous 50 % à l'aise,

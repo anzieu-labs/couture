@@ -8,7 +8,7 @@ import type { DogBody } from "../avatar/dog/body";
 import type { DogRequest, DogResponse } from "../avatar/dog/dog.worker";
 import type { DogMeasures } from "../avatar/dog/sizes";
 import { measureBody, type BodyMeasurement } from "../avatar/measure";
-import { garmentEase, type Ease } from "../garment/ease";
+import { garmentEase, type Ease, type EaseLevel } from "../garment/ease";
 import { Animator, CADENCE, MOTION_DELAY, NORMAL_GAIT, standingBody, type Gait, type Posture, type Side } from "../avatar/motion";
 import { BONE_STRIDE, Skeleton, skinVertices, type Vec3 } from "../avatar/skeleton";
 import { GarmentSimulator } from "../garment/GarmentSimulator";
@@ -40,6 +40,8 @@ import type { FitMode } from "./fitMap";
 import { GpuClothShell } from "./GpuClothShell";
 import { HandHandles } from "./HandHandles";
 import { FabricMaterial } from "./FabricMaterial";
+import type { TapeScene } from "../garment/tape";
+import { TapeMeasure, type TapeMode, type TapeReading } from "./TapeMeasure";
 import { PatternOverlay, type EdgeColor, type SeamProposal } from "./PatternOverlay";
 
 export type ViewPreset = "face" | "profil" | "dos" | "buste" | "objet";
@@ -177,6 +179,9 @@ export class GarmentViewer {
   /** The embroidery was dragged on the garment (`done` once released). */
   onEmbroideryPlace?: (placement: EmbroideryPlacement, done: boolean) => void;
 
+  /** What the tape measure reads on the garment changed (setTape); null: nothing to measure yet. */
+  onTape?: (reading: TapeReading | null) => void;
+
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: OrbitControls;
@@ -187,6 +192,7 @@ export class GarmentViewer {
   private readonly handles: HandHandles;
   private readonly grabber: ClothGrab;
   private readonly overlay: PatternOverlay;
+  private readonly tape: TapeMeasure;
   private readonly embroidery: EmbroideryDecal;
   /** Patch pockets, drawn on the cloth (PocketDecal.ts). */
   private readonly pockets = new PocketDecal();
@@ -319,6 +325,9 @@ export class GarmentViewer {
       this.body.visible ? { positions: this.bodyGeo.getAttribute("position").array, triangles: anny.indices }
       : this.dogMesh.visible && this.dog ? { positions: this.dog.positions, triangles: this.dog.indices }
       : null;
+    // Before every other tool: in hand, the tape measure takes the presses on the cloth.
+    this.tape = new TapeMeasure(this.camera, renderer.domElement, this.figure, this.controls, () => this.tapeScene(), skin, () => this.garmentGeometry?.thickness ?? 0);
+    this.tape.onRead = (reading) => this.onTape?.(reading);
     // Before the pattern overlay and the cloth's hold: a press on the embroidery moves it.
     this.embroidery = new EmbroideryDecal(this.camera, renderer.domElement, this.figure, this.controls, () => this.pickable(), skin, () => this.garmentRest);
     this.embroidery.onPlace = (shown, done) => {
@@ -547,6 +556,29 @@ export class GarmentViewer {
     const positions = g.gpu ? await (g.gpu.solver.readPositions() ?? Promise.resolve(g.positions)) : g.positions;
     if (!positions || this.garment !== g) return null;
     return garmentEase(c.slicer, c.shape.joints, { positions, triangles: g.triangles, piece: pieces.piece, pieceIds: pieces.ids });
+  }
+
+  /** Takes the tape measure in hand (TapeMeasure.ts), round the garment or between two points of it; null puts it away. */
+  setTape(mode: TapeMode | null) {
+    this.tape.set(mode);
+  }
+
+  /** Slides the tape that goes round the garment (TapeRound.at, m), or puts it at the chest, the waist or the hips. */
+  moveTape(to: number | EaseLevel) {
+    if (typeof to === "number") this.tape.slide(to);
+    else this.tape.goTo(to);
+  }
+
+  /** What the tape measures: the garment, once sewn, and the body or the dog in it. */
+  private tapeScene(): TapeScene | null {
+    const cloth = this.pickable(), pieces = this.garmentPieces;
+    if (!cloth || !pieces) return null;
+    const c = this.body.visible ? this.current() : null;
+    return {
+      garment: { ...cloth, piece: pieces.piece, pieceIds: pieces.ids },
+      body: c && { rest: { positions: c.shape.positions, triangles: this.anny.indices }, slicer: c.slicer, restJoints: c.shape.joints, stand: { positions: this.stand.positions, triangles: this.anny.indices }, joints: this.stand.joints },
+      dog: this.dogMesh.visible && this.dog ? { positions: this.dog.positions, triangles: this.dog.indices } : null,
+    };
   }
 
   // --- Garment --------------------------------------------------------------
@@ -800,6 +832,7 @@ export class GarmentViewer {
     garment.mesh.castShadow = garment.mesh.receiveShadow = true;
     this.figure.add(garment.mesh);
     this.garment = garment;
+    this.tape.garmentChanged();
     this.setFitMap(this.fitMode);
   }
 
@@ -1159,10 +1192,11 @@ export class GarmentViewer {
     // A pattern point wins over the cloth under it.
     this.embroidery.update();
     if (this.embroideryUnplaced) this.placeEmbroideryInView();
-    const cursor = this.overlay.cursor ?? this.embroidery.cursor ?? this.grabber.cursor ?? "";
+    const cursor = this.tape.cursor ?? this.overlay.cursor ?? this.embroidery.cursor ?? this.grabber.cursor ?? "";
     if (cursor !== this.cursor) this.renderer.domElement.style.cursor = this.cursor = cursor;
     const bones = garment?.cpu ? this.cpuBones : this.animator.sample(this.clock, this.bones) ? this.bones : null;
     this.poseBody(bones);
+    this.tape.frame(!!bones);
     this.handles.update(this.wrists(bones));
     if (this.tween) {
       const { t0, from, to, targetFrom, targetTo } = this.tween;
@@ -1335,6 +1369,7 @@ export class GarmentViewer {
     this.handles.dispose();
     this.grabber.dispose();
     this.overlay.dispose();
+    this.tape.dispose();
 
     this.embroidery.dispose();
     this.fitMaterial.dispose();
