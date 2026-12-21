@@ -1462,8 +1462,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
     <>
               {def.cut && <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{t.cut(language === "en" || language === "de" ? CUT_LABELS[def.cut] : CUT_LABELS[def.cut].toLowerCase())}</p>}
               {/* Lines as tall as the letters: a letter turned light is painted within its line, and a glyph reaching above it would lose its top. */}
-              <h2 className="mt-2 font-serif text-[72px] leading-[1.04] tracking-tight">{def.name}</h2>
-              {def.description && <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-[#4a443d]">{def.description}</p>}
+              <h2 className="mt-2 font-serif text-[72px] leading-[1.04] tracking-tight [@media(max-height:70rem)]:text-[52px]">{def.name}</h2>
+              {def.description && <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-[#4a443d] [@media(max-height:60rem)]:hidden">{def.description}</p>}
               <WorkshopSheet
                 garment={def}
                 params={garment.params}
@@ -1476,7 +1476,7 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                 colors={colors}
                 filling={isFilled(def) ? filling : null}
                 body={worn ? body.measurements : null}
-                width={fabric.width}
+                supplies={{ pattern: garment.issues.length ? null : garment.pattern, cutting, reduce, textile, fabric }}
                 embroidery={embroidered}
                 measures={garment.measures}
               />
@@ -1691,9 +1691,10 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
             <div
               ref={sheetRef}
               aria-hidden={editing || roomy || !!tape}
-              className={`pointer-events-none absolute right-10 top-1/2 hidden w-72 -translate-y-1/2 transition-opacity motion-reduce:transition-none min-[56rem]:block ${editing || roomy || tape ? "opacity-0 duration-200" : "opacity-100 delay-300 duration-500"}`}
+              className={`pointer-events-none absolute bottom-24 right-10 top-28 hidden w-72 flex-col justify-center transition-opacity motion-reduce:transition-none min-[56rem]:flex ${editing || roomy || tape ? "opacity-0 duration-200" : "opacity-100 delay-300 duration-500"}`}
             >
-              {sheetContent}
+              {/* Taller than the window has room for: it scrolls, between the top bar and the assistant's button, fading at its foot. */}
+              <div className={`max-h-full overflow-y-auto pb-8 [mask-image:linear-gradient(to_top,transparent,black_2rem)] [scrollbar-width:none] ${editing || roomy || tape ? "" : "pointer-events-auto"}`}>{sheetContent}</div>
             </div>
           )}
 

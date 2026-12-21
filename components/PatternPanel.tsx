@@ -1,26 +1,26 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { download, exportDxf, exportDxfAstm, exportPdf, exportSvg, isPaper, isRoll, MAX_REDUCE, MINI_ALLOWANCE, miniAllowances, miniature, PAPER_IDS, PAPERS, type ExportOptions } from "@/lib/pattern/export";
+import { download, exportDxf, exportDxfAstm, exportPdf, exportSvg, isPaper, isRoll, MAX_REDUCE, MINI_ALLOWANCE, miniature, PAPER_IDS, PAPERS, type ExportOptions } from "@/lib/pattern/export";
 import { cutPieces } from "@/lib/pattern/markings";
 import { freeRings } from "@/lib/pattern/finish";
 import { layoutRow, pieceBlock, type Prim } from "@/lib/pattern/sheet";
 import { messages, plural } from "@/lib/i18n";
 import { term } from "@/lib/i18n/terms";
-import { CUT_LABELS, isWorn, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
+import { isWorn, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
 import { gradedAuto, gradedValue, ungradedValue } from "@/lib/pattern/grade";
 import type { DxfImport } from "@/lib/pattern/import/dxf";
 import type { BodyMeasures, Pattern } from "@/lib/pattern/types";
-import { suppliesOf, suppliesTitle, suppliesTold } from "@/lib/pattern/supplies";
+import { suppliesTold } from "@/lib/pattern/supplies";
 import type { Textile } from "@/lib/textiles/catalog";
 import type { Filling } from "@/lib/textiles/fillings";
 import { setSettings, useSettings, useUnits } from "./hooks/useSettings";
-import { MarkerSection, useMarker, type FabricChoice } from "./MarkerSection";
+import { MarkerSection, type FabricChoice } from "./MarkerSection";
 import { FinishList } from "./FinishList";
 import { RangeField } from "./RangeField";
 import { seamColor, seamLegend } from "./seamColors";
 import { Section } from "./Section";
-import { textileName } from "./TextilePicker";
+import { SuppliesSection, useSupplies } from "./Supplies";
 import { useT } from "./hooks/useT";
 import { Gloss } from "./Term";
 
@@ -45,11 +45,6 @@ const T = messages({
     halves: "(demi-pièces)",
     finishes: "Finitions des bords",
     finishesHelp: "Comment chaque bord libre est fini, sur tout son tour : sa marge à la coupe, et les pièces à couper en plus (bord-côte, biais, parementure).",
-    garment: "Vêtement",
-    pieces: "Pièces",
-    miniMargins: "Marges du mini patron",
-    marginsValue: (seam: string, hem: string, fold: boolean) => `${seam} · ourlets ${hem}${fold ? " · au pli" : ""}`,
-    summary: "Récapitulatif",
     printing: "Impression",
     paper: "Papier du PDF",
     reduce: "Réduction",
@@ -107,11 +102,6 @@ const T = messages({
     halves: "(half pieces)",
     finishes: "Edge finishes",
     finishesHelp: "How each free edge is finished, all the way round: its allowance when cutting, and the extra pieces to cut (rib band, bias strip, facing).",
-    garment: "Garment",
-    pieces: "Pieces",
-    miniMargins: "Mini pattern's allowances",
-    marginsValue: (seam: string, hem: string, fold: boolean) => `${seam} · hems ${hem}${fold ? " · on the fold" : ""}`,
-    summary: "Summary",
     printing: "Printing",
     paper: "PDF paper",
     reduce: "Reduction",
@@ -169,11 +159,6 @@ const T = messages({
     halves: "(medias piezas)",
     finishes: "Acabados de los bordes",
     finishesHelp: "Cómo se acaba cada borde libre, en todo su contorno: su margen al cortar y las piezas que hay que cortar además (canalé, bies, vista).",
-    garment: "Prenda",
-    pieces: "Piezas",
-    miniMargins: "Márgenes del minipatrón",
-    marginsValue: (seam: string, hem: string, fold: boolean) => `${seam} · dobladillos ${hem}${fold ? " · al doblez" : ""}`,
-    summary: "Resumen",
     printing: "Impresión",
     paper: "Papel del PDF",
     reduce: "Reducción",
@@ -231,11 +216,6 @@ const T = messages({
     halves: "(halbe Teile)",
     finishes: "Kantenabschlüsse",
     finishesHelp: "Wie jede freie Kante rundherum abgeschlossen wird: ihre Zugabe beim Zuschnitt und die zusätzlich zuzuschneidenden Teile (Bündchen, Schrägband, Beleg).",
-    garment: "Kleidungsstück",
-    pieces: "Teile",
-    miniMargins: "Zugaben des Mini-Schnittmusters",
-    marginsValue: (seam: string, hem: string, fold: boolean) => `${seam} · Säume ${hem}${fold ? " · im Bruch" : ""}`,
-    summary: "Übersicht",
     printing: "Drucken",
     paper: "PDF-Papier",
     reduce: "Verkleinerung",
@@ -446,12 +426,11 @@ function FinishesSection({ pattern, cutting, onCutting }: { pattern: Pattern; cu
   );
 }
 
-/** What is about to be exported, at which scale, then the files. */
+/** The pattern's files: the paper, the scale, the formats. */
 function ExportStep({
-  pattern, garment, cutting, reduce, onReduce, textile, fabric, filling, embroidery, issue,
+  pattern, cutting, reduce, onReduce, textile, fabric, filling, embroidery, issue,
 }: {
   pattern: Pattern | null;
-  garment: GarmentDef;
   cutting: ExportOptions;
   reduce: number;
   onReduce: (k: number) => void;
@@ -468,15 +447,10 @@ function ExportStep({
   const { paper } = useSettings();
   // An edited pattern with problems cannot be cut: neither laid out nor exported.
   const cut = issue ? null : pattern;
-  // What the files hold: the pattern, or its miniature. The fabric told is the one it takes.
+  // What the files hold: the pattern, or its miniature.
   const mini = useMemo(() => cut && miniature(cut, reduce), [cut, reduce]);
-  // Its allowances are narrowed with it: what the files are cut with, and the fabric counted for.
-  const cutAs = useMemo(() => ({ ...cutting, allowances: miniAllowances(cutting.allowances, reduce) }), [cutting, reduce]);
-  const { complete, bought } = useMarker(mini, cutAs, textile, fabric);
-  // What to buy: shown here, and printed with the sewing order.
-  const supplies = mini
-    ? suppliesOf(mini, { allowances: cutAs.allowances, units: u.units, fabric: { name: textileName(textile), width: fabric.width, length: complete ? bought : null }, filling, embroidery, reduce })
-    : [];
+  // What to buy, printed with the sewing order (shown in the sheet beside the mannequin: WorkshopSheet.tsx).
+  const supplies = useSupplies({ pattern: cut, cutting, reduce, textile, fabric, filling, embroidery });
   const run = (e: (typeof EXPORTS)[number]) => {
     if (!cut) return;
     setBusy(e.id);
@@ -489,51 +463,8 @@ function ExportStep({
       }
     }, 0);
   };
-  // Pieces as cut: a piece listed twice for the simulation is one piece cut ×2.
-  const counts = new Map<string, number>();
-  for (const p of pattern?.pieces ?? []) counts.set(term(p.name), (counts.get(term(p.name)) ?? 0) + 1);
-  const rows: [string, string][] = [
-    [t.garment, garment.image && garment.cut ? `${garment.name} · ${CUT_LABELS[garment.cut].toLowerCase()}` : garment.name],
-    [t.pieces, counts.size ? [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(", ") : "—"],
-    [reduce > 1 ? t.miniMargins : t.margins, t.marginsValue(u.length(cutAs.allowances.seam), u.length(cutAs.allowances.hem), cutting.fold)],
-  ];
   return (
     <>
-      <Section title={t.summary}>
-        <dl className="grid gap-px overflow-hidden rounded-lg border border-line bg-line text-xs">
-          {rows.map(([label, value]) => (
-            <div key={label} className="flex justify-between gap-3 bg-white px-3 py-2">
-              <dt className="shrink-0 text-muted">
-                <Gloss>{label}</Gloss>
-              </dt>
-              <dd className="text-right font-medium tabular-nums">
-                <Gloss>{value}</Gloss>
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </Section>
-      {supplies.length > 0 && (
-        <Section title={suppliesTitle()} aside={reduce > 1 ? t.mini(reduce) : undefined}>
-          <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line text-xs">
-            {supplies.map((s, i) => (
-              <li key={i} className="bg-white px-3 py-2">
-                <span className="flex justify-between gap-3">
-                  <span className="font-medium">
-                    <Gloss>{s.label}</Gloss>
-                  </span>
-                  <span className="shrink-0 text-right font-medium tabular-nums">{s.quantity}</span>
-                </span>
-                {s.detail && (
-                  <span className="mt-0.5 block text-[11px] leading-snug text-muted">
-                    <Gloss>{s.detail}</Gloss>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
       <Section title={t.printing}>
         <label className="mb-4 flex items-center justify-between gap-3 text-xs">
           <span className="font-medium">{t.paper}</span>
@@ -782,10 +713,11 @@ export function PatternPanel({
           <MarginsSection cutting={cutting} onCutting={onCutting} />
           {pattern && !issues.length && <FinishesSection pattern={pattern} cutting={cutting} onCutting={onCutting} />}
           <MarkerSection pattern={issues.length ? null : pattern} cutting={cutting} textile={textile} fabric={fabric} onFabric={onFabric} />
+          <SuppliesSection pattern={issues.length ? null : pattern} cutting={cutting} reduce={reduce} textile={textile} fabric={fabric} filling={filling} embroidery={embroidery} />
         </>
       )}
 
-      {step === "export" && <ExportStep pattern={pattern} garment={garment} cutting={cutting} reduce={reduce} onReduce={onReduce} textile={textile} fabric={fabric} filling={filling} embroidery={embroidery} issue={issues[0]} />}
+      {step === "export" && <ExportStep pattern={pattern} cutting={cutting} reduce={reduce} onReduce={onReduce} textile={textile} fabric={fabric} filling={filling} embroidery={embroidery} issue={issues[0]} />}
 
       {/* The garment is sewn again by itself whenever the pattern, the body or the fabric changes. */}
       <p className="text-[11px] text-muted">

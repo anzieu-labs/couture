@@ -1482,7 +1482,9 @@ rang.
 
 11. **Fiche de fournitures et pas à pas** — ★★ / S. Métrage (depuis le plan de coupe), fil,
     boutons, zip, entoilage, élastique ; ordre de montage rejoué en 3D (§ 8.4, C8).
-    **Fait (2026-12-21)** : `lib/pattern/supplies.ts`, montrée à l'étape Export et imprimée au-dessus
+    **Fait (2026-12-21)** : `lib/pattern/supplies.ts`, montrée avec le récapitulatif dans la fiche à
+    droite du mannequin (`WorkshopSheet.tsx` ; sur un écran étroit, dans le panneau, à l'étape
+    Découpe) et imprimée au-dessus
     de l'ordre de montage (PDF, SVG). Tissu, bord-côte, biais, élastique, boutons, pressions, zip,
     sangle et boucles, garniture, couleurs à broder. Fil estimé : 2,5 m par mètre de piqûre, 7 m par
     mètre de zigzag (valeurs Coats), 25 % en plus. Entoilage : la ceinture rigide seulement, le reste

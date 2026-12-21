@@ -22,6 +22,8 @@ export interface Supply {
   label: string;
   quantity: string;
   detail?: string;
+  /** Advice that goes with it: told in print and in the panel, left out of the sheet beside the mannequin. */
+  note?: string;
 }
 
 export interface SupplyOptions {
@@ -64,12 +66,14 @@ const W = messages({
     rib: "Maille bord-côte",
     bands: (n: number) => `${n} ${plural(n, "bande", "bandes")}`,
     bias: "Biais",
-    biasNote: (w: string) => `${w} fini ; à acheter, ou à couper dans les chutes`,
+    biasWidth: (w: string) => `${w} fini`,
+    biasNote: "À acheter, ou à couper dans les chutes",
     interfacing: "Entoilage thermocollant",
     interfacingNote: (size: string) => `Ceinture : ${size}`,
     thread: "Fil à coudre",
     about: (m: string) => `environ ${m} m`,
-    spools: (n: number, m: string) => `${n} ${plural(n, "bobine", "bobines")} de ${m} m ; à la surjeteuse, il en faut environ le double`,
+    spools: (n: number, m: string) => `${n} ${plural(n, "bobine", "bobines")} de ${m} m`,
+    spoolsNote: "À la surjeteuse, il en faut environ le double",
     elastic: "Élastique",
     elasticNote: (w: string, cuts: string) => `${w} de large ; à couper à ${cuts}`,
     button: (n: number) => plural(n, "Bouton", "Boutons"),
@@ -97,12 +101,14 @@ const W = messages({
     rib: "Rib knit",
     bands: (n: number) => `${n} ${plural(n, "band", "bands")}`,
     bias: "Bias tape",
-    biasNote: (w: string) => `${w} finished; bought, or cut from the scraps`,
+    biasWidth: (w: string) => `${w} finished`,
+    biasNote: "Bought, or cut from the scraps",
     interfacing: "Fusible interfacing",
     interfacingNote: (size: string) => `Waistband: ${size}`,
     thread: "Sewing thread",
     about: (m: string) => `about ${m} m`,
-    spools: (n: number, m: string) => `${n} ${plural(n, "spool", "spools")} of ${m} m; an overlocker takes about twice as much`,
+    spools: (n: number, m: string) => `${n} ${plural(n, "spool", "spools")} of ${m} m`,
+    spoolsNote: "An overlocker takes about twice as much",
     elastic: "Elastic",
     elasticNote: (w: string, cuts: string) => `${w} wide; cut to ${cuts}`,
     button: (n: number) => plural(n, "Button", "Buttons"),
@@ -130,12 +136,14 @@ const W = messages({
     rib: "Punto de canalé",
     bands: (n: number) => `${n} ${plural(n, "banda", "bandas")}`,
     bias: "Bies",
-    biasNote: (w: string) => `${w} acabado; comprado, o cortado de los retales`,
+    biasWidth: (w: string) => `${w} acabado`,
+    biasNote: "Comprado, o cortado de los retales",
     interfacing: "Entretela termoadhesiva",
     interfacingNote: (size: string) => `Pretina: ${size}`,
     thread: "Hilo de coser",
     about: (m: string) => `unos ${m} m`,
-    spools: (n: number, m: string) => `${n} ${plural(n, "bobina", "bobinas")} de ${m} m; con remalladora hace falta cerca del doble`,
+    spools: (n: number, m: string) => `${n} ${plural(n, "bobina", "bobinas")} de ${m} m`,
+    spoolsNote: "Con remalladora hace falta cerca del doble",
     elastic: "Elástico",
     elasticNote: (w: string, cuts: string) => `${w} de ancho; cortar a ${cuts}`,
     button: (n: number) => plural(n, "Botón", "Botones"),
@@ -163,12 +171,14 @@ const W = messages({
     rib: "Bündchenware",
     bands: (n: number) => `${n} Streifen`,
     bias: "Schrägband",
-    biasNote: (w: string) => `${w} fertig; gekauft oder aus den Resten geschnitten`,
+    biasWidth: (w: string) => `${w} fertig`,
+    biasNote: "Gekauft oder aus den Resten geschnitten",
     interfacing: "Bügeleinlage",
     interfacingNote: (size: string) => `Bund: ${size}`,
     thread: "Nähgarn",
     about: (m: string) => `etwa ${m} m`,
-    spools: (n: number, m: string) => `${n} ${plural(n, "Spule", "Spulen")} zu ${m} m; mit der Overlock etwa doppelt so viel`,
+    spools: (n: number, m: string) => `${n} ${plural(n, "Spule", "Spulen")} zu ${m} m`,
+    spoolsNote: "Mit der Overlock etwa doppelt so viel",
     elastic: "Gummiband",
     elasticNote: (w: string, cuts: string) => `${w} breit; zuschneiden auf ${cuts}`,
     button: (n: number) => plural(n, "Knopf", "Knöpfe"),
@@ -258,7 +268,7 @@ export function suppliesOf(withBands: Pattern, o: SupplyOptions): Supply[] {
   const bias = finishPieces(pattern, o.allowances.finishes, scale)
     .filter((f) => f.piece.id.startsWith("bias:"))
     .reduce((l, f) => l + f.piece.quantity * seamSideLength({ ...pattern, pieces: [f.piece] }, { piece: f.piece.id, edge: "bottom", reverse: false }), 0);
-  if (bias) out.push({ kind: "bias", label: t.bias, quantity: bought(bias), detail: t.biasNote(noteLength(BIAS_WIDTH * scale, units)) });
+  if (bias) out.push({ kind: "bias", label: t.bias, quantity: bought(bias), detail: t.biasWidth(noteLength(BIAS_WIDTH * scale, units)), note: t.biasNote });
 
   // The belts: a rigid one is interfaced and buttoned, the others have an elastic in them (belt.ts beltPieces).
   const bands = pattern.bands ?? [];
@@ -280,7 +290,7 @@ export function suppliesOf(withBands: Pattern, o: SupplyOptions): Supply[] {
   const metres = threadLength(pattern, o.allowances);
   if (metres > 0) {
     const spool = SPOOLS.find((m) => m >= metres) ?? SPOOLS[SPOOLS.length - 1];
-    out.push({ kind: "thread", label: t.thread, quantity: t.about(number(metres)), detail: t.spools(Math.ceil(metres / spool), number(spool)) });
+    out.push({ kind: "thread", label: t.thread, quantity: t.about(number(metres)), detail: t.spools(Math.ceil(metres / spool), number(spool)), note: t.spoolsNote });
   }
 
   // The closures: buttons and snaps by size, each zip by its length.
@@ -294,10 +304,10 @@ export function suppliesOf(withBands: Pattern, o: SupplyOptions): Supply[] {
   const plain = (pattern.clasps ?? []).length - rows.length;
   if (plain) out.push({ kind: "clasp", label: t.clasp(plain), quantity: String(plain) });
   for (const c of rows)
-    if (c.row.kind === "zip") out.push({ kind: "zip", label: t.zip, quantity: noteLength(Math.ceil(rowLength(pattern, c.a, c.row.to.a) - 0.05), units, 0), detail: zipSeam(pattern, c) ? t.zipShort : t.zipFree });
+    if (c.row.kind === "zip") out.push({ kind: "zip", label: t.zip, quantity: noteLength(Math.ceil(rowLength(pattern, c.a, c.row.to.a) - 0.05), units, 0), note: zipSeam(pattern, c) ? t.zipShort : t.zipFree });
   // A bag's zip is a seam of its own, between its two bands.
   const zip = pattern.seams.filter((s) => /^zip[+-]?$/.test(s.id)).reduce((l, s) => l + seamSideLength(pattern, s.a), 0);
-  if (zip) out.push({ kind: "zip", label: t.zip, quantity: noteLength(Math.ceil(zip + ZIP_CAUGHT), units, 0), detail: t.zipShort });
+  if (zip) out.push({ kind: "zip", label: t.zip, quantity: noteLength(Math.ceil(zip + ZIP_CAUGHT), units, 0), note: t.zipShort });
   if (pattern.webbing) {
     const { width, length } = pattern.webbing;
     out.push(
@@ -312,11 +322,11 @@ export function suppliesOf(withBands: Pattern, o: SupplyOptions): Supply[] {
     const step = grams < 100 ? 1 : 10;
     out.push({ kind: "filling", label: `${t.filling} · ${o.filling.name}`, quantity: grams >= 1000 ? `${number(grams / 1000, 2)} kg` : `${Math.ceil(grams / step) * step} g` });
   }
-  if (o.embroidery) out.push({ kind: "embroidery", label: t.embroidery, quantity: t.colors(o.embroidery), detail: t.embroideryNote });
+  if (o.embroidery) out.push({ kind: "embroidery", label: t.embroidery, quantity: t.colors(o.embroidery), note: t.embroideryNote });
   return out;
 }
 
 export const suppliesTitle = () => tr(W).title;
 
 /** The supplies as printed with the pattern, a line each: "Fil à coudre : environ 80 m (1 bobine de 100 m)". */
-export const suppliesTold = (supplies: Supply[]): string[] => supplies.map((s) => `${s.label}${tr(W).colon}${s.quantity}${s.detail ? ` (${s.detail})` : ""}`);
+export const suppliesTold = (supplies: Supply[]): string[] => supplies.map((s) => `${s.label}${tr(W).colon}${s.quantity}${s.detail || s.note ? ` (${[s.detail, s.note].filter(Boolean).join(". ")})` : ""}`);
