@@ -34,6 +34,7 @@ const TERMS: Record<string, { en: string; es: string; de: string }> = {
   Cœur: { en: "Heart", es: "Corazón", de: "Herz" },
   "Lingette lavable": { en: "Washable wipe", es: "Toallita lavable", de: "Waschbares Tuch" },
   Lingette: { en: "Wipe", es: "Toallita", de: "Tuch" },
+  Poche: { en: "Pocket", es: "Bolsillo", de: "Tasche" },
   "Pochette plate": { en: "Flat pouch", es: "Neceser plano", de: "Flache Tasche" },
   Pochette: { en: "Pouch", es: "Neceser", de: "Täschchen" },
   Banane: { en: "Waist bag", es: "Riñonera", de: "Bauchtasche" },

@@ -62,6 +62,7 @@ import { StuffingPanel } from "./StuffingPanel";
 import { TextilePanel } from "./TextilePanel";
 import { textileName, TextilePicker } from "./TextilePicker";
 import { readableName, WorkshopSheet } from "./WorkshopSheet";
+import { SuppliesCard } from "./Supplies";
 
 type Tab = "morpho" | "patron" | "tissu" | "garniture" | "broderie";
 /** The tab where each part of a project is changed, which shows its orange dot while it differs from what was saved. */
@@ -1457,6 +1458,8 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
   const libraryOpen = useLibraryOpen();
   const closeLibrary = useCallback(() => setLibraryOpen(false), []);
 
+  // The sheet leaves its place to the editor, and to the tape measure's readings.
+  const sheetHidden = editing || roomy || !!tape;
   // What the sheet beside the mannequin says.
   const sheetContent = (
     <>
@@ -1669,9 +1672,9 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
       </header>
 
       {/* ------------------------------------------------------------ 3D */}
-      {/* Desktop: the whole window, under the floating panel too (while the pattern is edited, the half the 2D editor leaves free). */}
+      {/* Desktop: the whole window, under the floating panel too (while the pattern is edited, the half the 2D editor leaves free). Phone: over the panel, which takes most of the screen while the pattern is edited. */}
       <section
-        className={`relative h-[58dvh] shrink-0 md:absolute md:inset-y-0 md:right-0 md:h-auto motion-reduce:animate-none ${roomy ? "md:left-1/2 md:animate-slide-from-left-half" : wide && !editing ? "md:left-0 md:animate-slide-from-right-half" : "md:left-0"}`}
+        className={`relative shrink-0 ${editing ? "h-[34dvh]" : "h-[58dvh]"} md:absolute md:inset-y-0 md:right-0 md:h-auto motion-reduce:animate-none ${roomy ? "md:left-1/2 md:animate-slide-from-left-half" : wide && !editing ? "md:left-0 md:animate-slide-from-right-half" : "md:left-0"}`}
         aria-label={t.preview}
         onAnimationEnd={(e) => {
           if (e.target === e.currentTarget && !editing) setWide(false);
@@ -1690,11 +1693,17 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
           {ready && !assistantOpen && (
             <div
               ref={sheetRef}
-              aria-hidden={editing || roomy || !!tape}
-              className={`pointer-events-none absolute bottom-24 right-10 top-28 hidden w-72 flex-col justify-center transition-opacity motion-reduce:transition-none min-[56rem]:flex ${editing || roomy || tape ? "opacity-0 duration-200" : "opacity-100 delay-300 duration-500"}`}
+              aria-hidden={sheetHidden}
+              className={`pointer-events-none absolute bottom-24 right-10 top-28 hidden w-72 flex-col justify-center transition-opacity motion-reduce:transition-none min-[56rem]:flex ${sheetHidden ? "opacity-0 duration-200" : "opacity-100 delay-300 duration-500"}`}
             >
               {/* Taller than the window has room for: it scrolls, between the top bar and the assistant's button, fading at its foot. */}
-              <div className={`max-h-full overflow-y-auto pb-8 [mask-image:linear-gradient(to_top,transparent,black_2rem)] [scrollbar-width:none] ${editing || roomy || tape ? "" : "pointer-events-auto"}`}>{sheetContent}</div>
+              <div className={`max-h-full overflow-y-auto pb-8 [mask-image:linear-gradient(to_top,transparent,black_2rem)] [scrollbar-width:none] ${sheetHidden ? "" : "pointer-events-auto"}`}>{sheetContent}</div>
+            </div>
+          )}
+          {/* While the pattern is edited, the mannequin has no room beside it for the sheet: what to buy, folded in a corner. */}
+          {ready && editing && !assistantOpen && !tape && (
+            <div className="absolute right-6 top-28 z-10 hidden w-64 min-[56rem]:block">
+              <SuppliesCard pattern={garment.issues.length ? null : garment.pattern} cutting={cutting} reduce={reduce} textile={textile} fabric={fabric} filling={isFilled(def) ? filling : null} embroidery={embroidered ? embroidered.colors.length : 0} />
             </div>
           )}
 
@@ -2011,7 +2020,13 @@ export default function Studio({ account }: { account?: React.ReactNode }) {
                 onRedo={garment.redo}
                 canUndo={garment.canUndo}
                 canRedo={garment.canRedo}
-                allowances={cutting.allowances}
+                cutting={cutting}
+                reduce={reduce}
+                worn={garment.issues.length ? null : garment.pattern}
+                textile={textile}
+                colors={colors}
+                fabric={fabric}
+                onFabric={setFabric}
                 onFinishes={onFinishes}
                 onClose={closeEditor}
               />

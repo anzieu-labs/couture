@@ -37,6 +37,52 @@ export function useSupplies({ pattern, cutting, reduce, textile, fabric, filling
   return suppliesOf(mini, { allowances: cutAs.allowances, units: u.units, fabric: { name: textileName(textile), width: fabric.width, length: complete ? bought : null, knit: textile.family === "Maille" }, filling, embroidery, reduce });
 }
 
+function SupplyList({ supplies }: { supplies: readonly Supply[] }) {
+  return (
+    <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line text-xs">
+      {supplies.map((s, i) => (
+        <li key={i} className="bg-white px-3 py-2">
+          <span className="flex justify-between gap-3">
+            <span className="font-medium">
+              <Gloss>{s.label}</Gloss>
+            </span>
+            <span className="shrink-0 text-right font-medium tabular-nums">{s.quantity}</span>
+          </span>
+          {(s.detail || s.note) && (
+            <span className="mt-0.5 block text-[11px] leading-snug text-muted">
+              <Gloss>{[s.detail, s.note].filter(Boolean).join(". ")}</Gloss>
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The supplies beside the garment while its pattern is edited: the fabric to buy, which follows the drawing, and the rest once unfolded. */
+export function SuppliesCard(input: SuppliesInput) {
+  const supplies = useSupplies(input);
+  const cloth = supplies.find((s) => s.kind === "fabric");
+  if (!cloth) return null;
+  return (
+    <details className="group rounded-2xl border border-line bg-panel/95 shadow-sm backdrop-blur">
+      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-3 text-xs [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">{suppliesTitle()}</span>
+          <span className="block truncate font-medium">{cloth.label}</span>
+        </span>
+        <span className="shrink-0 font-serif text-2xl leading-none tabular-nums">{cloth.quantity}</span>
+        <svg viewBox="0 0 20 20" className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M5 8l5 5 5-5" />
+        </svg>
+      </summary>
+      <div className="max-h-[50vh] overflow-y-auto px-3 pb-3">
+        <SupplyList supplies={supplies} />
+      </div>
+    </details>
+  );
+}
+
 /** The supplies in the panel, on a screen too narrow for the sheet beside the mannequin (WorkshopSheet.tsx), which lists them otherwise. */
 export function SuppliesSection(input: SuppliesInput) {
   const supplies = useSupplies(input);
@@ -44,23 +90,7 @@ export function SuppliesSection(input: SuppliesInput) {
   return (
     <div className="min-[56rem]:hidden">
       <Section title={suppliesTitle()} aside={input.reduce > 1 ? `÷ ${input.reduce}` : undefined}>
-        <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line text-xs">
-          {supplies.map((s, i) => (
-            <li key={i} className="bg-white px-3 py-2">
-              <span className="flex justify-between gap-3">
-                <span className="font-medium">
-                  <Gloss>{s.label}</Gloss>
-                </span>
-                <span className="shrink-0 text-right font-medium tabular-nums">{s.quantity}</span>
-              </span>
-              {(s.detail || s.note) && (
-                <span className="mt-0.5 block text-[11px] leading-snug text-muted">
-                  <Gloss>{[s.detail, s.note].filter(Boolean).join(". ")}</Gloss>
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+        <SupplyList supplies={supplies} />
       </Section>
     </div>
   );

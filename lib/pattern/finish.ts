@@ -236,8 +236,64 @@ function along(piece: Piece, on: Set<string>): P2[][] {
 }
 
 /**
+ * The runs of a piece's edges on a ring (`along`), those a dart parts put end to end as they lie
+ * once it is sewn: the cloth on one side of the dart turns about its point until its two legs
+ * meet. A waist facing is then one piece, not one per stretch between two darts. `darts`: where
+ * the darts close along each run (cm).
+ */
+function closed(pattern: Pattern, piece: Piece, on: Set<string>): { pts: P2[]; darts: number[] }[] {
+  const n = piece.edges.length;
+  const sewn = (a: string, b: string) => pattern.seams.some((s) => s.a.piece === piece.id && s.b.piece === piece.id && ((s.a.edge === a && s.b.edge === b) || (s.a.edge === b && s.b.edge === a)));
+  // Where a run ends and the next one starts, either side of a dart: its point, by the place it opens at.
+  const key = ([x, y]: P2) => `${x.toFixed(4)},${y.toFixed(4)}`;
+  const dart = new Map<string, { apex: P2; to: P2 }>();
+  piece.edges.forEach((a, i) => {
+    const b = piece.edges[(i + 1) % n];
+    if (sewn(a.id, b.id)) dart.set(key(a.pts[0]), { apex: b.pts[0], to: b.pts[b.pts.length - 1] });
+  });
+  const groups: { runs: P2[][]; apexes: P2[] }[] = [];
+  for (const run of along(piece, on)) {
+    const last = groups[groups.length - 1], before = last?.runs[last.runs.length - 1];
+    const gap = before && dart.get(key(before[before.length - 1]));
+    if (gap && key(gap.to) === key(run[0])) {
+      last.runs.push(run);
+      last.apexes.push(gap.apex);
+    } else groups.push({ runs: [run], apexes: [] });
+  }
+  return groups.map(({ runs, apexes }) => {
+    // From the run in the middle, which stays where it is (a symmetric piece's stays symmetric), out to both ends.
+    const middle = Math.floor(runs.length / 2);
+    /** The run beyond a dart, and all that lies past it, turned so that its leg's end `from` meets `to`. */
+    const turn = (pts: P2[][], apex: P2, from: P2, to: P2): P2[][] => {
+      const a = Math.atan2(to[1] - apex[1], to[0] - apex[0]) - Math.atan2(from[1] - apex[1], from[0] - apex[0]);
+      const c = Math.cos(a), s = Math.sin(a);
+      const at = ([x, y]: P2): P2 => [apex[0] + (x - apex[0]) * c - (y - apex[1]) * s, apex[1] + (x - apex[0]) * s + (y - apex[1]) * c];
+      // Two legs not quite as long as one another: slid along until they meet.
+      const [fx, fy] = at(from);
+      return pts.map((run) => run.map((p) => { const [x, y] = at(p); return [x + to[0] - fx, y + to[1] - fy] as P2; }));
+    };
+    // The farthest dart first: closing one carries along what the ones beyond it have closed.
+    let after = runs.slice(middle + 1), before = runs.slice(0, middle);
+    for (let i = runs.length - 1; i > middle; i--) {
+      const run = runs[i - 1], k = i - middle - 1;
+      after = [...after.slice(0, k), ...turn(after.slice(k), apexes[i - 1], after[k][0], run[run.length - 1])];
+    }
+    for (let i = 0; i < middle; i++) {
+      const run = before[i];
+      before = [...turn(before.slice(0, i + 1), apexes[i], run[run.length - 1], runs[i + 1][0]), ...before.slice(i + 1)];
+    }
+    const pts: P2[] = [], darts: number[] = [];
+    for (const run of [...before, runs[middle], ...after]) {
+      if (pts.length) darts.push(polylineLength(pts));
+      pts.push(...(pts.length ? run.slice(1) : run));
+    }
+    return { pts, darts };
+  });
+}
+
+/**
  * The pieces the finishes add to the cutting: a rib band per ring finished with one, a bias strip
- * likewise, and a facing per piece the ring runs along (cut as many times as that piece). Drawn
+ * likewise, and a facing per piece the ring runs along (cut as many times as that piece, its darts closed). Drawn
  * like the pattern's pieces (cm, y up, counter-clockwise), so that the cutting adds their
  * allowances the same way: all round a rib band, none on a bias strip (its folds are in its
  * width), and on a facing, along the garment's edge and at its ends — not on its inner edge,
@@ -285,10 +341,13 @@ export function finishPieces(withBands: Pattern, finishes: readonly Finish[] | u
       }
       for (const [id, on] of byPiece) {
         const piece = pattern.pieces.find((p) => p.id === id);
-        if (!piece || seenFacing.has(`${piece.name}/${[...on].sort().join(",")}`)) continue;
-        seenFacing.add(`${piece.name}/${[...on].sort().join(",")}`);
-        const runs = along(piece, on).filter((outer) => outer.length >= 2 && polylineLength(outer) >= 1);
-        for (const [r, outer] of runs.entries()) {
+        if (!piece) continue;
+        // A piece cut twice is told once, whichever of the pair's sides its edges are named for ("waist+" and "waist-").
+        const told = `${piece.name}/${[...on].map((e) => (piece.quantity > 1 ? e.replace(/[+-]$/, "") : e)).sort().join(",")}`;
+        if (seenFacing.has(told)) continue;
+        seenFacing.add(told);
+        const runs = closed(pattern, piece, on).filter(({ pts }) => pts.length >= 2 && polylineLength(pts) >= 1);
+        for (const [r, { pts: outer, darts }] of runs.entries()) {
           const inner = inward(outer, width).reverse();
           const first = outer[0], last = outer[outer.length - 1];
           const edges: Edge[] = [
@@ -308,11 +367,12 @@ export function finishPieces(withBands: Pattern, finishes: readonly Finish[] | u
           out.push({
             piece: {
               id: `facing:${ring.key}:${id}:${r}`,
-              // Split by darts (a waist): numbered, left to right round the piece.
+              // Along the piece in several places: numbered, left to right round it.
               name: runs.length > 1 ? `${t.facing(name, piece.name)} ${r + 1}/${runs.length}` : t.facing(name, piece.name),
               edges,
               grain: [[label[0] - d[0] * half, label[1] - d[1] * half], [label[0] + d[0] * half, label[1] + d[1] * half]],
-              notches: [],
+              // A notch where each dart closes, to meet its seam.
+              notches: darts.map((at) => ({ edge: "edge", t: at / polylineLength(outer), count: 1 as const })),
               quantity: piece.quantity,
               symmetric: false,
               label,

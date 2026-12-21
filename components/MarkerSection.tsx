@@ -146,6 +146,61 @@ export function useMarker(pattern: Pattern | null, cutting: ExportOptions, texti
   return { marker, oneWay, complete, bought: marker ? purchaseLength(marker.length) : 0 };
 }
 
+/** The fabric the pattern is laid on: its width, and whether every piece lies the same way up. */
+export function FabricFields({ fabric, oneWay, onFabric, className }: { fabric: FabricChoice; oneWay: boolean; onFabric: (f: FabricChoice) => void; className?: string }) {
+  const u = useUnits();
+  const t = useT(T);
+  return (
+    <div className={className ?? "space-y-4"}>
+      <RangeField
+        label={t.width}
+        min={FABRIC_WIDTH.min}
+        max={FABRIC_WIDTH.max}
+        step={1}
+        value={fabric.width}
+        display={u.length(fabric.width, 0)}
+        onChange={(v) => onFabric({ ...fabric, width: v })}
+      />
+      <label className="flex items-start gap-2 text-xs">
+        <input type="checkbox" checked={oneWay} onChange={(e) => onFabric({ ...fabric, oneWay: e.target.checked })} className="mt-0.5 accent-ink" />
+        <span>
+          <span className="font-medium">{t.oneWay}</span>{" "}
+          <span className="text-muted">
+            <Gloss>{t.oneWayNote}</Gloss>
+          </span>
+        </span>
+      </label>
+    </div>
+  );
+}
+
+/** What to know of a cutting layout: the pieces it has no room for, how the fabric is laid. `fold`: the symmetric pieces are cut on the fold. */
+export function MarkerNotes({ marker, fold }: { marker: Marker; fold: boolean }) {
+  const u = useUnits();
+  const t = useT(T);
+  return (
+    <>
+      {marker.missing.length > 0 && (
+        <p className="text-[11px] text-[#b2442f]" role="alert">
+          <Gloss>{t.missing(list(marker.missing))}</Gloss>
+        </p>
+      )}
+      <p className="text-[11px] leading-relaxed text-muted">
+        <Gloss>
+          {[
+            marker.layout === "folded" ? t.folded : fold && marker.placed.some((p) => p.fold) ? t.flatFold : t.flat,
+            marker.foldedLength !== null && t.simplyFolded(u.fabric(purchaseLength(marker.foldedLength))),
+            marker.turned.length > 0 && t.turned(list(marker.turned)),
+            t.grain(u.length(PURCHASE.step, 0), Math.round(PURCHASE.spare * 100)),
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        </Gloss>
+      </p>
+    </>
+  );
+}
+
 /** How much fabric to buy for the pattern, by the fabric's width, and the cutting layout it comes from. */
 export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: Props) {
   const u = useUnits();
@@ -154,24 +209,7 @@ export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: P
   return (
     <Section title={t.yardage} aside={textileName(textile)}>
       <div className="space-y-4">
-        <RangeField
-          label={t.width}
-          min={FABRIC_WIDTH.min}
-          max={FABRIC_WIDTH.max}
-          step={1}
-          value={fabric.width}
-          display={u.length(fabric.width, 0)}
-          onChange={(v) => onFabric({ ...fabric, width: v })}
-        />
-        <label className="flex items-start gap-2 text-xs">
-          <input type="checkbox" checked={oneWay} onChange={(e) => onFabric({ ...fabric, oneWay: e.target.checked })} className="mt-0.5 accent-ink" />
-          <span>
-            <span className="font-medium">{t.oneWay}</span>{" "}
-            <span className="text-muted">
-              <Gloss>{t.oneWayNote}</Gloss>
-            </span>
-          </span>
-        </label>
+        <FabricFields fabric={fabric} oneWay={oneWay} onFabric={onFabric} />
 
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line text-center text-xs">
           <div className="bg-panel px-1 py-2">
@@ -200,25 +238,7 @@ export function MarkerSection({ pattern, cutting, textile, fabric, onFabric }: P
           </figure>
         )}
 
-        {marker && marker.missing.length > 0 && (
-          <p className="text-[11px] text-[#b2442f]" role="alert">
-            <Gloss>{t.missing(list(marker.missing))}</Gloss>
-          </p>
-        )}
-        {marker && (
-          <p className="text-[11px] leading-relaxed text-muted">
-            <Gloss>
-              {[
-                marker.layout === "folded" ? t.folded : cutting.fold && marker.placed.some((p) => p.fold) ? t.flatFold : t.flat,
-                marker.foldedLength !== null && t.simplyFolded(u.fabric(purchaseLength(marker.foldedLength))),
-                marker.turned.length > 0 && t.turned(list(marker.turned)),
-                t.grain(u.length(PURCHASE.step, 0), Math.round(PURCHASE.spare * 100)),
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            </Gloss>
-          </p>
-        )}
+        {marker && <MarkerNotes marker={marker} fold={cutting.fold} />}
       </div>
     </Section>
   );

@@ -35,6 +35,8 @@ export interface MarkerOptions {
 }
 
 export interface PlacedPiece {
+  /** The piece's id on the pattern (markings.ts CutPiece). */
+  id: string;
   name: string;
   /** Cutting line, closed loop, layout coordinates. */
   outline: P2[];
@@ -84,6 +86,7 @@ interface Shape {
 
 /** What is laid once: a piece (or one of its copies) in the orientations allowed. */
 interface Item {
+  id: string;
   name: string;
   /** Against the fold of the fabric (x = 0). */
   onFold: boolean;
@@ -151,7 +154,7 @@ function itemsOf(pieces: CutPiece[], cols: number, layers: 1 | 2, oneWay: boolea
         if (k === 0) missing.push(piece.name);
         continue;
       }
-      items.push({ name: piece.name, onFold: piece.onFold, shapes, size: shapes[0].height * shapes[0].cols });
+      items.push({ id: piece.id, name: piece.name, onFold: piece.onFold, shapes, size: shapes[0].height * shapes[0].cols });
     }
   }
   return { items, missing };
@@ -235,7 +238,7 @@ function plan(pieces: CutPiece[], layout: Marker["layout"], o: MarkerOptions, mi
       for (const order of fixed.length && free.length ? [[...a, ...b], [...b, ...a]] : [[...a, ...b]]) best = lay(order, cols, best?.length ?? Infinity) ?? best;
   const placed = (best?.laid ?? []).map(({ item, shape, x, y }): PlacedPiece => {
     const at = ([px, py]: P2): P2 => [px + from + x * RES, py + y];
-    return { name: item.name, outline: shape.outline.map(at), label: at(shape.label), fold: shape.fold && [at(shape.fold[0]), at(shape.fold[1])], turned: shape.turned };
+    return { id: item.id, name: item.name, outline: shape.outline.map(at), label: at(shape.label), fold: shape.fold && [at(shape.fold[0]), at(shape.fold[1])], turned: shape.turned };
   });
   return {
     layout,

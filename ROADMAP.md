@@ -114,6 +114,15 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
 
 ## 2. Cœur de l'outil de conception
 
+- [x] **Dessiner / Couper** (2026-12-21, `components/PatternEditor.tsx`, `PieceStrip.tsx`,
+  `EdgeBubble.tsx`, `CutTable.tsx`, `lib/pattern/resize.ts`) : l'éditeur 2D montre une pièce à la
+  fois, choisie dans une colonne de vignettes (« Toutes » : l'ensemble), et n'a plus de barre
+  d'outils. On touche un bord : une bulle donne sa longueur, − / + (½ cm : le point au bout du bord
+  glisse dans son axe, le bord cousu suit) et ce qui s'y applique (finition, pince, pli, fronces,
+  ceinture, fermoir, fermeture, coudre pour un dessin) ; on touche la pièce : poche, fermoir,
+  fermeture. Coudre, fermoir et fermeture montrent toutes les pièces le temps de les poser.
+  « Couper » pose les pièces sur le tissu porté, avec sa laize, son sens et le trait de coupe au
+  métrage à acheter. À droite, les fournitures repliées dans un coin de la vue 3D.
 - [x] **Éditeur de patron 2D interactif** (`components/PatternEditor.tsx` ; s'ouvre avec l'onglet
   Patron et se ferme quand on le quitte — il n'existe que dans cet onglet, où le bouton « Éditer le
   patron en 2D » permet de le fermer et de le rouvrir ; à gauche de la 3D sur grand écran,
@@ -265,14 +274,11 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   *Limites* : le tour est mesuré à plat (vu de dessus) — juste pour une taille ou un bas debout,
   approché pour un bas de manche, faux assis ; pas de ceinture à une hauteur libre du vêtement
   (il faut un bord : une découpe à la taille) ; pas de repère sur les exports ni en 3D.
-  **Palette d'accessoires** : le bouton « Accessoires + » de l'éditeur 2D ouvre les accessoires
-  disponibles (icône, nom, une ligne) ; on en choisit un puis on clique sur le patron. Pour en
-  ajouter : une entrée de `ACCESSORIES` (`components/PatternEditor.tsx`), son outil, et ce que la
-  simulation en fait.
-  Avec l'outil, le bord survolé — et tout son tour — prend la couleur de la ceinture s'il peut la
-  recevoir (rien sur une couture).
-- [x] **Pinces, plis et fronces** (2026-12, `lib/pattern/shaping.ts`, outils « Pince », « Pli » et
-  « Fronces » de l'éditeur 2D, liste « Pinces et plis ») : on choisit l'outil, on clique un bord.
+  **Accessoires** : la bulle d'un bord ou d'une pièce propose ceux qui s'y posent. Pour en
+  ajouter : une entrée de `ACCESSORIES` (`components/PatternEditor.tsx`), ce qui le pose, et ce
+  que la simulation en fait.
+- [x] **Pinces, plis et fronces** (2026-12, `lib/pattern/shaping.ts`, « Pince », « Pli » et
+  « Fronces » dans la bulle d'un bord de l'éditeur 2D, liste « Pinces et plis »).
   - **Pince** : un V pris sur le bord (ouverture 2 cm, longueur 10 cm ou ce que la pièce permet),
     réglé en glissant le milieu le long du bord, les côtés de l'ouverture, la pointe (longueur et
     décalage hors de la perpendiculaire), ou dans la liste (− / +) ; sens de repassage inversable.
@@ -636,9 +642,8 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   de l'ordre de montage (`assembly.ts`). Gardé avec les réglages de coupe (`Allowances.finishes`).
   *Limites* : pas dans la simulation (la 3D reste le patron net ; un premier essai d'ourlet
   automatique sur tous les bords — masse ×2, flexion ×4, épaisseur ×3 — avait été retiré, voir
-  l'historique git) ; pas enregistré avec le projet, comme les marges ; la parementure d'une
-  taille à pinces est coupée en morceaux entre les pinces (« Parementure · Devant 1/3 ») au lieu
-  d'une pièce aux pinces fermées. Dans un mini patron, bandes, biais et parementures
+  l'historique git) ; pas enregistré avec le projet, comme les marges .
+  La parementure d'une taille à pinces est d'un seul morceau, pinces fermées, un cran à chacune. Dans un mini patron, bandes, biais et parementures
   rétrécissent avec lui.
 
 ## 3. Réalisme de la simulation

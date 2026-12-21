@@ -1,14 +1,16 @@
 "use client";
 
 import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { BELT_STRETCH, ringLength, validBelts } from "@/lib/pattern/belt";
+import { BELT_STRETCH, beltPieces, ringLength, validBelts, withBelts } from "@/lib/pattern/belt";
 import { loopBetween, stitchLoop, turningOpening } from "@/lib/pattern/opening";
 import { distanceToPiece, piecePointAt, piecePointPosition, twinPoint, validClasps } from "@/lib/pattern/clasp";
 import { polylineLength, resample, type P2 } from "@/lib/pattern/curves";
 import { constrain, SNAP, withDelta } from "@/lib/pattern/edit";
+import { resizeStretch } from "@/lib/pattern/resize";
+import type { ExportOptions } from "@/lib/pattern/export";
 import { addPiece, addSeam, flipSeam, seamGapTone, splitEdge, trimEdge, freeSeams, insertPoint, movePiece, removePiece, removePoint, removeSeam, setZone, straighten, ZONES, type FreePattern } from "@/lib/pattern/free";
-import { cutPieces, type Allowances } from "@/lib/pattern/markings";
-import { finishesOf, finishLabel, finishPieces, withRibBands, type Finish } from "@/lib/pattern/finish";
+import { cutPieces } from "@/lib/pattern/markings";
+import { finishesOf, finishLabel, finishPieces, ringLabelOf, withRibBands, type Finish } from "@/lib/pattern/finish";
 import { hasFeature, type GarmentDef, type GarmentParams } from "@/lib/pattern/garments";
 import { POCKET, POCKET_SIZE, validPockets } from "@/lib/pattern/pocket";
 import { DART, gathered, nearestArc, newShaping, openingOf, PLEAT, placeShaping, sewnLength, shapingFits, shapingMarks } from "@/lib/pattern/shaping";
@@ -23,7 +25,13 @@ import { FastenerItem, FastenerLayer, FastenerMenu, useFastenerTool, useFastener
 import { isRow } from "@/lib/pattern/fastener";
 import type { SeamProposal } from "@/lib/viewer/PatternOverlay";
 import { GAP_COLORS, SeamGap } from "./SeamGap";
-import { FinishList, ringPair } from "./FinishList";
+import { FinishList, FinishSelect, ringPair } from "./FinishList";
+import { CutTable } from "./CutTable";
+import { Bubble, BubbleAction } from "./EdgeBubble";
+import { PieceStrip, type StripPiece } from "./PieceStrip";
+import type { FabricChoice } from "./MarkerSection";
+import type { Textile } from "@/lib/textiles/catalog";
+import type { TextileColors } from "@/lib/textiles/generate";
 import { Gloss, Term } from "./Term";
 
 interface Props {
@@ -86,8 +94,17 @@ interface Props {
   onRedo: () => void;
   canUndo: boolean;
   canRedo: boolean;
-  allowances: Allowances;
-  /** How the free edges are finished (allowances.finishes), changed here: the pieces a finish adds (a neckline's rib band…) are drawn with the pattern's. */
+  /** How the pattern is cut: its allowances, and by how much its dimensions are divided (1: full size). */
+  cutting: ExportOptions;
+  reduce: number;
+  /** The pattern as it is cut, its accessories put on; null while it cannot be. */
+  worn: Pattern | null;
+  /** The fabric the pieces are laid on ("Couper"): what it is, its colours, its width. */
+  textile: Textile;
+  colors: TextileColors;
+  fabric: FabricChoice;
+  onFabric: (fabric: FabricChoice) => void;
+  /** How the free edges are finished (cutting.allowances.finishes), changed here: the pieces a finish adds (a neckline's rib band…) are drawn with the pattern's. */
   onFinishes: (finishes: Finish[]) => void;
   onClose: () => void;
 }
@@ -117,12 +134,15 @@ const TRACE = { off: 14, maxOff: 3, font: 10.5, maxFont: 2.6, tolerance: 0.6, sp
 /**
  * The length of each segment of a piece, written along it: how far off the edge (screen px),
  * the size of the figures, and the room along the edge a figure takes (px) — an edge shorter
- * than its length written out has none, until the drawing is zoomed in.
+ * than its length written out has none, until the drawing is zoomed in. `pill`: the room at
+ * both ends of a label to click.
  */
-const LENGTHS = { off: 12, font: 11, figure: 6.5 };
+const LENGTHS = { off: 12, font: 11, figure: 6.5, pill: 7 };
 const ZOOM = { min: 0.6, max: 80 }; // px per cm
-/** Room left to the toolbar above the pieces and to the view's buttons under them, when they are framed (px). */
-const INSET = { top: 48, bottom: 48 };
+/** Room left above the pieces, and to the view's buttons under them, when they are framed (px). */
+const INSET = { top: 16, bottom: 48 };
+/** How much a click makes an edge longer or shorter (cm), by the unit of the settings: half a centimetre, a quarter of an inch. */
+const EDGE_STEP = { cm: 0.5, in: 0.635 };
 /** Clasps: their colour, and (screen px) how close to a piece a click counts and to its outline it snaps. */
 const CLASP = { color: "#b83280", reach: 12, snap: 8 };
 /** Darts, pleats and gathers: their colours (their seams', as the 3D draws them: components/seamColors.ts), the size of their handles (screen px). */
@@ -132,7 +152,22 @@ const BELT = { color: "#8a5a2b", reach: 12 };
 /** The editor's words, in the three languages. */
 const M = messages({
   fr: {
-    edges: { waist: "taille", hem: "bas", neck: "encolure", arm: "emmanchure", cf: "bord devant", face: "bord de capuche" } as Record<string, string>,
+    edges: { waist: "taille", hem: "bas", neck: "encolure", arm: "emmanchure", cf: "bord devant", face: "bord de capuche", side: "côté", shoulder: "épaule", neckFront: "encolure", neckBack: "encolure", crotch: "enfourchure", inseam: "entrejambe", bottom: "bas", top: "haut", mouth: "ouverture", cuff: "poignet", capFront: "tête de manche", capBack: "tête de manche", underFront: "dessous de manche", underBack: "dessous de manche" } as Record<string, string>,
+    draw: "Dessiner",
+    cut: "Couper",
+    modes: "Ce que montre l'éditeur",
+    hint: "Toucher un bord ou la pièce pour voir ce qu'on peut y faire",
+    sewnTo: (pieces: string) => `cousu à ${pieces}`,
+    freeEdge: "bord libre",
+    closeBubble: "Fermer",
+    shorten: (by: string) => `Raccourcir de ${by}`,
+    lengthen: (by: string) => `Allonger de ${by}`,
+    withMate: "Le bord auquel il est cousu suit, pour que la couture tombe juste",
+    fixed: "Ce bord se règle en glissant ses points, ou par les réglages de la coupe",
+    sew: "Coudre",
+    finish: "Finition",
+    stop: "Arrêter l'outil",
+    size: (w: string, h: string) => `${w} × ${h}`,
     edge: "bord",
     rigid: "rigide",
     elastic: (pct: number) => `élastique +${pct} %`,
@@ -144,19 +179,16 @@ const M = messages({
     beltWhat: "Un élastique le long d'un bord (taille, bas, encolure), sur tout son tour.",
     pocket: "Poche",
     pocketWhat: "Une poche plaquée : un rectangle cousu sur une pièce par trois côtés, ouvert en haut.",
-    pocketHelp: "cliquer sur une pièce, là où va la poche",
     removePocket: (name: string) => `Supprimer ${name}`,
     widen: "Élargir la poche",
     narrow: "Rétrécir la poche",
     other: (a: string, b: string) => `${a} ↔ l'autre ${b}`,
-    title: "Patron 2D",
     resetTitle: "Revenir au tracé d'origine (morphologie et coupe conservées)",
     reset: (n: number) => `Rétablir le tracé (${n})`,
     undo: "Annuler (⌘Z)",
     redo: "Rétablir (⇧⌘Z)",
     close: "Fermer l'éditeur",
     editor: "Éditeur de patron",
-    tools: "Outils",
     piece: "Pièce",
     pieceTitle: "Ajouter une pièce au patron",
     newPiece: "Nouvelle pièce",
@@ -167,7 +199,6 @@ const M = messages({
     seamSecond: "cliquer le bord auquel il se coud (Maj : plusieurs bords en face de lui)",
     seamMore: (n: number) => `${n} bord${n > 1 ? "s" : ""} en face du premier · Maj-clic : un de plus · clic ou Entrée : coudre`,
     seamFirst: "cliquer un bord, ici ou sur le vêtement",
-    beltHelp: "cliquer un bord libre (taille, bas, encolure… pas une couture) : il devient élastique sur tout son tour",
     claspSecond: "cliquer le point où il se raccroche — sur la même pièce d'une paire (×2), c'est l'autre exemplaire (Alt : le même)",
     claspFirst: "cliquer son point de départ sur une pièce",
     escape: " · Échap : annuler",
@@ -222,7 +253,7 @@ const M = messages({
     montageAll: "Tout coudre",
     unpick: (seam: string) => `Découdre ${seam}`,
     freeSeamsNote: "Longueur des deux bords cousus, et leur écart : ils se cousent bien quand il est nul.",
-    noSeam: "Aucune couture : outil « Couture », puis deux bords.",
+    noSeam: "Aucune couture : toucher un bord dans Dessiner, « Coudre », puis l'autre bord.",
     draftSeamsNote: "Longueur du bord devant / dos, et leur écart. Embu : tête de manche − emmanchure.",
     heightTitle: "Hauteur du haut de la pièce sous la ligne d'épaule : là où elle est dessinée, elle se porte",
     topAt: (h: string) => `haut à ${h}`,
@@ -235,18 +266,15 @@ const M = messages({
     loosen: "Rendre la ceinture plus élastique",
     removeBelt: "Supprimer la ceinture",
     removeClasp: (clasp: string) => `Supprimer le fermoir ${clasp}`,
-    none: (tools: string) => `Aucun accessoire : choisir ${tools} dans les outils, puis cliquer sur le patron pour le poser.`,
+    none: (tools: string) => `Aucun accessoire : toucher un bord ou une pièce du patron, puis ${tools}.`,
     quote: (name: string) => `« ${name} »`,
     or: " ou ",
     dart: "Pince",
     dartWhat: "Une pince : un V pris sur un bord et cousu jusqu'à sa pointe, pour cintrer (taille, poitrine, dos).",
-    dartHelp: "cliquer sur un bord, là où s'ouvre la pince",
     pleat: "Pli",
     pleatWhat: "Un pli : du tissu plié au bord, bâti ou piqué sur une longueur, qui s'ouvre en dessous.",
-    pleatHelp: "cliquer sur un bord, là où se fait le pli",
     gather: "Fronces",
     gatherWhat: "Des fronces : un bord cousu à un plus court froncé sur la partie choisie, le reste cousu à plat.",
-    gatherHelp: "cliquer sur un bord cousu, plus long que celui auquel il se coud",
     shaping: "Pinces et plis",
     knife: "Pli couché",
     box: "Pli creux",
@@ -266,10 +294,25 @@ const M = messages({
     nothing: "rien à froncer",
     nothingTitle: "Ce bord n'est pas plus long que celui auquel il se coud : l'allonger pour avoir des fronces.",
     gathersSeam: "fronces",
-    noShaping: "Ni pince ni pli : outils « Pince », « Pli » ou « Fronces », puis cliquer sur un bord. Glisser ensuite la pointe, les bords ou le milieu pour les régler ; sur une pièce symétrique ou en double, l'autre côté suit.",
+    noShaping: "Ni pince ni pli : toucher un bord, puis « Pince », « Pli » ou « Fronces ». Glisser ensuite la pointe, les bords ou le milieu pour les régler ; sur une pièce symétrique ou en double, l'autre côté suit.",
   },
   en: {
-    edges: { waist: "waist", hem: "hem", neck: "neckline", arm: "armhole", cf: "front edge", face: "hood edge" },
+    edges: { waist: "waist", hem: "hem", neck: "neckline", arm: "armhole", cf: "front edge", face: "hood edge", side: "side", shoulder: "shoulder", neckFront: "neckline", neckBack: "neckline", crotch: "crotch", inseam: "inseam", bottom: "bottom", top: "top", mouth: "opening", cuff: "cuff", capFront: "sleeve head", capBack: "sleeve head", underFront: "underarm seam", underBack: "underarm seam" },
+    draw: "Draw",
+    cut: "Cut",
+    modes: "What the editor shows",
+    hint: "Tap an edge or the piece to see what can be done there",
+    sewnTo: (pieces: string) => `sewn to ${pieces}`,
+    freeEdge: "free edge",
+    closeBubble: "Close",
+    shorten: (by: string) => `Shorten by ${by}`,
+    lengthen: (by: string) => `Lengthen by ${by}`,
+    withMate: "The edge it is sewn to follows, so that the seam still matches",
+    fixed: "This edge is set by dragging its points, or with the settings of the cut",
+    sew: "Sew",
+    finish: "Finish",
+    stop: "Stop the tool",
+    size: (w: string, h: string) => `${w} × ${h}`,
     edge: "edge",
     rigid: "rigid",
     elastic: (pct: number) => `elastic +${pct} %`,
@@ -281,19 +324,16 @@ const M = messages({
     beltWhat: "An elastic along an edge (waist, hem, neckline), all the way round.",
     pocket: "Pocket",
     pocketWhat: "A patch pocket: a rectangle sewn onto a piece on three sides, open at the top.",
-    pocketHelp: "click on a piece, where the pocket goes",
     removePocket: (name: string) => `Delete ${name}`,
     widen: "Make the pocket bigger",
     narrow: "Make the pocket smaller",
     other: (a: string, b: string) => `${a} ↔ the other ${b}`,
-    title: "2D pattern",
     resetTitle: "Go back to the original drawing (body and fit kept)",
     reset: (n: number) => `Restore the drawing (${n})`,
     undo: "Undo (⌘Z)",
     redo: "Redo (⇧⌘Z)",
     close: "Close the editor",
     editor: "Pattern editor",
-    tools: "Tools",
     piece: "Piece",
     pieceTitle: "Add a piece to the pattern",
     newPiece: "New piece",
@@ -304,7 +344,6 @@ const M = messages({
     seamSecond: "click the edge it is sewn to (Shift: several edges facing it)",
     seamMore: (n: number) => `${n} edge${n > 1 ? "s" : ""} facing the first · Shift-click: one more · click or Enter: sew`,
     seamFirst: "click an edge, here or on the garment",
-    beltHelp: "click a free edge (waist, hem, neckline… not a seam): it becomes elastic all the way round",
     claspSecond: "click the point it hooks onto — on the same piece of a pair (×2), it is the other copy (Alt: the same one)",
     claspFirst: "click its starting point on a piece",
     escape: " · Esc: cancel",
@@ -359,7 +398,7 @@ const M = messages({
     montageAll: "Sew everything",
     unpick: (seam: string) => `Unpick ${seam}`,
     freeSeamsNote: "Length of the two sewn edges, and their difference: they sew well when it is zero.",
-    noSeam: "No seam: the “Seam” tool, then two edges.",
+    noSeam: "No seam: tap an edge in Draw, “Sew”, then the other edge.",
     draftSeamsNote: "Length of the front / back edge, and their difference. Ease: sleeve cap − armhole.",
     heightTitle: "Height of the top of the piece below the shoulder line: where it is drawn is where it is worn",
     topAt: (h: string) => `top at ${h}`,
@@ -372,18 +411,15 @@ const M = messages({
     loosen: "Make the belt more elastic",
     removeBelt: "Delete the belt",
     removeClasp: (clasp: string) => `Delete the clasp ${clasp}`,
-    none: (tools: string) => `No accessory: choose ${tools} in the tools, then click on the pattern to put it on.`,
+    none: (tools: string) => `No accessory: tap an edge or a piece of the pattern, then ${tools}.`,
     quote: (name: string) => `“${name}”`,
     or: " or ",
     dart: "Dart",
     dartWhat: "A dart: a V taken in from an edge and sewn to its point, to shape the cloth (waist, bust, back).",
-    dartHelp: "click on an edge, where the dart opens",
     pleat: "Pleat",
     pleatWhat: "A pleat: cloth folded at the edge, basted or stitched down a length, opening below.",
-    pleatHelp: "click on an edge, where the pleat is made",
     gather: "Gathers",
     gatherWhat: "Gathers: an edge sewn to a shorter one, gathered on the stretch chosen, the rest sewn flat.",
-    gatherHelp: "click on a sewn edge, longer than the one it is sewn to",
     shaping: "Darts and pleats",
     knife: "Knife pleat",
     box: "Box pleat",
@@ -403,10 +439,25 @@ const M = messages({
     nothing: "nothing to gather",
     nothingTitle: "This edge is no longer than the one it is sewn to: lengthen it to get gathers.",
     gathersSeam: "gathers",
-    noShaping: "No dart, no pleat: the “Dart”, “Pleat” or “Gathers” tool, then click on an edge. Then drag the point, the sides or the middle to set them; on a symmetric piece or one cut twice, the other side follows.",
+    noShaping: "No dart, no pleat: tap an edge, then “Dart”, “Pleat” or “Gathers”. Then drag the point, the sides or the middle to set them; on a symmetric piece or one cut twice, the other side follows.",
   },
   es: {
-    edges: { waist: "cintura", hem: "bajo", neck: "escote", arm: "sisa", cf: "borde delantero", face: "borde de la capucha" },
+    edges: { waist: "cintura", hem: "bajo", neck: "escote", arm: "sisa", cf: "borde delantero", face: "borde de la capucha", side: "costado", shoulder: "hombro", neckFront: "escote", neckBack: "escote", crotch: "tiro", inseam: "entrepierna", bottom: "abajo", top: "arriba", mouth: "abertura", cuff: "puño", capFront: "copa de la manga", capBack: "copa de la manga", underFront: "costura de la manga", underBack: "costura de la manga" },
+    draw: "Dibujar",
+    cut: "Cortar",
+    modes: "Lo que muestra el editor",
+    hint: "Toca un borde o la pieza para ver qué se puede hacer ahí",
+    sewnTo: (pieces: string) => `cosido a ${pieces}`,
+    freeEdge: "borde libre",
+    closeBubble: "Cerrar",
+    shorten: (by: string) => `Acortar ${by}`,
+    lengthen: (by: string) => `Alargar ${by}`,
+    withMate: "El borde al que va cosido lo sigue, para que la costura coincida",
+    fixed: "Este borde se ajusta arrastrando sus puntos, o con los ajustes del corte",
+    sew: "Coser",
+    finish: "Acabado",
+    stop: "Dejar la herramienta",
+    size: (w: string, h: string) => `${w} × ${h}`,
     edge: "borde",
     rigid: "rígida",
     elastic: (pct: number) => `elástica +${pct} %`,
@@ -418,19 +469,16 @@ const M = messages({
     beltWhat: "Un elástico a lo largo de un borde (cintura, bajo, escote), en todo su contorno.",
     pocket: "Bolsillo",
     pocketWhat: "Un bolsillo de parche: un rectángulo cosido sobre una pieza por tres lados, abierto arriba.",
-    pocketHelp: "haz clic en una pieza, donde va el bolsillo",
     removePocket: (name: string) => `Eliminar ${name}`,
     widen: "Agrandar el bolsillo",
     narrow: "Achicar el bolsillo",
     other: (a: string, b: string) => `${a} ↔ el otro ${b}`,
-    title: "Patrón 2D",
     resetTitle: "Volver al trazado original (morfología y corte conservados)",
     reset: (n: number) => `Restablecer el trazado (${n})`,
     undo: "Deshacer (⌘Z)",
     redo: "Rehacer (⇧⌘Z)",
     close: "Cerrar el editor",
     editor: "Editor de patrones",
-    tools: "Herramientas",
     piece: "Pieza",
     pieceTitle: "Añadir una pieza al patrón",
     newPiece: "Nueva pieza",
@@ -441,7 +489,6 @@ const M = messages({
     seamSecond: "haz clic en el borde al que se cose (Mayús: varios bordes frente a él)",
     seamMore: (n: number) => `${n} borde${n > 1 ? "s" : ""} frente al primero · Mayús-clic: uno más · clic o Intro: coser`,
     seamFirst: "haz clic en un borde, aquí o en la prenda",
-    beltHelp: "haz clic en un borde libre (cintura, bajo, escote… no una costura): se vuelve elástico en todo su contorno",
     claspSecond: "haz clic en el punto donde se engancha — en la misma pieza de un par (×2), es el otro ejemplar (Alt: el mismo)",
     claspFirst: "haz clic en su punto de partida sobre una pieza",
     escape: " · Esc: cancelar",
@@ -496,7 +543,7 @@ const M = messages({
     montageAll: "Coserlo todo",
     unpick: (seam: string) => `Descoser ${seam}`,
     freeSeamsNote: "Longitud de los dos bordes cosidos y su diferencia: se cosen bien cuando es nula.",
-    noSeam: "Ninguna costura: herramienta «Costura» y luego dos bordes.",
+    noSeam: "Ninguna costura: toca un borde en Dibujar, «Coser», y luego el otro borde.",
     draftSeamsNote: "Longitud del borde delantero / espalda y su diferencia. Embebido: copa de la manga − sisa.",
     heightTitle: "Altura de la parte alta de la pieza bajo la línea del hombro: donde está dibujada es donde se lleva",
     topAt: (h: string) => `arriba a ${h}`,
@@ -509,18 +556,15 @@ const M = messages({
     loosen: "Hacer la cinturilla más elástica",
     removeBelt: "Eliminar la cinturilla",
     removeClasp: (clasp: string) => `Eliminar el cierre ${clasp}`,
-    none: (tools: string) => `Ningún accesorio: elige ${tools} en las herramientas y luego haz clic en el patrón para colocarlo.`,
+    none: (tools: string) => `Ningún accesorio: toca un borde o una pieza del patrón y luego ${tools}.`,
     quote: (name: string) => `«${name}»`,
     or: " o ",
     dart: "Pinza",
     dartWhat: "Una pinza: una V tomada de un borde y cosida hasta su punta, para entallar (cintura, pecho, espalda).",
-    dartHelp: "haz clic en un borde, donde se abre la pinza",
     pleat: "Pliegue",
     pleatWhat: "Un pliegue: tela doblada en el borde, hilvanada o pespunteada en un largo, que se abre debajo.",
-    pleatHelp: "haz clic en un borde, donde se hace el pliegue",
     gather: "Frunces",
     gatherWhat: "Frunces: un borde cosido a otro más corto, fruncido en el tramo elegido, el resto cosido plano.",
-    gatherHelp: "haz clic en un borde cosido, más largo que aquel al que se cose",
     shaping: "Pinzas y pliegues",
     knife: "Pliegue sencillo",
     box: "Pliegue encontrado",
@@ -540,10 +584,25 @@ const M = messages({
     nothing: "nada que fruncir",
     nothingTitle: "Este borde no es más largo que aquel al que se cose: alárgalo para tener frunces.",
     gathersSeam: "frunces",
-    noShaping: "Ni pinzas ni pliegues: herramientas «Pinza», «Pliegue» o «Frunces», luego haz clic en un borde. Arrastra después la punta, los lados o el centro para ajustarlos; en una pieza simétrica o doble, el otro lado sigue.",
+    noShaping: "Ni pinzas ni pliegues: toca un borde y luego «Pinza», «Pliegue» o «Frunces». Arrastra después la punta, los lados o el centro para ajustarlos; en una pieza simétrica o doble, el otro lado sigue.",
   },
   de: {
-    edges: { waist: "Taille", hem: "Saum", neck: "Halsausschnitt", arm: "Armloch", cf: "Vorderkante", face: "Kapuzenkante" },
+    edges: { waist: "Taille", hem: "Saum", neck: "Halsausschnitt", arm: "Armloch", cf: "Vorderkante", face: "Kapuzenkante", side: "Seite", shoulder: "Schulter", neckFront: "Halsausschnitt", neckBack: "Halsausschnitt", crotch: "Schrittnaht", inseam: "Innenbein", bottom: "unten", top: "oben", mouth: "Öffnung", cuff: "Bündchen", capFront: "Armkugel", capBack: "Armkugel", underFront: "Ärmelnaht", underBack: "Ärmelnaht" },
+    draw: "Zeichnen",
+    cut: "Zuschneiden",
+    modes: "Was der Editor zeigt",
+    hint: "Auf eine Kante oder das Teil tippen, um zu sehen, was dort möglich ist",
+    sewnTo: (pieces: string) => `genäht an ${pieces}`,
+    freeEdge: "freie Kante",
+    closeBubble: "Schließen",
+    shorten: (by: string) => `Um ${by} kürzen`,
+    lengthen: (by: string) => `Um ${by} verlängern`,
+    withMate: "Die angenähte Kante folgt, damit die Naht weiter passt",
+    fixed: "Diese Kante wird durch Ziehen ihrer Punkte oder in den Schnitteinstellungen angepasst",
+    sew: "Nähen",
+    finish: "Abschluss",
+    stop: "Werkzeug beenden",
+    size: (w: string, h: string) => `${w} × ${h}`,
     edge: "Kante",
     rigid: "fest",
     elastic: (pct: number) => `elastisch +${pct} %`,
@@ -555,19 +614,16 @@ const M = messages({
     beltWhat: "Ein Gummiband entlang einer Kante (Taille, Saum, Ausschnitt), rundherum.",
     pocket: "Tasche",
     pocketWhat: "Eine aufgesetzte Tasche: ein Rechteck, an drei Seiten auf ein Teil genäht, oben offen.",
-    pocketHelp: "klicken Sie auf ein Teil, wo die Tasche hin soll",
     removePocket: (name: string) => `Löschen: ${name}`,
     widen: "Tasche vergrößern",
     narrow: "Tasche verkleinern",
     other: (a: string, b: string) => `${a} ↔ das andere ${b}`,
-    title: "2D-Schnittmuster",
     resetTitle: "Zur Originalzeichnung zurück (Figur und Passform bleiben)",
     reset: (n: number) => `Zeichnung wiederherstellen (${n})`,
     undo: "Rückgängig (⌘Z)",
     redo: "Wiederholen (⇧⌘Z)",
     close: "Editor schließen",
     editor: "Schnittmuster-Editor",
-    tools: "Werkzeuge",
     piece: "Teil",
     pieceTitle: "Dem Schnittmuster ein Teil hinzufügen",
     newPiece: "Neues Teil",
@@ -578,7 +634,6 @@ const M = messages({
     seamSecond: "klicken Sie auf die Kante, an die sie genäht wird (Umschalt: mehrere Kanten gegenüber)",
     seamMore: (n: number) => `${n} Kante${n > 1 ? "n" : ""} gegenüber der ersten · Umschalt-Klick: eine mehr · Klick oder Eingabe: nähen`,
     seamFirst: "klicken Sie auf eine Kante, hier oder am Kleidungsstück",
-    beltHelp: "klicken Sie auf eine freie Kante (Taille, Saum, Ausschnitt… keine Naht): Sie wird rundherum elastisch",
     claspSecond: "klicken Sie auf den Punkt, an dem er einhakt — beim selben Teil eines Paares (×2) ist es die andere Kopie (Alt: dieselbe)",
     claspFirst: "klicken Sie auf seinen Startpunkt auf einem Teil",
     escape: " · Esc: abbrechen",
@@ -633,7 +688,7 @@ const M = messages({
     montageAll: "Alles nähen",
     unpick: (seam: string) => `Auftrennen: ${seam}`,
     freeSeamsNote: "Länge der beiden genähten Kanten und ihr Unterschied: Sie lassen sich gut nähen, wenn er null ist.",
-    noSeam: "Keine Naht: das Werkzeug „Naht“, dann zwei Kanten.",
+    noSeam: "Keine Naht: unter Zeichnen auf eine Kante tippen, „Nähen“, dann auf die andere Kante.",
     draftSeamsNote: "Länge der vorderen / hinteren Kante und ihr Unterschied. Mehrweite: Armkugel − Armloch.",
     heightTitle: "Höhe der Oberkante des Teils unter der Schulterlinie: Wo es gezeichnet ist, wird es getragen",
     topAt: (h: string) => `Oberkante bei ${h}`,
@@ -646,18 +701,15 @@ const M = messages({
     loosen: "Gummizug elastischer machen",
     removeBelt: "Gummizug löschen",
     removeClasp: (clasp: string) => `Verschluss löschen: ${clasp}`,
-    none: (tools: string) => `Kein Zubehör: Wählen Sie ${tools} in den Werkzeugen und klicken Sie dann auf das Schnittmuster, um es anzubringen.`,
+    none: (tools: string) => `Kein Zubehör: Tippen Sie auf eine Kante oder ein Teil des Schnittmusters, dann ${tools}.`,
     quote: (name: string) => `„${name}“`,
     or: " oder ",
     dart: "Abnäher",
     dartWhat: "Ein Abnäher: ein V, von einer Kante abgenommen und bis zur Spitze genäht, zum Formen (Taille, Brust, Rücken).",
-    dartHelp: "auf eine Kante klicken, wo sich der Abnäher öffnet",
     pleat: "Falte",
     pleatWhat: "Eine Falte: Stoff an der Kante gelegt, geheftet oder ein Stück abgesteppt, darunter offen.",
-    pleatHelp: "auf eine Kante klicken, wo die Falte gelegt wird",
     gather: "Kräuseln",
     gatherWhat: "Kräuseln: eine Kante, an eine kürzere genäht, auf dem gewählten Stück eingekräuselt, der Rest glatt genäht.",
-    gatherHelp: "auf eine genähte Kante klicken, länger als die, an die sie genäht wird",
     shaping: "Abnäher und Falten",
     knife: "Einfache Falte",
     box: "Kellerfalte",
@@ -677,7 +729,7 @@ const M = messages({
     nothing: "nichts zu kräuseln",
     nothingTitle: "Diese Kante ist nicht länger als die, an die sie genäht wird: sie verlängern, um Kräuselfalten zu bekommen.",
     gathersSeam: "gekräuselt",
-    noShaping: "Weder Abnäher noch Falten: Werkzeug „Abnäher“, „Falte“ oder „Kräuseln“ wählen, dann auf eine Kante klicken. Danach Spitze, Seiten oder Mitte ziehen, um sie einzustellen; bei einem symmetrischen oder doppelten Teil folgt die andere Seite.",
+    noShaping: "Weder Abnäher noch Falten: auf eine Kante tippen, dann „Abnäher“, „Falte“ oder „Kräuseln“. Danach Spitze, Seiten oder Mitte ziehen, um sie einzustellen; bei einem symmetrischen oder doppelten Teil folgt die andere Seite.",
   },
 });
 /** A belt's elasticity in words: "rigide", "élastique +10 %", "fronce −15 %". */
@@ -687,9 +739,9 @@ const stretchLabel = (stretch: number) => {
 };
 
 /**
- * The accessories that can be put on a pattern, as the toolbar shows them: each is a tool —
- * choose it, then click on the pieces. To add one: an entry here, its tool below, and what
- * the simulation makes of it (lib/pattern/mesh.ts).
+ * The accessories that can be put on a pattern, as the bubble of an edge or of a piece offers
+ * them. To add one: an entry here, what places it below, and what the simulation makes of it
+ * (lib/pattern/mesh.ts).
  */
 type Accessory = "clasp" | "belt" | "pocket";
 const accessoriesOf = (garment: GarmentDef) => ACCESSORIES.filter((a) => hasFeature(garment, a.id));
@@ -732,16 +784,39 @@ const ACCESSORIES: { id: Accessory; name: "clasp" | "belt" | "pocket"; what: "cl
 ];
 
 
-/** The tools that shape the cloth from an edge (lib/pattern/shaping.ts): a dart, a pleat, gathers. */
+const SEAM_ICON = (
+  <>
+    <path d="M3.5 8c5 3.5 12 3.5 17 0M3.5 16c5-3.5 12-3.5 17 0" />
+    <path d="M8 10.5v3M12 11v2M16 10.5v3" />
+  </>
+);
+const CLOSURE_ICON = (
+  <>
+    <path d="M12 3.5v17" />
+    <circle cx="8" cy="7" r="1.6" />
+    <circle cx="8" cy="12" r="1.6" />
+    <circle cx="8" cy="17" r="1.6" />
+    <path d="M15 6h3M15 10h3M15 14h3M15 18h3" />
+  </>
+);
+
+/** What shapes the cloth from an edge (lib/pattern/shaping.ts): a dart, a pleat, gathers. */
 const SHAPERS: { id: Shaping["kind"]; what: "dartWhat" | "pleatWhat" | "gatherWhat"; icon: React.ReactNode }[] = [
   { id: "dart", what: "dartWhat", icon: <path d="M4 5h16M8 5l4 14 4-14" /> },
   { id: "pleat", what: "pleatWhat", icon: <path d="M4 5h16M6 5v14M10 5l3 14M14 5v14M18 5l-3 14" /> },
   { id: "gather", what: "gatherWhat", icon: <path d="M3 9c1.5-3 3 3 4.5 0s3 3 4.5 0 3 3 4.5 0 3 3 4.5 0M3 16h18" /> },
 ];
-/** A tool of the toolbar. */
-type Tool = Accessory | "seam" | "fastener" | Shaping["kind"];
+/** What is put on in several clicks, from one piece to another: the drawing waits for them. */
+type Tool = "clasp" | "seam" | "fastener";
 /** What of a dart, pleat or gathers a handle drags: its middle, a side of its opening, its point (a pleat: how far it is stitched down), an end of gathers. */
 type ShapePart = "mid" | "a" | "b" | "apex" | "from" | "to";
+
+/** What was clicked on the drawing, whose bubble is open: an edge of a piece, or the piece itself (null), and where (piece cm). */
+interface Spot {
+  piece: string;
+  edge: string | null;
+  pos: P2;
+}
 
 interface View {
   /** Top-left corner (sheet cm) and zoom (px per cm). */
@@ -817,10 +892,20 @@ function seamChecks(pattern: Pattern) {
   });
 }
 
+/** The pieces cut with the pattern's: those its free edges' finishes add, and its belts' bands. */
+const addedPieces = (pattern: Pattern, finishes: readonly Finish[] | undefined): Piece[] => [...finishPieces(pattern, finishes), ...beltPieces(pattern, (edges) => ringLabelOf(pattern, edges))].map((f) => f.piece);
+
 /** One drawn piece per name (twin / mirrored pieces are edited once), handles grouped by piece. */
 function shownPieces(pattern: Pattern) {
   const seen = new Set<string>();
   return pattern.pieces.filter((p) => !seen.has(p.name) && seen.add(p.name));
+}
+
+/** A segment of a piece: the edges it is made of (one, or two halves), named by the first. */
+interface Segment {
+  id: string;
+  edges: string[];
+  pts: P2[];
 }
 
 /**
@@ -828,22 +913,27 @@ function shownPieces(pattern: Pattern) {
  * centre line of a symmetric piece cuts in two (a hem, a neckline) being one. Halves that are
  * sewn (`sewn`: a sleeve head's, each to its armhole) are told apart, as their seams are.
  */
-function segments(piece: Piece, sewn: (edge: string) => boolean): { id: string; pts: P2[] }[] {
+function segments(piece: Piece, sewn: (edge: string) => boolean): Segment[] {
   const E = piece.edges, n = E.length;
   const half = (id: string) => /[+-]$/.test(id) && !sewn(id);
   const halves = (a: string, b: string) => piece.symmetric && a !== b && half(a) && half(b) && a.slice(0, -1) === b.slice(0, -1);
   // The loop may start between the two halves of an edge (a hem's): from the first of them, then.
   const start = n > 1 && halves(E[n - 1].id, E[0].id) ? n - 1 : 0;
-  const out: { id: string; pts: P2[] }[] = [];
+  const out: Segment[] = [];
   for (let k = 0; k < n; k++) {
     const e = E[(start + k) % n], next = E[(start + k + 1) % n];
     if (k < n - 1 && halves(e.id, next.id)) {
-      out.push({ id: e.id, pts: [...e.pts, ...next.pts.slice(1)] });
+      out.push({ id: e.id, edges: [e.id, next.id], pts: [...e.pts, ...next.pts.slice(1)] });
       k++;
-    } else out.push(e);
+    } else out.push({ id: e.id, edges: [e.id], pts: e.pts });
   }
   return out;
 }
+
+/** A leg of a dart the pattern is drafted with (skirt.ts, trousers.ts). */
+const isDartLeg = (edge: string) => /^dart\d+[ab][+-]?$/.test(edge);
+/** An edge's own name, without its side and its number: "waist2+" is a waist. */
+const edgeBase = (edge: string) => edge.replace(/[+-]$/, "").replace(/\d+$/, "");
 
 /** Whether a point is inside a closed outline. */
 function within(loop: P2[], [x, y]: P2): boolean {
@@ -1018,7 +1108,8 @@ function Rulers({ points, box, clear, ox, oy, centred, px, number, symbol, pin }
  * of a drag under way are shared (`live`), whichever side it happens on.
  * Memoised: the studio re-renders with the simulation progress, the editor need not.
  */
-export const PatternEditor = memo(function PatternEditor({ garment, measures, params, edits, live, onLive, focusKey, onFocus, onHighlight, hoverEdge, hoverPiece, onPieces, onCommit, clasps, onClasps, belts, onBelts, pockets, onPockets, shaping, onShaping, free, onFree, onSeamTool, seamPickRef, seamStretch, orientSeam, seamPlan, montage, proposals, twisted, seamAim, onUndo, onRedo, canUndo, canRedo, allowances, onFinishes, onClose }: Props) {
+export const PatternEditor = memo(function PatternEditor({ garment, measures, params, edits, live, onLive, focusKey, onFocus, onHighlight, hoverEdge, hoverPiece, onPieces, onCommit, clasps, onClasps, belts, onBelts, pockets, onPockets, shaping, onShaping, free, onFree, onSeamTool, seamPickRef, seamStretch, orientSeam, seamPlan, montage, proposals, twisted, seamAim, onUndo, onRedo, canUndo, canRedo, cutting, reduce, worn: made, textile, colors, fabric, onFabric, onFinishes, onClose }: Props) {
+  const { allowances } = cutting;
   // Lengths are written in the unit of the settings; the pattern itself stays in cm.
   const u = useUnits();
   const t = useT(M);
@@ -1030,13 +1121,13 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   const [movingShapes, setMovingShapes] = useState<readonly Shaping[] | null>(null);
   const shapes = movingShapes ?? shaping;
   // With them placed on it: mirrored on a symmetric piece, copied on a piece's twin (lib/pattern/shaping.ts).
-  // And its rib bands, pieces of their own sewn on its free edges (lib/pattern/finish.ts withRibBands).
+  // And its belts, whose edges take no other finish, and its rib bands, pieces of their own sewn on its free edges (lib/pattern/finish.ts withRibBands).
   const pattern = useMemo(() => {
     const placed = placeShaping(drafted, shapes);
-    return withRibBands(placed.length ? { ...drafted, shaping: placed } : drafted, allowances.finishes);
-  }, [drafted, shapes, allowances.finishes]);
+    return withRibBands(withBelts(placed.length ? { ...drafted, shaping: placed } : drafted, belts), allowances.finishes);
+  }, [drafted, shapes, belts, allowances.finishes]);
   // Piece placement follows the committed pattern only: nothing shifts under the pointer while dragging.
-  const committed = useMemo(() => withRibBands(garment.draft(measures, params, edits), allowances.finishes), [garment, measures, params, edits, allowances.finishes]);
+  const committed = useMemo(() => withRibBands(withBelts(garment.draft(measures, params, edits), belts), allowances.finishes), [garment, measures, params, edits, belts, allowances.finishes]);
   const colorOf = useMemo(() => edgeColorer(pattern), [pattern]);
   const issues = useMemo(() => patternIssues(pattern), [pattern]);
   const traces = useMemo(() => new Map(pattern.pieces.map((p) => [p.id, tracePoints(p)])), [pattern]);
@@ -1046,7 +1137,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     [pattern, allowances],
   );
 
-  const extras = useMemo(() => new Map(finishPieces(pattern, allowances.finishes).map((f) => [f.piece.id, f.piece])), [pattern, allowances.finishes]);
+  const extras = useMemo(() => new Map(addedPieces(pattern, allowances.finishes).map((piece) => [piece.id, piece])), [pattern, allowances.finishes]);
   const rings = useMemo(() => finishesOf(pattern, allowances.finishes), [pattern, allowances.finishes]);
   // The ring a finish's piece is cut for: its id is `kind:ringKey…` (lib/pattern/finish.ts finishPieces).
   const ringOf = (id: string) => rings.find((r) => r.ring.key === id.split(":")[1]);
@@ -1071,9 +1162,16 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   // The pieces the free edges' finishes add (a neckline's rib band, a bias strip, a facing): cut
   // with the pattern's, drawn after them (CLO 3D shows a rib band as a pattern piece of its own).
   // A finish's piece sewn on as one of the pattern's (a rib band) is drawn as such.
-  const committedExtras = useMemo(() => finishPieces(committed, allowances.finishes).map((f) => f.piece).filter((p) => !committed.pieces.some((q) => q.id === p.id)), [committed, allowances.finishes]);
+  const committedExtras = useMemo(() => addedPieces(committed, allowances.finishes).filter((p) => !committed.pieces.some((q) => q.id === p.id)), [committed, allowances.finishes]);
+  // One piece at a time, the one chosen in the strip (null: all of them; undefined: none chosen yet, the first)
+  // — or all of them while a tool that goes from one piece to another is on.
+  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
+  const [spread, setSpread] = useState(false);
+  const drawnPieces = useMemo(() => [...shownPieces(committed).map((piece) => ({ piece, extra: false })), ...committedExtras.map((piece) => ({ piece, extra: true }))], [committed, committedExtras]);
+  const current = chosen === null ? null : (drawnPieces.find(({ piece }) => piece.id === chosen) ?? drawnPieces[0])?.piece.id ?? null;
+  const alone = spread ? null : current;
   const layout = useMemo(() => {
-    const boxes = [...shownPieces(committed).map((piece) => ({ piece, extra: false })), ...committedExtras.map((piece) => ({ piece, extra: true }))].map(({ piece, extra }) => {
+    const boxes = drawnPieces.filter(({ piece }) => alone === null || piece.id === alone).map(({ piece, extra }) => {
       const b = bounds(outline(piece));
       return { piece, extra, b, w: b.maxX - b.minX, h: b.maxY - b.minY };
     });
@@ -1102,8 +1200,8 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
       }
       top += Math.max(...row.map((box) => box.h)) + ROW_GAP;
     }
-    return { slots, rows: best?.rows.map((row) => row.length).join("+") ?? "" };
-  }, [committed, committedExtras, room]);
+    return { slots, rows: `${alone ?? ""}/${best?.rows.map((row) => row.length).join("+") ?? ""}` };
+  }, [drawnPieces, alone, room]);
 
   // Framing: the pieces that carry editable points (a cape's 2 m panels would shrink its hood
   // to a few pixels); the others stay a pan or a zoom away.
@@ -1195,22 +1293,19 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   const [placing, setPlacing] = useState<{ a: PiecePoint | null } | null>(null);
   const [hotClasp, setHotClasp] = useState<number | null>(null);
   const [selectedClasp, setSelectedClasp] = useState<number | null>(null);
-  // The "Ceinture" tool, and the belt pointed at or selected.
-  const [belting, setBelting] = useState(false);
+  // The belt pointed at or selected.
   const [hotBelt, setHotBelt] = useState<number | null>(null);
   const [selectedBelt, setSelectedBelt] = useState<number | null>(null);
-  // The "Poche" tool; the pocket pointed at, and the one being dragged (where it is now: committed once let go).
-  const [pocketing, setPocketing] = useState(false);
+  // The pocket pointed at, and the one being dragged (where it is now: committed once let go).
   const [hotPocket, setHotPocket] = useState<number | null>(null);
   const [movingPocket, setMovingPocket] = useState<{ index: number; pocket: Pocket } | null>(null);
   const pocketDrag = useRef<{ index: number; start: P2; at: P2 } | null>(null);
-  // The "Pince", "Pli" and "Fronces" tools; the dart, pleat or gathers pointed at or selected (its index in the list), and what of it is dragged.
-  const [shaper, setShaper] = useState<Shaping["kind"] | null>(null);
+  // The dart, pleat or gathers pointed at or selected (its index in the list), and what of it is dragged.
   const [hotShape, setHotShape] = useState<number | null>(null);
   const [selectedShape, setSelectedShape] = useState<number | null>(null);
   const shapeDrag = useRef<{ index: number; part: ShapePart } | null>(null);
   // What the panel under the drawing lists (null: folded away), and the list of gestures, asked for.
-  const [dock, setDock] = useState<Dock | null>("seams");
+  const [dock, setDock] = useState<Dock | null>(null);
   const [help, setHelp] = useState(false);
   // A drawn pattern's own tools: "Couture" (`a`: its first edge, once clicked) and the menu of new pieces.
   const [seaming, setSeaming] = useState<{ a: SeamPick | null; more: SeamPick[] } | null>(null);
@@ -1226,23 +1321,46 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   // The "Fermeture" tool (FastenerTool.tsx): buttons, snaps or a zip, chosen from its menu.
   const fastener = useFastenerTool(pattern, clasps, onClasps);
   const ft = useFastenerWords();
+  // The kinds of closures, listed in the bubble.
   const [closures, setClosures] = useState(false);
-  const tool: Tool | null = placing ? "clasp" : belting ? "belt" : pocketing ? "pocket" : seaming ? "seam" : fastener.kind ? "fastener" : shaper;
+  // "Dessiner" or "Couper", and the bubble open on the drawing.
+  const [mode, setMode] = useState<"draw" | "cut">("draw");
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const crossing = !!(placing || seaming || fastener.kind);
+  if (spread !== crossing) setSpread(crossing);
+  const tool: Tool | null = placing ? "clasp" : seaming ? "seam" : fastener.kind ? "fastener" : null;
   // The accessories this product takes (lib/pattern/garments.ts Feature): a cushion none, a garment both.
   const accessories = accessoriesOf(garment);
   // Darts, pleats and gathers: on a worn garment, or a drawing.
   const shapers = hasFeature(garment, "body") ? SHAPERS : [];
+  const openSpot = (at: Spot | null) => {
+    setSpot(at);
+    setClosures(false);
+  };
   const chooseTool = (next: Tool | null) => {
     setPlacing(next === "clasp" ? { a: null } : null);
-    setShaper(next === "dart" || next === "pleat" || next === "gather" ? next : null);
     fastener.stop();
-    setClosures(false);
-    setBelting(next === "belt");
-    setPocketing(next === "pocket");
     setSeaming(next === "seam" ? { a: null, more: [] } : null);
     setHelp(false);
     setAdding(false);
     setAimed(null);
+    openSpot(null);
+  };
+  const choosePiece = (id: string | null) => {
+    chooseTool(null);
+    setSelected(null);
+    setSelectedShape(null);
+    setSelectedBelt(null);
+    setSelectedClasp(null);
+    setProbe(null);
+    setHotPiece(null);
+    setHotRing(null);
+    setChosen(id);
+  };
+  const chooseMode = (next: "draw" | "cut") => {
+    // A pocket chosen on the fabric is drawn on the piece it is sewn on.
+    choosePiece(made?.pieces.find((p) => p.id === chosen)?.patch ?? current);
+    setMode(next);
   };
 
   const setLiveEdits = (e: PatternEdits | null) => {
@@ -1317,28 +1435,13 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     setPlacing(null);
     setDock("extras");
   };
-  /**
-   * A click of the "Poche" tool: a pocket of the usual size centred where the piece was clicked
-   * (not on another pocket), moved up or down to lie whole on it if it can.
-   */
-  const placePocket = (clientX: number, clientY: number) => {
-    if (!view) return;
-    const [sx, sy] = toSheet(clientX, clientY);
-    for (const slot of layout.slots) {
-      const piece = pattern.pieces.find((p) => p.id === slot.id);
-      if (!piece || piece.patch) continue;
-      const pos: P2 = [sx - slot.ox, slot.oy - sy];
-      if (distanceToPiece(piece, pos) > 0) continue;
-      for (const dy of [0, -3, 3, -6, 6, -9, 9]) {
-        const pocket: Pocket = { piece: piece.id, at: [Math.round(pos[0] * 2) / 2, Math.round((pos[1] + POCKET.height / 2 + dy) * 2) / 2], width: POCKET.width, height: POCKET.height };
-        if (!validPockets(pattern, [pocket]).length) continue;
-        onPockets([...pockets, pocket]);
-        setPocketing(false);
-        setDock("extras");
-        return;
-      }
-      return;
+  /** A pocket of the usual size centred at a place of a piece (not on another pocket), moved up or down to lie whole on it if it can; null where it cannot. */
+  const pocketAt = (piece: string, pos: P2): Pocket | null => {
+    for (const dy of [0, -3, 3, -6, 6, -9, 9]) {
+      const pocket: Pocket = { piece, at: [Math.round(pos[0] * 2) / 2, Math.round((pos[1] + POCKET.height / 2 + dy) * 2) / 2], width: POCKET.width, height: POCKET.height };
+      if (validPockets(pattern, [pocket]).length) return pocket;
     }
+    return null;
   };
   /** The edge of a drawn piece under the pointer (within the belts' reach), and the place pointed at on its piece. */
   const edgeAt = (clientX: number, clientY: number): { piece: string; edge: string; pos: P2 } | null => {
@@ -1485,20 +1588,13 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     setSelected(null);
   };
   /**
-   * A click of the "Ceinture" tool: on a free edge of a piece — not a seam — which becomes a
-   * belt, all the way round the garment (lib/pattern/belt.ts). One per tour: a second one
-   * replaces the first.
+   * A belt on a free edge of a piece — not a seam: null then —, all the way round the garment
+   * (lib/pattern/belt.ts). One per tour: a second one replaces the first.
    */
-  const placeBelt = (clientX: number, clientY: number) => {
-    const point = edgeAt(clientX, clientY);
-    if (!point) return;
-    const belt: Belt = { piece: point.piece, edge: point.edge, stretch: BELT_STRETCH.initial };
+  const beltAt = (piece: string, edge: string) => {
+    const belt: Belt = { piece, edge, stretch: BELT_STRETCH.initial };
     const [added] = validBelts(pattern, [belt]);
-    if (!added) return; // a seam: wait for a click on a free edge
-    const on = (b: Belt) => added.ring.some((r) => r.piece === b.piece && r.edge === b.edge);
-    onBelts([...belts.filter((b) => !on(b)), belt]);
-    setBelting(false);
-    setDock("extras");
+    return added ? { belt, replaces: belts.filter((b) => added.ring.some((r) => r.piece === b.piece && r.edge === b.edge)) } : null;
   };
   const removeBelt = (index: number) => {
     onBelts(belts.filter((_, i) => i !== index));
@@ -1516,20 +1612,16 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     return pts ? nearestArc(pts, pos) / (polylineLength(pts) || 1) : 0;
   };
   /**
-   * A click of the "Pince", "Pli" or "Fronces" tool: on an edge — sewn, for gathers —, one of the
-   * usual size there (lib/pattern/shaping.ts newShaping), selected to be set.
+   * A dart, a pleat or gathers of the usual size at a place of an edge — sewn, for gathers —
+   * (lib/pattern/shaping.ts newShaping); null where it does not fit: an edge too short, gathers
+   * on a free edge, over another one.
    */
-  const placeShape = (clientX: number, clientY: number) => {
-    const at = shaper ? edgeAt(clientX, clientY) : null;
-    if (!at || !shaper) return;
-    const item = newShaping(drafted, shaper, at.piece, at.edge, edgeFraction(at.piece, at.edge, at.pos));
-    // Where it does not fit (an edge too short, gathers on a free edge, over another one): wait for another click.
-    if (!item || !placeShaping(drafted, [...shaping, item]).some((p) => p.source === shaping.length)) return;
-    onShaping([...shaping, item]);
-    setSelectedShape(shaping.length);
-    setShaper(null);
-    setAimed(null);
-    setDock("shaping");
+  const shapeAt = (kind: Shaping["kind"], piece: string, edge: string, pos: P2): Shaping | null => {
+    const fits = (t: number) => {
+      const item = newShaping(drafted, kind, piece, edge, t);
+      return item && placeShaping(drafted, [...shaping, item]).some((p) => p.source === shaping.length) ? item : null;
+    };
+    return fits(edgeFraction(piece, edge, pos)) ?? fits(0.5);
   };
   const removeShape = (index: number) => {
     onShaping(shaping.filter((_, i) => i !== index));
@@ -1595,14 +1687,12 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
       setStretching({ piece: d.piece, edge: d.edge, from: d.from, to, x: e.clientX, y: e.clientY });
       return;
     }
-    if (!d && (belting || seaming || shaper)) {
-      // What a click here would take: an edge that can be belted (not a seam), any edge to sew or to put a dart or a pleat on, a sewn edge to gather.
+    if (!d && seaming) {
+      // What a click here would take: an edge to sew.
       const at = edgeAt(e.clientX, e.clientY);
-      const takes = (a: { piece: string; edge: string }) =>
-        seaming || (shaper && (shaper !== "gather" || pattern.seams.some((sm) => [sm.a, sm.b].some((sd) => sd.piece === a.piece && sd.edge === a.edge)))) || validBelts(pattern, [{ piece: a.piece, edge: a.edge, stretch: 0 }]).length;
-      const next = at && takes(at) ? { piece: at.piece, edge: at.edge } : null;
+      const next = at && { piece: at.piece, edge: at.edge };
       if (next?.piece !== aimed?.piece || next?.edge !== aimed?.edge) setAimed(next);
-      setAimAt(seaming?.a && next ? { x: e.clientX, y: e.clientY } : null);
+      setAimAt(seaming.a && next ? { x: e.clientX, y: e.clientY } : null);
     }
     if (!d) return;
     if (d.kind === "pan") {
@@ -1642,11 +1732,24 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     // A click (not a pan) with the clasp tool on.
     if (d?.kind !== "pan" || d.moved || e.type !== "pointerup") return;
     if (placing) placeClasp(e.clientX, e.clientY, e.altKey);
-    else if (belting) placeBelt(e.clientX, e.clientY);
-    else if (pocketing) placePocket(e.clientX, e.clientY);
     else if (seaming) placeSeam(e.clientX, e.clientY, e.shiftKey);
     else if (fastener.kind) placeFastener(e.clientX, e.clientY, e.altKey);
-    else if (shaper) placeShape(e.clientX, e.clientY);
+    else openBubble(e.clientX, e.clientY);
+  };
+
+  /** The bubble of what is under the pointer: an edge, else the piece, or the piece a finish adds; none on the background. */
+  const openBubble = (clientX: number, clientY: number) => {
+    const edge = edgeAt(clientX, clientY);
+    // A drafted dart's legs are no edges to work on.
+    if (edge && !isDartLeg(edge.edge) && !extras.has(edge.piece)) return openSpot(edge);
+    if (!view) return;
+    const [sx, sy] = toSheet(clientX, clientY);
+    for (const slot of layout.slots) {
+      const piece = pattern.pieces.find((p) => p.id === slot.id) ?? extras.get(slot.id);
+      const pos: P2 = [sx - slot.ox, slot.oy - sy];
+      if (piece && distanceToPiece(piece, pos) <= 0) return openSpot({ piece: slot.id, edge: null, pos });
+    }
+    openSpot(null);
   };
 
   const resetHandle = useCallback((key: string) => onCommit(withDelta(edits, key, [0, 0])), [edits, onCommit]);
@@ -1668,10 +1771,13 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
         onRedo();
         return;
       }
+      // Laid on the fabric, there is nothing to move nor to remove.
+      if (mode === "cut") return;
+      if (spot && e.key === "Escape") return setSpot(null);
       // Échap: the "Couture" tool's first edge is let go, then the tool.
       if (seaming?.a && e.key === "Escape") return setSeaming({ a: null, more: [] });
       if (seaming?.more.length && e.key === "Enter") return finishSeams();
-      if ((placing || belting || pocketing || help || seaming || adding || fastener.kind || closures || shaper) && e.key === "Escape") return chooseTool(null);
+      if ((placing || help || seaming || adding || fastener.kind) && e.key === "Escape") return chooseTool(null);
       if (selectedShape !== null && (e.key === "Delete" || e.key === "Backspace")) {
         e.preventDefault();
         onShaping(shaping.filter((_, i) => i !== selectedShape));
@@ -1714,7 +1820,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
     return () => window.removeEventListener("keydown", onKey);
     // chooseTool and freeRemove are made anew at each render: what they read is listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, pattern, edits, onCommit, onUndo, onRedo, resetHandle, placing, belting, pocketing, help, seaming, adding, free, onFree, selectedClasp, clasps, onClasps, selectedBelt, belts, onBelts, fastener.kind, closures, shaper, selectedShape, shaping, onShaping]);
+  }, [selected, pattern, edits, onCommit, onUndo, onRedo, resetHandle, placing, help, seaming, adding, free, onFree, selectedClasp, clasps, onClasps, selectedBelt, belts, onBelts, fastener.kind, selectedShape, shaping, onShaping, mode, spot]);
 
   // The "Couture" tool's two edges, their lengths: the second one pointed at here, or on the garment.
   const seamGap = (() => {
@@ -1813,36 +1919,187 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
   // A drawn pattern's own edges have no name ("e12"): "bord".
   const beltName = (b: Belt) => t.edges[b.edge.replace(/[+-]$/, "")] ?? (/^e\d+$/.test(b.edge) ? t.edge : b.edge);
 
+  // ---- The bubble: what was clicked, and what can be done there.
+  const spotSlot = spot && !tool ? layout.slots.find((sl) => sl.id === spot.piece) : undefined;
+  const spotPiece = spot && spotSlot ? (pattern.pieces.find((p) => p.id === spot.piece) ?? extras.get(spot.piece)) : undefined;
+  const spotSegment = spot?.edge && spotPiece ? segments(spotPiece, (edge) => colorOf(spotPiece.id, edge) !== null).find((seg) => seg.edges.includes(spot.edge!)) : undefined;
+  const nameOfEdge = (edge: string) => t.edges[edgeBase(edge)] ?? t.edge;
+  /** The other sides of the seams an edge is in: the pieces it is sewn to (a finish's band aside). */
+  const matesOf = (piece: string, edges: readonly string[]) =>
+    pattern.seams.flatMap((seam) => ([[seam.a, seam.b], [seam.b, seam.a]] as const).filter(([own]) => own.piece === piece && edges.includes(own.edge)).map(([, other]) => other)).filter((m) => !pattern.pieces.find((p) => p.id === m.piece)?.finish);
+  const edgeSpot = (() => {
+    if (!spot?.edge || !spotPiece || !spotSegment || extras.has(spotPiece.id)) return null;
+    // The points are on the right half: a left edge is set by its mirror image.
+    const right = (e: string) => (spotPiece.symmetric && e.endsWith("-") && spotSegment.edges.length === 1 ? `${e.slice(0, -1)}+` : e);
+    const edges = spotSegment.edges.map(right);
+    const mates = matesOf(spotPiece.id, edges);
+    const by = (cm: number) => (live ? null : resizeStretch((e) => garment.draft(measures, params, e), edits, { piece: spotPiece.id, edges }, cm, mates.map((m) => ({ piece: m.piece, edges: [m.edge] }))));
+    return { pts: spotSegment.pts, length: polylineLength(spotSegment.pts), mates: mates.length > 0, shorter: by(-EDGE_STEP[u.units]), longer: by(EDGE_STEP[u.units]) };
+  })();
+  // The finish of a free edge, or the one that adds the piece.
+  const spotRing = !spot || !spotPiece ? undefined : extras.has(spot.piece) || spotPiece.finish ? rings.find((r) => r.ring.key === (spotPiece.finish ?? spot.piece.split(":")[1])) : spot.edge ? rings.find((r) => r.ring.edges.some((e) => e.piece === spot.piece && spotSegment?.edges.includes(e.edge))) : undefined;
+  const spotAt = (() => {
+    if (!spot || !spotSlot || !spotPiece || !view) return null;
+    const b = bounds(outline(spotPiece));
+    const names = spot.edge ? [...new Set(matesOf(spot.piece, spotSegment?.edges ?? []).map((m) => term(pattern.pieces.find((p) => p.id === m.piece)?.name ?? "")))].filter(Boolean) : [];
+    return {
+      x: (spot.pos[0] + spotSlot.ox - view.x) * s,
+      y: (spotSlot.oy - spot.pos[1] - view.y) * s,
+      title: spot.edge ? nameOfEdge(spot.edge) : term(spotPiece.name),
+      about: spot.edge ? `${term(spotPiece.name)} · ${names.length ? t.sewnTo(names.join(", ")) : t.freeEdge}` : `${t.size(u.number(b.maxX - b.minX), u.length(b.maxY - b.minY))}${spotPiece.quantity > 1 ? ` · ×${spotPiece.quantity}` : ""}`,
+    };
+  })();
+  interface SpotAction {
+    id: string;
+    label: string;
+    title?: string;
+    icon: React.ReactNode;
+    active?: boolean;
+    run: () => void;
+  }
+  const actions: SpotAction[] = [];
+  if (spot && spotPiece && !extras.has(spot.piece) && !spotPiece.finish) {
+    const { piece, edge, pos } = spot;
+    const accessory = (id: Accessory) => accessories.find((a) => a.id === id);
+    if (edge) {
+      if (free) actions.push({ id: "seam", label: t.sew, title: t.seamTitle, icon: SEAM_ICON, run: () => { chooseTool("seam"); setSeaming({ a: { piece, edge }, more: [] }); } });
+      for (const { id, what, icon } of shapers) {
+        const item = shapeAt(id, piece, edge, pos);
+        if (item)
+          actions.push({
+            id,
+            label: t[id],
+            title: t[what],
+            icon,
+            run: () => {
+              onShaping([...shaping, item]);
+              setSpot(null);
+              setSelectedShape(shaping.length);
+              setDock("shaping");
+            },
+          });
+      }
+      const belt = accessory("belt") ? beltAt(piece, edge) : null;
+      if (belt) {
+        const on = belt.replaces.length > 0, others = belts.filter((b) => !belt.replaces.includes(b));
+        actions.push({
+          id: "belt",
+          label: t.belt,
+          title: on ? t.removeBelt : t.beltWhat,
+          icon: accessory("belt")!.icon,
+          active: on,
+          run: () => {
+            onBelts(on ? others : [...others, belt.belt]);
+            if (!on) setDock("extras");
+          },
+        });
+      }
+    } else if (accessory("pocket") && !spotPiece.patch) {
+      const pocket = pocketAt(piece, pos);
+      if (pocket)
+        actions.push({
+          id: "pocket",
+          label: t.pocket,
+          title: t.pocketWhat,
+          icon: accessory("pocket")!.icon,
+          run: () => {
+            onPockets([...pockets, pocket]);
+            setSpot(null);
+            setDock("extras");
+          },
+        });
+    }
+    if (accessory("clasp")) {
+      actions.push({ id: "clasp", label: t.clasp, title: t.claspWhat, icon: accessory("clasp")!.icon, run: () => { chooseTool("clasp"); setPlacing({ a: piecePointAt(spotPiece, pos, CLASP.snap / s) }); } });
+      actions.push({ id: "closure", label: ft.closure, title: ft.closureWhat, icon: CLOSURE_ICON, active: closures, run: () => setClosures((open) => !open) });
+    }
+  }
+  const strip: StripPiece[] = [...shownPieces(pattern), ...[...extras.values()].filter((p) => !pattern.pieces.some((q) => q.id === p.id))].map((piece) => ({ piece, added: !!piece.finish || extras.has(piece.id) }));
+  const heading = term((alone !== null && strip.find(({ piece }) => piece.id === alone)?.piece.name) || garment.name);
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
-      {/* One line: what is edited, the history, the way out. The tools are on the drawing. */}
-      <div className="flex items-center gap-1 border-b border-line bg-panel px-4 py-2">
-        <h2 className="mr-auto min-w-0 truncate text-sm font-semibold">
-          {t.title} <span className="font-normal text-muted">· {term(garment.name)}</span>
+      {/* One line: the piece drawn, the two modes, the history, the way out. What can be done to an edge is offered where it is clicked. */}
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5 border-b border-line bg-panel px-4 py-2 md:grid md:grid-cols-[1fr_auto_1fr]">
+        <h2 className="mr-auto min-w-0 truncate font-serif text-xl leading-tight md:text-2xl" title={term(garment.name)}>
+          {heading}
         </h2>
-        {editCount > 0 && (
-          <button
-            type="button"
-            onClick={() => onCommit(NO_EDITS)}
-            title={t.resetTitle}
-            className="mr-1 shrink-0 rounded-full px-2.5 py-1 text-xs text-muted underline-offset-2 transition-colors hover:text-ink hover:underline"
-          >
-            {t.reset(editCount)}
-          </button>
-        )}
-        <IconButton label={t.undo} onClick={onUndo} disabled={!canUndo}>
-          <path d="M7 5 3.5 8.5 7 12M4 8.5h7.5a4.5 4.5 0 0 1 0 9H8" />
-        </IconButton>
-        <IconButton label={t.redo} onClick={onRedo} disabled={!canRedo}>
-          <path d="M13 5l3.5 3.5L13 12M16 8.5H8.5a4.5 4.5 0 0 0 0 9H12" />
-        </IconButton>
-        <span className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />
-        <IconButton label={t.close} onClick={onClose}>
-          <path d="M5 5l10 10M15 5L5 15" />
-        </IconButton>
+        <div className="flex rounded-full border border-line bg-canvas p-0.5" role="group" aria-label={t.modes}>
+          {(["draw", "cut"] as const).map((m) => (
+            <button key={m} type="button" aria-pressed={mode === m} onClick={() => chooseMode(m)} className="rounded-full px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-white aria-pressed:bg-ink aria-pressed:text-white md:px-4">
+              {t[m]}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center justify-end gap-1">
+          {editCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onCommit(NO_EDITS)}
+              title={t.resetTitle}
+              className="mr-1 shrink-0 rounded-full px-2.5 py-1 text-xs text-muted underline-offset-2 transition-colors hover:text-ink hover:underline"
+            >
+              {t.reset(editCount)}
+            </button>
+          )}
+          <IconButton label={t.undo} onClick={onUndo} disabled={!canUndo}>
+            <path d="M7 5 3.5 8.5 7 12M4 8.5h7.5a4.5 4.5 0 0 1 0 9H8" />
+          </IconButton>
+          <IconButton label={t.redo} onClick={onRedo} disabled={!canRedo}>
+            <path d="M13 5l3.5 3.5L13 12M16 8.5H8.5a4.5 4.5 0 0 0 0 9H12" />
+          </IconButton>
+          <span className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />
+          <IconButton label={t.close} onClick={onClose}>
+            <path d="M5 5l10 10M15 5L5 15" />
+          </IconButton>
+        </div>
       </div>
 
-      <div ref={boxRef} className="relative min-h-0 flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
+      <PieceStrip pieces={strip} current={alone} lit={shownPiece} marks={highlighted} onPick={choosePiece}>
+        {free && mode === "draw" && (
+          <button
+            type="button"
+            title={t.pieceTitle}
+            aria-expanded={adding}
+            onClick={() => { chooseTool(null); setAdding(!adding); }}
+            className="flex shrink-0 items-center justify-center gap-1 rounded-xl border border-dashed border-muted px-2 py-2.5 text-[11px] font-medium transition-colors hover:border-ink aria-expanded:border-ink aria-expanded:bg-white md:w-full"
+          >
+            <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+              <path d="M10 4.5v11M4.5 10h11" />
+            </svg>
+            {t.piece}
+          </button>
+        )}
+      </PieceStrip>
+      {free && adding && (
+        <div className="absolute left-2 top-28 z-20 w-56 rounded-xl border border-line bg-panel p-2 shadow-lg md:left-30 md:top-3" role="menu" aria-label={t.newPiece}>
+          <p className="mb-1.5 px-0.5 text-[11px] leading-snug text-muted">{t.newPieceHelp}</p>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(Object.keys(ZONES) as HumanZone[]).map((zone) => (
+              <button
+                key={zone}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const next = addPiece(free, zone, measures);
+                  onFree(next);
+                  // The one added is the one drawn.
+                  choosePiece(next.pieces[next.pieces.length - 1].id);
+                  setDock("pieces");
+                }}
+                className="rounded-lg border border-line bg-white/70 px-2 py-1.5 text-left text-xs font-medium transition-colors hover:border-ink"
+              >
+                {ZONES[zone]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {mode === "cut" && (
+        <CutTable pattern={made} cutting={cutting} reduce={reduce} textile={textile} colors={colors} fabric={fabric} onFabric={onFabric} current={chosen === undefined ? current : chosen} onCurrent={choosePiece} onDraw={() => chooseMode("draw")} />
+      )}
+      <div ref={boxRef} className={`relative min-h-0 min-w-0 flex-1 overflow-hidden ${mode === "cut" ? "hidden" : ""}`}>
         {view && size && (
           <svg
             ref={svgRef}
@@ -1855,7 +2112,10 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
             onDoubleClick={(e) => {
               // A drawn pattern: a double click on an edge puts a point there.
               const at = free && !tool ? edgeAt(e.clientX, e.clientY) : null;
-              if (at && free) onFree(insertPoint(free, at.piece, at.edge, at.pos));
+              if (at && free) {
+                setSpot(null);
+                onFree(insertPoint(free, at.piece, at.edge, at.pos));
+              }
             }}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -1896,13 +2156,8 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                     style={{ cursor: tool ? undefined : "pointer" }}
                     onPointerEnter={() => ring && setHotRing(ring.ring.key)}
                     onPointerLeave={() => setHotRing((k) => (ring && k === ring.ring.key ? null : k))}
-                    onPointerDown={(e) => {
-                      if (tool) return;
-                      e.stopPropagation();
-                      setDock("finishes");
-                    }}
                   >
-                    <title>{t.finishPiece(finishLabel(ring?.kind ?? "rib"))}</title>
+                    {ring && <title>{t.finishPiece(finishLabel(ring.kind))}</title>}
                     {/* Its name on a line per part ("Parementure", "Encolure · Dos"): narrower than the piece's, beside its neighbours'. */}
                     <text y={slot.oy - b.maxY - px(14) - (name.length - 1) * px(13)} textAnchor="middle" fontSize={px(12)} fill={hot ? "#c0643e" : "var(--color-muted)"} fontWeight={600}>
                       {name.map((line, i) => (
@@ -2024,7 +2279,45 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                     ))}
                   {/* The length of each segment (the finished edge, without its allowance), along it. */}
                   {segments(piece, (edge) => colorOf(piece.id, edge) !== null).map((seg) => {
-                    const label = u.length(polylineLength(seg.pts));
+                    // A drafted dart's length is told once: its legs are alike, and so are the two halves of the piece.
+                    if (isDartLeg(seg.id) && !/a\+?$/.test(seg.id)) return null;
+                    const length = u.length(polylineLength(seg.pts)), name = t.edges[edgeBase(seg.id)];
+                    // Drawn alone, there is room for the edge's name too: a label to click, which opens its bubble.
+                    if (alone !== null && !isDartLeg(seg.id)) {
+                      const pill = (label: string) => {
+                        const width = px(label.length * LENGTHS.figure + 2 * LENGTHS.pill);
+                        const at = lengthMark(seg.pts, outline(piece), px(LENGTHS.off + 5), width + px(8));
+                        return at && { at, label, width };
+                      };
+                      const p = (name && pill(`${name[0].toUpperCase()}${name.slice(1)} · ${length}`)) || pill(length);
+                      if (!p) return null;
+                      const x = slot.ox + p.at.x, y = slot.oy - p.at.y, height = px(LENGTHS.font + 9);
+                      const open = () => openSpot({ piece: piece.id, edge: seg.id, pos: [p.at.x, p.at.y] });
+                      return (
+                        <g
+                          key={`${seg.id}-l`}
+                          transform={`rotate(${p.at.angle} ${x} ${y})`}
+                          role="button"
+                          tabIndex={tool ? -1 : 0}
+                          aria-label={p.label}
+                          pointerEvents={tool ? "none" : "auto"}
+                          className="group cursor-pointer outline-none"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={open}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Enter" && e.key !== " ") return;
+                            e.preventDefault();
+                            open();
+                          }}
+                        >
+                          <rect x={x - p.width / 2} y={y - height / 2} width={p.width} height={height} rx={height / 2} strokeWidth={px(1)} className="fill-white stroke-line transition-colors group-hover:stroke-ink group-focus-visible:stroke-[#a84f2b]" />
+                          <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={px(LENGTHS.font)} fill="var(--color-ink)" className="tabular-nums">
+                            {p.label}
+                          </text>
+                        </g>
+                      );
+                    }
+                    const label = length;
                     const at = lengthMark(seg.pts, outline(piece), px(LENGTHS.off), label.length * px(LENGTHS.figure));
                     return at ? (
                       <text
@@ -2257,7 +2550,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                         <polyline points={d} fill="none" stroke="white" strokeWidth={px(1)} strokeDasharray={`${px(4)} ${px(4)}`} pointerEvents="none" />
                         {piece === belt.piece && edge === belt.edge && (
                           <text x={mid[0] + slot.ox} y={slot.oy - mid[1] + px(18)} fontSize={px(11)} textAnchor="middle" fill={BELT.color} stroke="white" strokeWidth={px(3)} paintOrder="stroke" pointerEvents="none" fontWeight={600}>
-                            ceinture · {stretchLabel(belt.stretch)}
+                            {t.belt} · {stretchLabel(belt.stretch)}
                           </text>
                         )}
                       </g>
@@ -2321,13 +2614,19 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                 setDock("extras");
               }}
             />
-            {/* What a click would make: the belt all the way round, in its colour; the edge to sew. */}
+            {/* The edge whose bubble is open. */}
+            {edgeSpot &&
+              (() => {
+                const slot = layout.slots.find((sl) => sl.id === spot!.piece);
+                return slot ? <polyline points={edgeSpot.pts.map(([x, y]) => `${x + slot.ox},${slot.oy - y}`).join(" ")} fill="none" stroke="#c0643e" strokeWidth={px(5)} strokeLinecap="round" strokeLinejoin="round" strokeOpacity={0.75} pointerEvents="none" /> : null;
+              })()}
+            {/* What a click would take: the edge to sew. */}
             {aimed &&
-              (belting ? (validBelts(pattern, [{ ...aimed, stretch: 0 }])[0]?.ring ?? []) : seaming || shaper ? [aimed] : []).map(({ piece, edge }) => {
+              (seaming ? [aimed] : []).map(({ piece, edge }) => {
                 const slot = layout.slots.find((sl) => sl.id === piece);
                 const pts = slot && pattern.pieces.find((q) => q.id === piece)?.edges.find((q) => q.id === edge)?.pts;
                 return slot && pts ? (
-                  <polyline key={`aim/${piece}/${edge}`} points={pts.map(([x, y]) => `${x + slot.ox},${slot.oy - y}`).join(" ")} fill="none" stroke={belting ? BELT.color : shaper ? SHAPE[shaper] : "#c0643e"} strokeWidth={px(5)} strokeLinecap="round" strokeLinejoin="round" strokeOpacity={0.75} pointerEvents="none" />
+                  <polyline key={`aim/${piece}/${edge}`} points={pts.map(([x, y]) => `${x + slot.ox},${slot.oy - y}`).join(" ")} fill="none" stroke="#c0643e" strokeWidth={px(5)} strokeLinecap="round" strokeLinejoin="round" strokeOpacity={0.75} pointerEvents="none" />
                 ) : null;
               })}
             {seaming &&
@@ -2342,75 +2641,55 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
           </svg>
         )}
 
-        {/* The tools, on the drawing: each is chosen, then used by clicking on the pieces. */}
-        <div className="absolute left-3 top-3 z-10 flex items-center gap-0.5 rounded-full border border-line bg-panel/95 p-1 shadow-sm backdrop-blur" role="toolbar" aria-label={t.tools}>
-          {free && (
-            <>
-              <div className="relative">
-                <Tool label={t.piece} title={t.pieceTitle} active={adding} aria-expanded={adding} onClick={() => { chooseTool(null); setAdding((a) => !a); }}>
-                  <path d="M5 5h9l5 5v9H5z" />
-                  <path d="M12 10.5v6M9 13.5h6" />
-                </Tool>
-                {adding && (
-                  <div className="absolute left-0 top-full z-20 mt-2 w-56 rounded-xl border border-line bg-panel p-2 shadow-lg" role="menu" aria-label={t.newPiece}>
-                    <p className="mb-1.5 px-0.5 text-[11px] leading-snug text-muted">{t.newPieceHelp}</p>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {(Object.keys(ZONES) as HumanZone[]).map((zone) => (
-                        <button
-                          key={zone}
-                          type="button"
-                          role="menuitem"
-                          onClick={() => { onFree(addPiece(free, zone, measures)); setAdding(false); setDock("pieces"); setView(null); }}
-                          className="rounded-lg border border-line bg-white/70 px-2 py-1.5 text-left text-xs font-medium transition-colors hover:border-ink"
-                        >
-                          {ZONES[zone]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-              <Tool label={t.seam} title={t.seamTitle} active={!!seaming} onClick={() => chooseTool(seaming ? null : "seam")}>
-                <path d="M3.5 8c5 3.5 12 3.5 17 0M3.5 16c5-3.5 12-3.5 17 0" />
-                <path d="M8 10.5v3M12 11v2M16 10.5v3" />
-              </Tool>
-              <span className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />
-            </>
-          )}
-          {accessories.map((a) => (
-            <Tool key={a.id} label={t[a.name]} title={t[a.what]} active={tool === a.id} onClick={() => chooseTool(tool === a.id ? null : a.id)}>
-              {a.icon}
-            </Tool>
-          ))}
-          {hasFeature(garment, "clasp") && (
-            <div className="relative">
-              <Tool label={ft.closure} title={ft.closureWhat} active={!!fastener.kind || closures} aria-expanded={closures} onClick={() => { const open = !closures && !fastener.kind; chooseTool(null); setClosures(open); }}>
-                <path d="M12 3.5v17" />
-                <circle cx="8" cy="7" r="1.6" />
-                <circle cx="8" cy="12" r="1.6" />
-                <circle cx="8" cy="17" r="1.6" />
-                <path d="M15 6h3M15 10h3M15 14h3M15 18h3" />
-              </Tool>
-              {closures && (
-                <FastenerMenu
-                  onPick={(kind) => {
-                    chooseTool(null);
-                    fastener.start(kind);
-                  }}
-                />
-              )}
+        {/* What can be done where the drawing was clicked. */}
+        {spot && spotAt && size && (
+          <Bubble x={spotAt.x} y={spotAt.y} room={size} label={spotAt.title}>
+            <div className="flex items-start gap-2">
+              <p className="mr-auto min-w-0">
+                <span className="block text-sm font-semibold first-letter:uppercase">{spotAt.title}</span>
+                <span className="block text-[11px] leading-snug text-muted">{spotAt.about}</span>
+              </p>
+              <IconButton small label={t.closeBubble} onClick={() => setSpot(null)}>
+                <path d="M5 5l10 10M15 5L5 15" />
+              </IconButton>
             </div>
-          )}
-          {shapers.length > 0 && <span className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />}
-          {shapers.map((a) => (
-            <Tool key={a.id} label={t[a.id]} title={t[a.what]} active={tool === a.id} onClick={() => chooseTool(tool === a.id ? null : a.id)}>
-              {a.icon}
-            </Tool>
-          ))}
-        </div>
+            {edgeSpot && (
+              <div className="mt-2 flex items-center gap-1 rounded-full border border-line bg-white p-0.5" title={edgeSpot.shorter || edgeSpot.longer ? (edgeSpot.mates ? t.withMate : undefined) : t.fixed}>
+                <IconButton label={t.shorten(u.length(EDGE_STEP[u.units]))} disabled={!edgeSpot.shorter} onClick={() => edgeSpot.shorter && onCommit(edgeSpot.shorter)}>
+                  <path d="M4.5 10h11" />
+                </IconButton>
+                <span className="flex-1 text-center text-base font-semibold tabular-nums" aria-live="polite">{u.length(edgeSpot.length)}</span>
+                <IconButton label={t.lengthen(u.length(EDGE_STEP[u.units]))} disabled={!edgeSpot.longer} onClick={() => edgeSpot.longer && onCommit(edgeSpot.longer)}>
+                  <path d="M10 4.5v11M4.5 10h11" />
+                </IconButton>
+              </div>
+            )}
+            {spotRing && (
+              <label className="mt-2 flex items-center justify-between gap-3">
+                <span className="font-medium">{t.finish}</span>
+                <FinishSelect pattern={pattern} finishes={allowances.finishes} ring={spotRing.ring} kind={spotRing.kind} onFinishes={onFinishes} />
+              </label>
+            )}
+            {actions.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {actions.map((a) => (
+                  <BubbleAction key={a.id} label={a.label} title={a.title} icon={a.icon} active={a.active} onClick={a.run} />
+                ))}
+              </div>
+            )}
+            {closures && (
+              <FastenerMenu
+                onPick={(kind) => {
+                  chooseTool(null);
+                  fastener.start(kind);
+                }}
+              />
+            )}
+          </Bubble>
+        )}
 
         {issues.length > 0 && (
-          <div className="absolute inset-x-3 top-14 rounded-lg border border-[#e6b4ae] bg-[#fdecea]/95 px-3 py-2 text-xs text-[#8f2a1f] shadow-sm" role="alert">
+          <div className="absolute inset-x-3 top-3 rounded-lg border border-[#e6b4ae] bg-[#fdecea]/95 px-3 py-2 text-xs text-[#8f2a1f] shadow-sm" role="alert">
             {issues.map((i) => (
               <p key={i.message}>{i.message}</p>
             ))}
@@ -2422,23 +2701,11 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
         {seamGap && <SeamGap {...seamGap} />}
 
         {/* What the tool chosen waits for, or the point under the pointer. */}
-        {(tool || (focus && focusDelta)) && (
-          <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-11rem)] rounded-lg border border-line bg-white/95 px-2.5 py-1.5 text-xs leading-snug shadow-sm">
+        {(tool || (focus && focusDelta)) ? (
+          <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-13rem)] rounded-lg border border-line bg-white/95 px-2.5 py-1.5 text-xs leading-snug shadow-sm">
             {seaming ? (
               <>
                 <span className="font-semibold">{t.seam}</span> · {seaming.more.length ? t.seamMore(seaming.more.length) : seaming.a ? t.seamSecond : t.seamFirst}
-              </>
-            ) : belting ? (
-              <>
-                <span className="font-semibold">{t.belt}</span> · {t.beltHelp}
-              </>
-            ) : pocketing ? (
-              <>
-                <span className="font-semibold">{t.pocket}</span> · {t.pocketHelp}
-              </>
-            ) : shaper ? (
-              <>
-                <span className="font-semibold">{t[shaper]}</span> · {t[`${shaper}Help`]}
               </>
             ) : placing ? (
               <>
@@ -2456,8 +2723,19 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                 </>
               )
             )}
-            {tool && <span className="text-muted">{t.escape}</span>}
+            {tool && (
+              <>
+                <span className="text-muted">{t.escape}</span>
+                <button type="button" onClick={() => chooseTool(null)} title={t.stop} aria-label={t.stop} className="pointer-events-auto ml-1.5 inline-grid size-5 place-items-center rounded-full align-middle text-muted transition-colors hover:bg-canvas hover:text-ink">
+                  <svg viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+                    <path d="M5 5l10 10M15 5L5 15" />
+                  </svg>
+                </button>
+              </>
+            )}
           </p>
+        ) : (
+          !spot && <p className="pointer-events-none absolute bottom-3 left-3 hidden max-w-[calc(100%-13rem)] px-1 py-1.5 text-xs leading-snug text-muted md:block">{t.hint}</p>
         )}
 
         {/* The view, and the gestures for whoever asks. */}
@@ -2501,8 +2779,10 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
         </div>
       </div>
 
+      </div>
+
       {/* Under the drawing, across the panel: the seams, the pieces of a drawn pattern, the accessories — one list at a time, or none. */}
-      <div className="border-t border-line bg-panel">
+      <div className={`border-t border-line bg-panel ${mode === "cut" ? "hidden" : ""}`}>
         <div className="flex items-center gap-5 px-4" role="tablist" aria-label={t.details}>
           {(
             [
@@ -2759,7 +3039,11 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                         className={`-mx-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-1.5 ${hotShape === i || selectedShape === i ? "bg-white" : ""} ${lies ? "" : "opacity-50"}`}
                         onPointerEnter={() => setHotShape(i)}
                         onPointerLeave={() => setHotShape((k) => (k === i ? null : k))}
-                        onClick={() => setSelectedShape(i)}
+                        onClick={() => {
+                          setSelectedShape(i);
+                          // Its handles are on its piece.
+                          if (current !== null && drawnPieces.some(({ piece }) => piece.id === item.piece)) setChosen(item.piece);
+                        }}
                       >
                         <span className="h-1 w-4 shrink-0 rounded-full" style={{ background: SHAPE[item.kind] }} aria-hidden />
                         <span className="min-w-0 flex-1 truncate">
@@ -2879,7 +3163,7 @@ export const PatternEditor = memo(function PatternEditor({ garment, measures, pa
                   )}
                   {pockets.map((pocket, i) => {
                     const name = pockets.length > 1 ? `${t.pocket} ${i + 1}` : t.pocket;
-                    const host = pattern.pieces.find((p) => p.id === pocket.piece)?.name ?? pocket.piece;
+                    const host = term(pattern.pieces.find((p) => p.id === pocket.piece)?.name ?? pocket.piece);
                     // Bigger or smaller by a centimetre each way, its opening where it is — as long as it still lies on its piece.
                     const resize = (by: number) => {
                       const next = { ...pocket, width: pocket.width + by, height: pocket.height + by };
@@ -2939,23 +3223,6 @@ function Stepper({ title, value, less, more, onLess, onMore }: { title: string; 
         <path d="M10 4.5v11M4.5 10h11" />
       </IconButton>
     </span>
-  );
-}
-
-/** A tool of the drawing's toolbar: its icon (24 × 24, drawn in lines) and its name. */
-function Tool({ label, active, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string; active?: boolean }) {
-  return (
-    <button
-      type="button"
-      {...rest}
-      aria-pressed={!!active}
-      className="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-white aria-pressed:bg-ink aria-pressed:text-white"
-    >
-      <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" aria-hidden>
-        {children}
-      </svg>
-      {label}
-    </button>
   );
 }
 

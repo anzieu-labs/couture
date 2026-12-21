@@ -300,11 +300,11 @@ export function FastenerLayer({ pattern, clasps, slots, px, hot, selected, pendi
   );
 }
 
-/** The menu of the tool: the three kinds of closures. */
+/** The kinds of closures, to choose one: listed where they are asked for. */
 export function FastenerMenu({ onPick }: { onPick: (kind: FastenerKind) => void }) {
   const t = useT(M);
   return (
-    <div className="absolute right-0 top-full z-20 mt-2 w-64 rounded-xl border border-line bg-panel p-2 shadow-lg" role="menu" aria-label={t.closure}>
+    <div className="mt-2 rounded-xl bg-canvas p-1" role="menu" aria-label={t.closure}>
       {(Object.keys(FASTENERS) as FastenerKind[]).map((kind) => (
         <button
           key={kind}
