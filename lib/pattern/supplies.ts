@@ -29,8 +29,8 @@ export interface Supply {
 export interface SupplyOptions {
   allowances: Allowances;
   units?: Units;
-  /** The fabric chosen: its name, its width (cm), and the length to buy (cm; null when a piece does not fit on it). */
-  fabric: { name: string; width: number; length: number | null };
+  /** The fabric chosen: its name, its width (cm), the length to buy (cm; null when a piece does not fit on it), and whether it is a knit. */
+  fabric: { name: string; width: number; length: number | null; knit: boolean };
   /** What it is filled with, for a thing that is (garments.ts isFilled): density in g/L. */
   filling?: { name: string; density: number } | null;
   /** How many colours the embroidery on it has. */
@@ -208,16 +208,19 @@ function counted(items: string[]): string {
   return [...by].map(([what, n]) => (n > 1 ? `${n} × ${what}` : what)).join(", ");
 }
 
-/** Thread the pattern takes (m), to the next ten: its seams, their raw edges overcast, its finishes, its closures. */
-export function threadLength(withBands: Pattern, allowances: Allowances): number {
+/**
+ * Thread the pattern takes (m), to the next ten: its seams, their raw edges overcast, its finishes, its closures.
+ * A knit does not fray: its seams' two edges are overcast together, in one zigzag, where a woven's are one by one.
+ */
+export function threadLength(withBands: Pattern, allowances: Allowances, knit = false): number {
   const pattern = withoutFinishBands(withBands);
   // Lengths of stitching, in cm.
   let straight = 0, zigzag = 0, metres = 0;
   for (const s of pattern.seams) {
     const a = seamSideLength(pattern, s.a), b = seamSideLength(pattern, s.b);
-    // Sewn along the shorter side (the other gathers on it), each side's edge overcast.
+    // Sewn along the shorter side (the other gathers on it).
     straight += Math.min(a, b);
-    zigzag += a + b;
+    zigzag += knit ? Math.min(a, b) : a + b;
   }
   for (const { ring, kind } of finishesOf(pattern, allowances.finishes)) {
     // A hem, a bias's second side, a facing's topstitching: one line; a rib, a bias and a facing are sewn on first.
@@ -287,7 +290,7 @@ export function suppliesOf(withBands: Pattern, o: SupplyOptions): Supply[] {
       detail: t.elasticNote(noteLength(ELASTIC_WIDTH * scale, units), counted(elastics.map((l) => noteLength(l, units, 0)))),
     });
 
-  const metres = threadLength(pattern, o.allowances);
+  const metres = threadLength(pattern, o.allowances, o.fabric.knit);
   if (metres > 0) {
     const spool = SPOOLS.find((m) => m >= metres) ?? SPOOLS[SPOOLS.length - 1];
     out.push({ kind: "thread", label: t.thread, quantity: t.about(number(metres)), detail: t.spools(Math.ceil(metres / spool), number(spool)), note: t.spoolsNote });

@@ -1487,7 +1487,8 @@ rang.
     Découpe) et imprimée au-dessus
     de l'ordre de montage (PDF, SVG). Tissu, bord-côte, biais, élastique, boutons, pressions, zip,
     sangle et boucles, garniture, couleurs à broder. Fil estimé : 2,5 m par mètre de piqûre, 7 m par
-    mètre de zigzag (valeurs Coats), 25 % en plus. Entoilage : la ceinture rigide seulement, le reste
+    mètre de zigzag (valeurs Coats), 25 % en plus ; un zigzag par bord, ou un seul par couture pour
+    une maille, qui ne s'effiloche pas. Entoilage : la ceinture rigide seulement, le reste
     attend l'étape 14. Au passage, les poches plaquées ne reçoivent plus de parementures à la coupe
     et ont leur étape dans l'ordre de montage.
 12. **Photo de son tissu** — ★★ / M. Prise de vue ou import, redressement, recherche du raccord,

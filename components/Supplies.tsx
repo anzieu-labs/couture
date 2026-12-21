@@ -34,7 +34,7 @@ export function useSupplies({ pattern, cutting, reduce, textile, fabric, filling
   const cutAs = useMemo(() => ({ ...cutting, allowances: miniAllowances(cutting.allowances, reduce) }), [cutting, reduce]);
   const { complete, bought } = useMarker(mini, cutAs, textile, fabric);
   if (!mini) return [];
-  return suppliesOf(mini, { allowances: cutAs.allowances, units: u.units, fabric: { name: textileName(textile), width: fabric.width, length: complete ? bought : null }, filling, embroidery, reduce });
+  return suppliesOf(mini, { allowances: cutAs.allowances, units: u.units, fabric: { name: textileName(textile), width: fabric.width, length: complete ? bought : null, knit: textile.family === "Maille" }, filling, embroidery, reduce });
 }
 
 /** The supplies in the panel, on a screen too narrow for the sheet beside the mannequin (WorkshopSheet.tsx), which lists them otherwise. */
