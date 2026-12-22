@@ -9,8 +9,9 @@ import { CAPE, CAPE_CLASPS, capeAutoLength, capeletAutoLength, DEFAULT_CAPE, dra
 import { DEFAULT_SKIRT, draftSkirt, longSkirtAutoLength, SKIRT, SKIRT_BELTS, skirtAutoLength, type SkirtParams, type SkirtStyle } from "./skirt";
 import { DEFAULT_TROUSERS, draftTrousers, hemAuto, kneeAuto, SHORTS, shortsAutoLength, shortsHemAuto, TROUSERS, TROUSERS_BELTS, trousersAutoLength, type TrousersParams, type TrousersStyle } from "./trousers";
 import { DEFAULT_TSHIRT, draftTShirt, dressAutoLength, sleeveAutoLength, TSHIRT, tshirtAutoLength, type TShirtParams, type TShirtStyle } from "./tshirt";
+import { cuffAuto, DEFAULT_JACKET, DEFAULT_SHIRT, draftShirt, JACKET, JACKET_POCKETS, jacketAutoLength, jacketClasps, SHIRT, SHIRT_POCKETS, SHIRT_SHAPING, shirtAutoLength, shirtClasps, type ShirtParams, type ShirtStyle } from "./shirt";
 import { graded } from "./grade";
-import { type Belt, type BodyMeasures, type Clasp, type GarmentKind, type Pattern, type PatternEdits } from "./types";
+import { type Belt, type BodyMeasures, type Clasp, type GarmentKind, type Pattern, type PatternEdits, type Pocket, type Shaping } from "./types";
 
 /**
  * Catalogue of garments: how to draft them and which settings the panel shows.
@@ -114,6 +115,9 @@ export interface GarmentDef {
   clasps?: readonly Clasp[];
   /** Belts it comes with (lib/pattern/belt.ts), likewise: a skirt's waistband. */
   belts?: readonly Belt[];
+  /** Patch pockets (lib/pattern/pocket.ts), and darts, pleats and gathers (lib/pattern/shaping.ts), it comes with, likewise. */
+  pockets?: readonly Pocket[];
+  shaping?: readonly Shaping[];
 }
 
 /**
@@ -137,7 +141,10 @@ interface Style {
   draft: GarmentDef["draft"];
   clasps?: readonly Clasp[];
   belts?: readonly Belt[];
-  cuts: Record<Cut, { description: string; defaults: GarmentParams }>;
+  pockets?: readonly Pocket[];
+  shaping?: readonly Shaping[];
+  /** `clasps`: when a cut buttons its own way (a man's shirt left over right, a woman's right over left). */
+  cuts: Record<Cut, { description: string; defaults: GarmentParams; clasps?: readonly Clasp[] }>;
 }
 
 // --- T-shirt block ------------------------------------------------------------------------
@@ -180,6 +187,15 @@ const trousersParams = (auto: (m: BodyMeasures) => number, shortest: number, lon
   { key: "riseEase", label: "Aisance de fourche", min: 0, max: 8, step: 0.5 },
   { key: "knee", label: "Tour au genou", min: 30, max: 80, auto: kneeAuto },
   { key: "hem", label: "Tour du bas", min: 26, max: 90, auto: hem },
+];
+
+// --- Shirt block --------------------------------------------------------------------------
+
+const shirtDraft = (style: ShirtStyle): GarmentDef["draft"] => (m, p, e) => draftShirt(m, p as unknown as ShirtParams, e, style);
+const COLLAR: ParamSpec[] = [
+  { key: "neckEase", label: "Aisance de col", min: 0.5, max: 12, step: 0.5 },
+  { key: "collar", label: "Hauteur du col (dos)", min: 3.5, max: 9, step: 0.5 },
+  { key: "point", label: "Pointes du col", min: 4, max: 12, step: 0.5 },
 ];
 
 const STYLES: Style[] = [
@@ -311,6 +327,52 @@ const STYLES: Style[] = [
         description: "Robe au-dessus du genou, cintrée à la taille, évasée sous la hanche.",
         defaults: { ...DEFAULT_TSHIRT, chestEase: 5, waist: 3, neckDrop: 3, flare: 6, sleeveLength: 16, sleeveEase: 5 },
       },
+    },
+  },
+  {
+    id: "shirt",
+    kind: "shirt",
+    name: SHIRT.name,
+    short: "Chemise",
+    params: [
+      { key: "length", label: "Longueur", min: 55, max: 110, auto: shirtAutoLength },
+      { ...CHEST, min: 6, max: 40 },
+      WAIST,
+      ...COLLAR,
+      { ...SLEEVE_EASE, min: 4, max: 20 },
+      { key: "sleeveLength", label: "Longueur de manche", min: 45, max: 80, auto: sleeveAutoLength },
+      { key: "cuff", label: "Tour de poignet", min: 16, max: 34, step: 0.5, auto: cuffAuto },
+    ],
+    draft: shirtDraft(SHIRT),
+    pockets: SHIRT_POCKETS,
+    shaping: SHIRT_SHAPING,
+    cuts: {
+      homme: { description: "Boutonnée devant, col à pied de col, empiècement, poignets à un bouton, poche de poitrine.", defaults: { ...DEFAULT_SHIRT }, clasps: shirtClasps("+") },
+      femme: {
+        description: "Boutonnée devant, cintrée à la taille, col à pied de col, poignets à un bouton.",
+        defaults: { ...DEFAULT_SHIRT, chestEase: 10, waist: 2.5, collar: 4, point: 6, sleeveEase: 7 },
+        clasps: shirtClasps("-"),
+      },
+    },
+  },
+  {
+    id: "jacket",
+    kind: "shirt",
+    name: JACKET.name,
+    short: "Veste",
+    params: [
+      { key: "length", label: "Longueur", min: 50, max: 110, auto: jacketAutoLength },
+      { ...CHEST, min: 10, max: 50 },
+      WAIST,
+      ...COLLAR,
+      { ...SLEEVE_EASE, min: 6, max: 26 },
+      { key: "sleeveLength", label: "Longueur de manche", min: 45, max: 80, auto: sleeveAutoLength },
+    ],
+    draft: shirtDraft(JACKET),
+    pockets: JACKET_POCKETS,
+    cuts: {
+      homme: { description: "Veste droite non doublée, boutonnée devant, col rabattu, trois poches plaquées.", defaults: { ...DEFAULT_JACKET }, clasps: jacketClasps("+") },
+      femme: { description: "Veste non doublée, légèrement cintrée, boutonnée devant, col rabattu, trois poches plaquées.", defaults: { ...DEFAULT_JACKET, chestEase: 16, waist: 1.5, collar: 5.5, point: 7 }, clasps: jacketClasps("-") },
     },
   },
   {
@@ -611,6 +673,10 @@ const DESCRIPTIONS: Record<string, { en: string; es: string; de: string }> = {
   "cape.femme": { en: "Full circle open at the front, closed at the neck by a clasp, round and roomy hood.", es: "Círculo completo abierto delante, cerrado en el cuello con un cierre, capucha redonda y amplia.", de: "Ganzer Kreis, vorne offen, am Hals mit einem Verschluss geschlossen, runde, weite Kapuze." },
   "capelet.homme": { en: "Short cape without a hood, down to the elbow, closed at the neck by a clasp.", es: "Capa corta sin capucha, hasta el codo, cerrada en el cuello con un cierre.", de: "Kurzes Cape ohne Kapuze, bis zum Ellbogen, am Hals mit einem Verschluss geschlossen." },
   "capelet.femme": { en: "Short cape without a hood, over the shoulders, closed at the neck by a clasp.", es: "Capa corta sin capucha, sobre los hombros, cerrada en el cuello con un cierre.", de: "Kurzes Cape ohne Kapuze, über den Schultern, am Hals mit einem Verschluss geschlossen." },
+  "shirt.homme": { en: "Buttoned front, collar on a stand, yoke, one-button cuffs, chest pocket.", es: "Abotonada delante, cuello con pie, canesú, puños de un botón, bolsillo en el pecho.", de: "Vorne geknöpft, Kragen mit Steg, Passe, Manschetten mit einem Knopf, Brusttasche." },
+  "shirt.femme": { en: "Buttoned front, shaped at the waist, collar on a stand, one-button cuffs.", es: "Abotonada delante, entallada en la cintura, cuello con pie, puños de un botón.", de: "Vorne geknöpft, tailliert, Kragen mit Steg, Manschetten mit einem Knopf." },
+  "jacket.homme": { en: "Straight unlined jacket, buttoned front, turn-down collar, three patch pockets.", es: "Chaqueta recta sin forro, abotonada delante, cuello vuelto, tres bolsillos de parche.", de: "Gerade, ungefütterte Jacke, vorne geknöpft, Umlegekragen, drei aufgesetzte Taschen." },
+  "jacket.femme": { en: "Unlined jacket, lightly shaped, buttoned front, turn-down collar, three patch pockets.", es: "Chaqueta sin forro, ligeramente entallada, abotonada delante, cuello vuelto, tres bolsillos de parche.", de: "Ungefütterte Jacke, leicht tailliert, vorne geknöpft, Umlegekragen, drei aufgesetzte Taschen." },
   "skirt.homme": { en: "Straight knee-length skirt, kilt style: little flare, roomy at the hips. Front and back.", es: "Falda recta hasta la rodilla, estilo kilt: poco vuelo, holgada en la cadera. Delantero y espalda.", de: "Gerader knielanger Rock im Kilt-Stil: wenig ausgestellt, weit an der Hüfte. Vorderteil und Rückenteil." },
   "skirt.femme": { en: "Natural waist fitted with darts, flared below the hip. Front and back.", es: "Cintura natural ajustada con pinzas, con vuelo bajo la cadera. Delantero y espalda.", de: "Natürliche Taille mit Abnähern angepasst, unterhalb der Hüfte ausgestellt. Vorderteil und Rückenteil." },
   "longskirt.homme": { en: "Ankle-length skirt, straight and roomy, open enough at the hem to walk.", es: "Falda hasta el tobillo, recta y holgada, lo bastante abierta abajo para caminar.", de: "Knöchellanger Rock, gerade und weit, am Saum offen genug zum Gehen." },

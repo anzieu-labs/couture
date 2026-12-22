@@ -46,7 +46,7 @@ export interface BodyMeasures {
  * is sewn shut, filled and stands by itself, with no body in it (standsAlone). A dog's garment
  * is worn by the dog mannequin (lib/avatar/dog), not by the human one (onDog).
  */
-export type GarmentKind = "tshirt" | "cape" | "skirt" | "trousers" | "cushion" | "dog";
+export type GarmentKind = "tshirt" | "shirt" | "cape" | "skirt" | "trousers" | "cushion" | "dog";
 
 /**
  * Whether what is sewn stands by itself instead of being worn: nothing of the body is in it
@@ -66,17 +66,27 @@ export type PieceId = string;
  * the head; a piece of a cape, laid flat on the shoulders round the neck, towards the front or
  * towards the back; or a quarter of a pair of trousers — the front or the back of one leg
  * (L: the wearer's left, the x > 0 side), wrapped round the hips above the crotch and round
- * that leg below it.
+ * that leg below it. A collar's stand is put round the neck and the collar turned down outside
+ * it, a cuff round the wrist, open where it buttons: bands of two layers (isDoubled).
  */
 export type Zone = HumanZone | DogZone;
 /** The zones of the human mannequin (what a drawn pattern is worn on: lib/pattern/free.ts). */
-export type HumanZone = "front" | "back" | "armL" | "armR" | "hoodL" | "hoodR" | "capeFront" | "capeBack" | "legFrontL" | "legFrontR" | "legBackL" | "legBackR";
+export type HumanZone = "front" | "back" | "armL" | "armR" | "hoodL" | "hoodR" | "capeFront" | "capeBack" | "legFrontL" | "legFrontR" | "legBackL" | "legBackR" | "collarStand" | "collar" | "cuffL" | "cuffR";
 
 /**
  * Where a piece of a dog's garment is put on the dog (lib/garment/placeDog.ts): over its back,
  * under its chest, round a front leg (L: x > 0), round its neck.
  */
 export type DogZone = "dogBack" | "dogBelly" | "dogLegL" | "dogLegR" | "dogNeck";
+
+/**
+ * A band made of two layers sewn round their edges and turned, one of them interfaced: a collar,
+ * its stand, a cuff. Drawn and simulated as one piece — stiffer and heavier (lib/pattern/mesh.ts
+ * GarmentMesh.plies) —, cut twice; its free edges are seams between its two layers, with nothing
+ * left to finish on them (lib/pattern/finish.ts).
+ */
+export const isDoubled = (zone: Zone | undefined): zone is "collarStand" | "collar" | "cuffL" | "cuffR" =>
+  zone === "collarStand" || zone === "collar" || zone === "cuffL" || zone === "cuffR";
 
 /** Which allowance the cut line adds outside the edge (see `lib/pattern/markings.ts`). */
 export type EdgeAllowance = "seam" | "hem" | "none";

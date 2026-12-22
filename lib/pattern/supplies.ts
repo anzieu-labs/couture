@@ -1,10 +1,11 @@
 import { LOCALE, currentLanguage, messages, plural, tr } from "../i18n";
+import { term } from "../i18n/terms";
 import { formatFabricLength, noteLength, type Units } from "../units";
 import { ELASTIC_WIDTH, BELT_WIDTH, beltPieces, ringLength } from "./belt";
 import { isRow, rowLength, rowPoints, zipSeam } from "./fastener";
-import { BIAS_WIDTH, finishesOf, finishPieces, ringLabelOf, withoutFinishBands } from "./finish";
+import { BIAS_WIDTH, finishesOf, finishPieces, isFrontFacing, ringLabelOf, withoutFinishBands } from "./finish";
 import { cutPieces, pieceBounds, type Allowances } from "./markings";
-import { seamSideLength, type Pattern } from "./types";
+import { isDoubled, seamSideLength, type Pattern } from "./types";
 
 /**
  * What to buy to sew a pattern — the back of a pattern envelope, a CLO 3D bill of materials —,
@@ -70,6 +71,8 @@ const W = messages({
     biasNote: "À acheter, ou à couper dans les chutes",
     interfacing: "Entoilage thermocollant",
     interfacingNote: (size: string) => `Ceinture : ${size}`,
+    interfacingOf: (piece: string, size: string) => `${piece} : ${size}`,
+    pieces: (n: number) => `${n} ${plural(n, "pièce", "pièces")}`,
     thread: "Fil à coudre",
     about: (m: string) => `environ ${m} m`,
     spools: (n: number, m: string) => `${n} ${plural(n, "bobine", "bobines")} de ${m} m`,
@@ -105,6 +108,8 @@ const W = messages({
     biasNote: "Bought, or cut from the scraps",
     interfacing: "Fusible interfacing",
     interfacingNote: (size: string) => `Waistband: ${size}`,
+    interfacingOf: (piece: string, size: string) => `${piece}: ${size}`,
+    pieces: (n: number) => `${n} ${plural(n, "piece", "pieces")}`,
     thread: "Sewing thread",
     about: (m: string) => `about ${m} m`,
     spools: (n: number, m: string) => `${n} ${plural(n, "spool", "spools")} of ${m} m`,
@@ -140,6 +145,8 @@ const W = messages({
     biasNote: "Comprado, o cortado de los retales",
     interfacing: "Entretela termoadhesiva",
     interfacingNote: (size: string) => `Pretina: ${size}`,
+    interfacingOf: (piece: string, size: string) => `${piece}: ${size}`,
+    pieces: (n: number) => `${n} ${plural(n, "pieza", "piezas")}`,
     thread: "Hilo de coser",
     about: (m: string) => `unos ${m} m`,
     spools: (n: number, m: string) => `${n} ${plural(n, "bobina", "bobinas")} de ${m} m`,
@@ -175,6 +182,8 @@ const W = messages({
     biasNote: "Gekauft oder aus den Resten geschnitten",
     interfacing: "Bügeleinlage",
     interfacingNote: (size: string) => `Bund: ${size}`,
+    interfacingOf: (piece: string, size: string) => `${piece}: ${size}`,
+    pieces: (n: number) => `${n} ${plural(n, "Teil", "Teile")}`,
     thread: "Nähgarn",
     about: (m: string) => `etwa ${m} m`,
     spools: (n: number, m: string) => `${n} ${plural(n, "Spule", "Spulen")} zu ${m} m`,
@@ -280,7 +289,23 @@ export function suppliesOf(withBands: Pattern, o: SupplyOptions): Supply[] {
     const w = seamSideLength({ ...pattern, pieces: [piece] }, { piece: piece.id, edge: "bottom", reverse: false });
     return Array.from({ length: piece.quantity }, () => size(w, 2 * BELT_WIDTH * scale));
   });
-  if (waistbands.length) out.push({ kind: "interfacing", label: t.interfacing, quantity: t.bands(waistbands.length), detail: t.interfacingNote(counted(waistbands)) });
+  // And one layer of two of a collar, its stand and the cuffs (types.ts isDoubled), and the facings of a front that buttons.
+  const cut = cutPieces(pattern, o.allowances, { fold: false });
+  const interfaced = cut.flatMap((p) => {
+    const own = pattern.pieces.find((x) => x.id === p.id), front = isFrontFacing(p.id);
+    if (!front && !isDoubled(own?.zone)) return [];
+    const b = pieceBounds(p);
+    return [{ name: p.name, count: front ? p.quantity : p.quantity / 2, size: size(b.maxX - b.minX, b.maxY - b.minY) }];
+  });
+  if (waistbands.length || interfaced.length) {
+    const n = waistbands.length + interfaced.reduce((sum, p) => sum + p.count, 0);
+    out.push({
+      kind: "interfacing",
+      label: t.interfacing,
+      quantity: interfaced.length ? t.pieces(n) : t.bands(n),
+      detail: [...(waistbands.length ? [t.interfacingNote(counted(waistbands))] : []), ...interfaced.map((p) => t.interfacingOf(term(p.name), p.count > 1 ? `${p.count} × ${p.size}` : p.size))].join(" ; "),
+    });
+  }
   const elastics = bands.filter((b) => b.stretch !== 0).map((b) => ringLength(pattern, b.edges) * Math.min(1, 1 + b.stretch) + JOIN * scale);
   if (elastics.length)
     out.push({

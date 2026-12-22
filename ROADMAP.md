@@ -247,7 +247,7 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
     8 boutons, puis par un zip de 83 cm fermé et ouvert à 50 %.
   *Limites* : un zip posé dans une couture n'est pas simulé (la couture le tient fermé), ni ouvert ; les
   pressions ne se voient pas en 3D ; l'assistant ne pose pas de fermetures (il garde celles qui sont là
-  quand il retouche le patron) ; pas encore de patte de boutonnage ni de braguette dessinées d'office.
+  quand il retouche le patron) ; pas encore de braguette dessinée d'office.
 - [x] **Ceinture** (2026-11, `lib/pattern/belt.ts`, outil « Ceinture ») : un élastique le long d'un
   bord libre existant du patron — on clique le bord (taille, bas, encolure, bas de manche,
   emmanchure d'un débardeur ; pas une couture), il devient ceinture **sur tout son tour** : les
@@ -1123,7 +1123,7 @@ recapturées par `tools/thumbnails/capture.mjs` (mis à jour pour les coupes, **
 16 images ont été prises depuis le volet de test, même cadrage) ;
 vérifié au banc (`catalogue: …`, 13 scénarios) : tous cousus et portés sans sommet sous la peau.
 *Limites* : la coupe ne change pas le mannequin (la bascule part de la coupe portée) ; pas encore
-de pantalon ni de chemise (nouveaux placements : jambes, col, boutonnage) ; la jupe longue
+de pantalon (fait depuis) ni de chemise (faite depuis, § 8.2, étape 15) ; la jupe longue
 s'arrête 26 cm au-dessus du sol (plus bas, l'ourlet est piétiné à la marche : 875 croisements,
 60 à 95 % d'allongement à 10 cm) ; réglages et modifications (avec leur historique) gardés par vêtement. Types communs dans
 `lib/pattern/types.ts` ; chaque patron décrit ses cotes, ses coutures à comparer dans l'éditeur et
@@ -1358,7 +1358,7 @@ plus tard. **Effort** : S (jours), M (1 à 2 semaines), L (plusieurs semaines, r
 
 | Fonction CLO | Dans Couture | Écart |
 |---|---|---|
-| Blocs de base paramétriques, « Pattern Drafter » depuis des mesures | Oui : 16 modèles sur 5 blocs (t-shirt, cape, jupe, pantalon, objets), tracés sur les mesures du mannequin | Pas de chemise, veste, robe à découpes, col, manche montée à poignet |
+| Blocs de base paramétriques, « Pattern Drafter » depuis des mesures | Oui : 18 modèles sur 6 blocs (t-shirt, chemise et veste, cape, jupe, pantalon, objets), tracés sur les mesures du mannequin | Pas de robe à découpes, de col à revers ni de manche en deux parties |
 | Édition de points et courbes de Bézier | Oui (`PatternEditor`, modifications paramétriques qui survivent à la morphologie) | — |
 | Dessin libre de pièces, lignes ouvertes | Oui (`free.ts`) pour les pièces fermées | Pas de **lignes internes** libres |
 | **Pinces** (angle, forme, sens de repli) | Outil « Pince » de l'éditeur (bord, ouverture, longueur, pointe, sens) | Pas de pince intérieure ni de pivot de pince |
@@ -1381,7 +1381,7 @@ plus tard. **Effort** : S (jours), M (1 à 2 semaines), L (plusieurs semaines, r
 | Rembourrage (padding) aux paramètres réels | Oui, garnitures avec masse volumique et poids | — |
 | Embossage, effilochage, déchirures | Non | ★ |
 | Plusieurs vêtements en couches | Un seul modèle à la fois | **Superposer** t-shirt + jupe/pantalon + cape |
-| Thermocollant / entoilage, renforts | Non | Col, ceinture, parementure restent mous |
+| Thermocollant / entoilage, renforts | En partie : col, pied de col, poignets et bord devant boutonné, d'office | Pas au choix, pièce par pièce (étape 14) |
 
 #### 8.1.3 Simulation et ajustement
 
@@ -1417,7 +1417,7 @@ plus tard. **Effort** : S (jours), M (1 à 2 semaines), L (plusieurs semaines, r
 | Fonction CLO | Dans Couture | Écart |
 |---|---|---|
 | Placement / nesting, estimation du métrage | Oui (`marker.ts`, tissu plié ou à plat) | Raccord de motif, tissu à sens (velours) |
-| Fiche technique, fiche de présentation | Ordre de montage numéroté dans les exports, pas à pas en 3D, fiche de fournitures (`supplies.ts`) | Entoilage pièce par pièce (étape 14) |
+| Fiche technique, fiche de présentation | Ordre de montage numéroté dans les exports, pas à pas en 3D, fiche de fournitures (`supplies.ts`) | Entoilage au choix (étape 14) |
 | Plateforme collaborative, commentaires | Projets, lien de lecture, import | Commentaires sur un projet partagé : ★ |
 | Génération par IA (AI Studio) | Assistant : patron décrit en texte, croquis → patron | Image d'ambiance du vêtement porté : ★ |
 
@@ -1501,8 +1501,25 @@ rang.
 13. **Superposition de vêtements** — ★★ / L. Deux modèles portés ensemble (haut rentré ou non,
     cape sur t-shirt) ; collision tissu-tissu entre deux maillages.
 14. **Entoilage** — ★★ / S. Propriété d'une pièce ou d'une zone (col, ceinture, parementure).
+    **En partie (2026-12-21)**, avec l'étape 15 : les pièces coupées en double (col, pied de col,
+    poignets : `isDoubled`, `lib/pattern/types.ts`) et la bande boutonnée d'un devant sont plus lourdes
+    et plus raides en 3D (`DOUBLED`, `lib/sim/model.ts`), et comptées dans les fournitures. *Reste* :
+    le choisir pièce par pièce dans l'éditeur.
 15. **Nouveaux blocs : chemise (col, pied de col, poignet, boutonnage) et veste simple** — ★★ / L.
     Dépend de 4 et 9.
+    **Fait (2026-12-21)** : `lib/pattern/shirt.ts`, coupes homme et femme, graduées pour un enfant.
+    - Chemise : devants croisés, empiècement, col sur pied de col, manche fendue froncée dans un
+      poignet à un bouton, bas arrondi, poche de poitrine, 6 boutons au devant et un au pied de col.
+      Veste de travail, non doublée : bas droit, col rabattu, 5 boutons, trois poches plaquées.
+      L'homme boutonne gauche sur droite, la femme droite sur gauche. Parementure du devant et biais
+      de la fente posés d'office ; ordre de montage, fournitures et traductions suivent.
+    - 3D : col placé debout autour du cou puis rabattu, poignets enroulés, devants tenus par les
+      boutons dès la couture. **Ordre des couches** (`lib/sim/layers.ts`), comme dans CLO : là où le
+      vêtement se recouvre lui-même, le côté du dessus est connu (celui de la boutonnière ; le col
+      par-dessus tout) et donné à l'auto-collision, au processeur comme au GPU.
+    - Banc : trois scénarios (chemise au repos, chemise femme à la marche, veste à la marche).
+    *Limites* : pas de patte de manche capucin (un biais), pas de veste doublée ni de col à revers ;
+    l'emmanchure garde des plis qui se croisent sous le bras, sans que cela se voie.
 
 #### Vague 4 — montrer et partager
 

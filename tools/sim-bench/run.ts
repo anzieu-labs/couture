@@ -70,6 +70,10 @@ const QUICK: Scenario[] = [
   { name: "trousers femme denim walk, on a woman", garment: "trousers.femme", textile: "denim", mode: "cpu", duration: 9, walk: true, phenotype: { gender: 1 } },
   { name: "trousers denim sit", garment: "trousers", textile: "denim", mode: "cpu", duration: 7, posture: "sitting" },
   { name: "shorts jersey walk", garment: "shorts", textile: "jersey", mode: "cpu", duration: 9, walk: true },
+  // What laps over itself (lib/sim/layers.ts): fronts and cuffs buttoned, a collar turned down.
+  { name: "shirt gingham rest", garment: "shirt", textile: "gingham", mode: "cpu", duration: 7 },
+  { name: "shirt femme gingham walk, on a woman", garment: "shirt.femme", textile: "gingham", mode: "cpu", duration: 10, walk: true, phenotype: { gender: 1 } },
+  { name: "jacket denim walk", garment: "jacket", textile: "denim", mode: "cpu", duration: 10, walk: true },
   { name: "catalogue: skirt femme, waist gathered by 10 %, walk", garment: "skirt.femme", textile: "jersey", mode: "cpu", duration: 9, walk: true, phenotype: { gender: 1 }, belts: [{ piece: "front", edge: "waist+", stretch: -0.1 }] },
   // Things that stand by themselves (lib/pattern/plush.ts): no body, sewn shut, filled.
   { name: "object: cushion jersey, fibre", garment: "cushion", textile: "jersey", mode: "cpu", duration: 5 },

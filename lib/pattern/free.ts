@@ -1,7 +1,7 @@
 import { localized } from "../i18n";
 import { termIn } from "../i18n/terms";
 import { distanceToPolyline, polylineLength, resample, spline, type P2 } from "./curves";
-import { PointSet, type BodyMeasures, type Edge, type Pattern, type PatternEdits, type Piece, type Seam, type Zone, type HumanZone } from "./types";
+import { isDoubled, PointSet, type BodyMeasures, type Edge, type Pattern, type PatternEdits, type Piece, type Seam, type Zone, type HumanZone } from "./types";
 
 /**
  * A pattern the user draws: pieces made of points, joined by edges that are straight or bent,
@@ -16,7 +16,11 @@ import { PointSet, type BodyMeasures, type Edge, type Pattern, type PatternEdits
  * towards the front (capeFront) or towards the back (capeBack) — as a cape is cut, in sectors
  * of a circle. The four quarters of a pair of trousers — the front and the back of each leg —
  * are drawn as the front and the back are (x from the middle of the body, y from the shoulder
- * line), and worn round the hips above the crotch and round their leg below it.
+ * line), and worn round the hips above the crotch and round their leg below it. A collar's stand and a
+ * collar are drawn from the middle of the back of the neck (x = 0) round to the front (x > 0:
+ * the wearer's left), the stand up from its neck edge (y = 0), the collar down from the edge it
+ * is sewn to the stand by (y = 0). A cuff is drawn under the sleeve it is sewn to, x from the
+ * top of the arm on round the wrist.
  *
  * Kept as it is drawn (FreePattern) and turned into a Pattern for everything else: the editor
  * drags its points as it does a draft's (their moves are edits, taken in once done: bakeFree),
@@ -36,6 +40,10 @@ export const ZONES: Record<HumanZone, string> = {
   legFrontR: "Jambe droite · devant",
   legBackL: "Jambe gauche · dos",
   legBackR: "Jambe droite · dos",
+  collarStand: "Pied de col",
+  collar: "Col rabattu",
+  cuffL: "Poignet gauche",
+  cuffR: "Poignet droit",
 };
 
 export const isHood = (zone: Zone): zone is "hoodL" | "hoodR" => zone === "hoodL" || zone === "hoodR";
@@ -250,7 +258,7 @@ export function draftFree(free: FreePattern, edits: PatternEdits, name = "Patron
     const edges: Edge[] = piece.edges.map((e, i) => ({
       id: e.id,
       pts: edgePoints(points[i], points[(i + 1) % n], curves[i]),
-      allowance: sewn.has(`${piece.id}/${e.id}`) ? "seam" : "hem",
+      allowance: sewn.has(`${piece.id}/${e.id}`) || isDoubled(piece.zone) ? "seam" : "hem",
     }));
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (const e of edges)
@@ -262,7 +270,7 @@ export function draftFree(free: FreePattern, edits: PatternEdits, name = "Patron
     // Its own mirror image about its centre line: it can be cut on the fold, as a draft's front or back.
     const half = foldHalf(edges);
     return {
-      id: piece.id, name: piece.name, edges, grain: [[cx, y1 - pad], [cx, y0 + pad]], notches: [], quantity: 1, label: [cx, (y0 + y1) / 2], zone: piece.zone,
+      id: piece.id, name: piece.name, edges, grain: [[cx, y1 - pad], [cx, y0 + pad]], notches: [], quantity: isDoubled(piece.zone) ? 2 : 1, label: [cx, (y0 + y1) / 2], zone: piece.zone,
       symmetric: !!half,
       ...(half && { half, foldGrain: halfGrain(half) }),
     };

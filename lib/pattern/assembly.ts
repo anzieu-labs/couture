@@ -5,7 +5,7 @@ import { term } from "../i18n/terms";
 import { noteLength, type Units } from "../units";
 import { isRow, rowLength, rowPoints, zipSeam, type Row } from "./fastener";
 import { gathered } from "./shaping";
-import { standsAlone, type Pattern, type Piece, type Seam } from "./types";
+import { isDoubled, standsAlone, type Pattern, type Piece, type Seam } from "./types";
 
 /**
  * The order the cut pieces are sewn in, told from the pattern's seams, for the exports: every
@@ -41,7 +41,13 @@ const L = messages({
     to: (a: string, b: string) => `${a} à ${b}`,
     and: " et ",
     hood: (j: string) => `Milieu de capuche : assembler ${j} le long de la couture arrière, en faisant coïncider les crans.`,
+    yoke: (j: string) => `Empiècement : prendre le haut du dos entre les deux empiècements, endroit contre endroit, ${j}, les rabattre vers le haut et surpiquer.`,
     shoulder: (j: string) => `Épaules : coudre ${j}.`,
+    cuffs: (j: string) => `Poignets : entoiler un poignet sur deux, les assembler par paires endroit contre endroit sur les bouts et le bas, retourner et repasser ; coudre la couche entoilée sur l'endroit de la manche froncée, ${j}, puis rabattre l'autre sur l'envers et piquer tout autour.`,
+    collar: (j: string) => `Col : entoiler un col et un pied de col sur deux ; coudre les deux cols endroit contre endroit sur les pointes et le bord extérieur, dégarnir les angles, retourner et surpiquer ; le prendre entre les deux pieds de col, ${j}, milieu sur milieu, puis retourner.`,
+    stand: (j: string) => `Encolure : coudre la couche entoilée du pied de col à l'encolure, ${j}, milieu dos et coutures d'épaule en face des crans ; rabattre l'autre couche sur la couture et piquer tout autour.`,
+    eachOf: (piece: string) => `chaque ${piece}`,
+    otherEnd: "l'autre bout",
     sleevesFlat: (j: string) => `Emmanchures : monter les manches à plat, ${j} ; cran simple côté devant, cran double côté dos, haut de manche sur la couture d'épaule.`,
     armholes: (j: string) => `Emmanchures : monter ${j}.`,
     sidesUnderarm: (j: string) => `Côtés et dessous de bras, d'une seule couture de l'ourlet du corps à celui de la manche : ${j}.`,
@@ -65,7 +71,7 @@ const L = messages({
     pocketOn: (pocket: string, piece: string) => `${pocket} sur ${piece}`,
     gatherOn: (piece: string, from: string, to: string) => `${piece} de ${from} à ${to}`,
     edges: {
-      shoulder: "l'épaule", side: "le côté", arm: "l'emmanchure", neck: "l'encolure", hem: "le bas", waist: "la taille", cf: "le milieu devant", face: "le tour du visage",
+      shoulder: "l'épaule", side: "le côté", arm: "l'emmanchure", neck: "l'encolure", hem: "le bas", waist: "la taille", cf: "le bord devant", yoke: "l'empiècement", slit: "la fente de manche", face: "le tour du visage",
       top: "le haut", mouth: "le haut", inner: "le bord long", outer: "le bord long", bottom: "le bas", back: "le milieu dos", underFront: "le dessous de bras", underBack: "le dessous de bras", capFront: "la tête de manche",
       capBack: "la tête de manche", neckFront: "l'encolure", neckBack: "l'encolure", inseam: "l'entrejambe", crotch: "la fourche",
     } as Record<string, string>,
@@ -77,9 +83,9 @@ const L = messages({
     elastic: "un élastique",
     straight: "une ceinture droite",
     belt: (what: string, along: string) => `Ceinture : poser ${what} tout le long ${along}.`,
-    rib: (edges: string) => `Bord-côte : fermer chaque bande en anneau, la plier en deux sur la longueur, puis la coudre ${edges} en l'étirant régulièrement, crans répartis en quatre.`,
-    bias: (edges: string) => `Biais : plier la bande en quatre, l'ouvrir et la coudre endroit contre endroit ${edges}, la rabattre sur l'envers et piquer.`,
-    facing: (edges: string) => `Parementure : assembler les parementures entre elles, les coudre endroit contre endroit ${edges}, cranter la marge dans les courbes, retourner sur l'envers et surpiquer.`,
+    rib: (edges: string) => `Bord-côte : fermer chaque bande en anneau, la plier en deux sur la longueur, puis la coudre sur ${edges} en l'étirant régulièrement, crans répartis en quatre.`,
+    bias: (edges: string) => `Biais : plier la bande en quatre, l'ouvrir et la coudre endroit contre endroit sur ${edges}, la rabattre sur l'envers et piquer.`,
+    facing: (edges: string) => `Parementure : assembler les parementures entre elles, les coudre endroit contre endroit sur ${edges}, cranter la marge dans les courbes, retourner sur l'envers et surpiquer.`,
     raw: (edges: string) => `Bords francs : surfiler ou laisser brut ${edges}.`,
     hems: (edges: string) => `Ourlets : remplier deux fois la marge et piquer ${edges}.`,
     bothOf: (piece: string) => `les deux ${piece}`,
@@ -107,7 +113,13 @@ const L = messages({
     to: (a: string, b: string) => `${a} to ${b}`,
     and: " and ",
     hood: (j: string) => `Hood centre: join ${j} along the back seam, matching the notches.`,
+    yoke: (j: string) => `Yoke: catch the top of the back between the two yokes, right sides together, ${j}, turn them up and topstitch.`,
     shoulder: (j: string) => `Shoulders: sew ${j}.`,
+    cuffs: (j: string) => `Cuffs: interface one cuff out of two, sew them in pairs right sides together along the ends and the bottom, turn and press; sew the interfaced layer to the right side of the gathered sleeve, ${j}, then fold the other one over to the wrong side and stitch all round.`,
+    collar: (j: string) => `Collar: interface one collar and one collar stand out of two; sew the two collars right sides together along the points and the outer edge, trim the corners, turn and topstitch; catch it between the two stands, ${j}, centre on centre, then turn.`,
+    stand: (j: string) => `Neckline: sew the interfaced layer of the stand to the neckline, ${j}, centre back and shoulder seams on the notches; fold the other layer over the seam and stitch all round.`,
+    eachOf: (piece: string) => `each ${piece}`,
+    otherEnd: "its other end",
     sleevesFlat: (j: string) => `Armholes: set the sleeves in flat, ${j}; single notch at the front, double notch at the back, top of the sleeve on the shoulder seam.`,
     armholes: (j: string) => `Armholes: set in ${j}.`,
     sidesUnderarm: (j: string) => `Sides and underarms, in one seam from the body hem to the sleeve hem: ${j}.`,
@@ -131,7 +143,7 @@ const L = messages({
     pocketOn: (pocket: string, piece: string) => `${pocket} on ${piece}`,
     gatherOn: (piece: string, from: string, to: string) => `${piece} from ${from} to ${to}`,
     edges: {
-      shoulder: "the shoulder", side: "the side", arm: "the armhole", neck: "the neckline", hem: "the hem", waist: "the waist", cf: "the centre front", face: "the face opening",
+      shoulder: "the shoulder", side: "the side", arm: "the armhole", neck: "the neckline", hem: "the hem", waist: "the waist", cf: "the front edge", yoke: "the yoke", slit: "the sleeve slit", face: "the face opening",
       top: "the top", mouth: "the top", inner: "the long edge", outer: "the long edge", bottom: "the bottom", back: "the centre back", underFront: "the underarm", underBack: "the underarm", capFront: "the sleeve cap",
       capBack: "the sleeve cap", neckFront: "the neckline", neckBack: "the neckline", inseam: "the inseam", crotch: "the crotch",
     },
@@ -142,9 +154,9 @@ const L = messages({
     elastic: "an elastic",
     straight: "a straight waistband",
     belt: (what: string, along: string) => `Belt: put ${what} all along ${along.replace(/^of /, "")}.`,
-    rib: (edges: string) => `Rib band: close each band into a ring, fold it in half lengthwise, then sew it ${edges}, stretching it evenly, matched in quarters.`,
-    bias: (edges: string) => `Bias binding: fold the strip in four, open it and sew it right sides together ${edges}, fold it over to the wrong side and stitch.`,
-    facing: (edges: string) => `Facing: join the facings together, sew them right sides together ${edges}, clip the allowance in the curves, turn to the inside and topstitch.`,
+    rib: (edges: string) => `Rib band: close each band into a ring, fold it in half lengthwise, then sew it to ${edges}, stretching it evenly, matched in quarters.`,
+    bias: (edges: string) => `Bias binding: fold the strip in four, open it and sew it right sides together to ${edges}, fold it over to the wrong side and stitch.`,
+    facing: (edges: string) => `Facing: join the facings together, sew them right sides together to ${edges}, clip the allowance in the curves, turn to the inside and topstitch.`,
     raw: (edges: string) => `Raw edges: overlock or leave raw ${edges}.`,
     hems: (edges: string) => `Hems: turn the allowance under twice and stitch ${edges}.`,
     bothOf: (piece: string) => `the two ${piece}`,
@@ -172,7 +184,13 @@ const L = messages({
     to: (a: string, b: string) => `${a} con ${b}`,
     and: " y ",
     hood: (j: string) => `Centro de la capucha: unir ${j} a lo largo de la costura trasera, haciendo coincidir los piquetes.`,
+    yoke: (j: string) => `Canesú: coger la parte alta de la espalda entre los dos canesúes, derecho con derecho, ${j}, volverlos hacia arriba y pespuntear.`,
     shoulder: (j: string) => `Hombros: coser ${j}.`,
+    cuffs: (j: string) => `Puños: entretelar un puño de cada dos, unirlos por pares derecho con derecho por los extremos y la parte de abajo, dar la vuelta y planchar; coser la capa entretelada al derecho de la manga fruncida, ${j}, luego doblar la otra sobre el revés y pespuntear todo alrededor.`,
+    collar: (j: string) => `Cuello: entretelar un cuello y un pie de cuello de cada dos; coser los dos cuellos derecho con derecho por las puntas y el borde exterior, recortar las esquinas, dar la vuelta y pespuntear; cogerlo entre los dos pies de cuello, ${j}, centro sobre centro, y dar la vuelta.`,
+    stand: (j: string) => `Escote: coser la capa entretelada del pie de cuello al escote, ${j}, centro de la espalda y costuras de hombro sobre los piquetes; doblar la otra capa sobre la costura y pespuntear todo alrededor.`,
+    eachOf: (piece: string) => `cada ${piece}`,
+    otherEnd: "el otro extremo",
     sleevesFlat: (j: string) => `Sisas: montar las mangas en plano, ${j}; piquete simple delante, piquete doble detrás, parte alta de la manga sobre la costura del hombro.`,
     armholes: (j: string) => `Sisas: montar ${j}.`,
     sidesUnderarm: (j: string) => `Costados y bajo del brazo, en una sola costura del bajo del cuerpo al de la manga: ${j}.`,
@@ -196,7 +214,7 @@ const L = messages({
     pocketOn: (pocket: string, piece: string) => `${pocket} sobre ${piece}`,
     gatherOn: (piece: string, from: string, to: string) => `${piece} de ${from} a ${to}`,
     edges: {
-      shoulder: "el hombro", side: "el costado", arm: "la sisa", neck: "el escote", hem: "el bajo", waist: "la cintura", cf: "el centro delantero", face: "el contorno de la cara",
+      shoulder: "el hombro", side: "el costado", arm: "la sisa", neck: "el escote", hem: "el bajo", waist: "la cintura", cf: "el borde delantero", yoke: "el canesú", slit: "la abertura de manga", face: "el contorno de la cara",
       top: "la parte de arriba", mouth: "la parte de arriba", inner: "el borde largo", outer: "el borde largo", bottom: "la parte de abajo", back: "el centro de la espalda", underFront: "el bajo del brazo", underBack: "el bajo del brazo", capFront: "la copa de la manga",
       capBack: "la copa de la manga", neckFront: "el escote", neckBack: "el escote", inseam: "la entrepierna", crotch: "el tiro",
     },
@@ -207,9 +225,9 @@ const L = messages({
     elastic: "un elástico",
     straight: "una cinturilla recta",
     belt: (what: string, along: string) => `Cinturilla: colocar ${what} a lo largo ${along}.`,
-    rib: (edges: string) => `Canalé: cerrar cada banda en anillo, doblarla por la mitad a lo largo y coserla ${edges} estirándola por igual, repartida en cuatro.`,
-    bias: (edges: string) => `Bies: doblar la tira en cuatro, abrirla y coserla derecho con derecho ${edges}, volverla al revés y pespuntear.`,
-    facing: (edges: string) => `Vista: unir las vistas entre sí, coserlas derecho con derecho ${edges}, piquetear el margen en las curvas, volver al revés y pespuntear.`,
+    rib: (edges: string) => `Canalé: cerrar cada banda en anillo, doblarla por la mitad a lo largo y coserla sobre ${edges} estirándola por igual, repartida en cuatro.`,
+    bias: (edges: string) => `Bies: doblar la tira en cuatro, abrirla y coserla derecho con derecho sobre ${edges}, volverla al revés y pespuntear.`,
+    facing: (edges: string) => `Vista: unir las vistas entre sí, coserlas derecho con derecho sobre ${edges}, piquetear el margen en las curvas, volver al revés y pespuntear.`,
     raw: (edges: string) => `Bordes crudos: sobrehilar o dejar sin acabar ${edges}.`,
     hems: (edges: string) => `Dobladillos: doblar dos veces el margen y pespuntear ${edges}.`,
     bothOf: (piece: string) => `las dos ${piece}`,
@@ -237,7 +255,13 @@ const L = messages({
     to: (a: string, b: string) => `${a} an ${b}`,
     and: " und ",
     hood: (j: string) => `Kapuzenmitte verbinden: ${j} entlang der hinteren Naht, Knipsmarken aufeinander.`,
+    yoke: (j: string) => `Passe: die Oberkante des Rückenteils zwischen die beiden Passen fassen, rechts auf rechts, ${j}, nach oben klappen und absteppen.`,
     shoulder: (j: string) => `Schultern nähen: ${j}.`,
+    cuffs: (j: string) => `Manschetten: jede zweite Manschette mit Einlage bebügeln, paarweise rechts auf rechts an den Enden und der Unterkante zusammennähen, wenden und bügeln; die verstärkte Lage auf die rechte Seite des gekräuselten Ärmels nähen, ${j}, dann die andere nach links umlegen und rundherum absteppen.`,
+    collar: (j: string) => `Kragen: je einen Kragen und einen Kragensteg mit Einlage bebügeln; die beiden Kragen rechts auf rechts an den Spitzen und der Außenkante zusammennähen, Ecken zurückschneiden, wenden und absteppen; zwischen die beiden Kragenstege fassen, ${j}, Mitte auf Mitte, dann wenden.`,
+    stand: (j: string) => `Ausschnitt: die verstärkte Lage des Kragenstegs an den Ausschnitt nähen, ${j}, hintere Mitte und Schulternähte auf den Knipsmarken; die andere Lage über die Naht legen und rundherum absteppen.`,
+    eachOf: (piece: string) => `jedes ${piece}`,
+    otherEnd: "das andere Ende",
     sleevesFlat: (j: string) => `Armlöcher: die Ärmel flach einsetzen, ${j}; einfache Knipsmarke vorne, doppelte hinten, Ärmelspitze auf der Schulternaht.`,
     armholes: (j: string) => `Armlöcher einsetzen: ${j}.`,
     sidesUnderarm: (j: string) => `Seiten und Unterarme in einer Naht, vom Saum bis zum Ärmelsaum: ${j}.`,
@@ -261,7 +285,7 @@ const L = messages({
     pocketOn: (pocket: string, piece: string) => `${pocket} auf ${piece}`,
     gatherOn: (piece: string, from: string, to: string) => `${piece} von ${from} auf ${to}`,
     edges: {
-      shoulder: "die Schulter", side: "die Seite", arm: "das Armloch", neck: "der Ausschnitt", hem: "der Saum", waist: "die Taille", cf: "die vordere Mitte", face: "die Gesichtsöffnung",
+      shoulder: "die Schulter", side: "die Seite", arm: "das Armloch", neck: "der Ausschnitt", hem: "der Saum", waist: "die Taille", cf: "die Vorderkante", yoke: "die Passe", slit: "der Ärmelschlitz", face: "die Gesichtsöffnung",
       top: "die Oberkante", mouth: "die Oberkante", inner: "die Längskante", outer: "die Längskante", bottom: "die Unterkante", back: "die hintere Mitte", underFront: "die Achsel", underBack: "die Achsel", capFront: "die Armkugel",
       capBack: "die Armkugel", neckFront: "der Ausschnitt", neckBack: "der Ausschnitt", inseam: "die innere Beinnaht", crotch: "der Schritt",
     },
@@ -332,12 +356,17 @@ interface Group {
 /** The kinds of seams of a worn garment, in the order they are sewn. */
 const WORN: Group[] = [
   { kinds: ["hood"], text: (j) => tr(L).hood(j) },
+  // A shirt's (shirt.ts): its yoke before the shoulders, its cuffs and its collar once the body is closed.
+  { kinds: ["yoke"], text: (j) => tr(L).yoke(j) },
   { kinds: ["shoulder"], text: (j) => tr(L).shoulder(j) },
-  { kinds: ["armFront", "armBack", "arm"], text: (j, all) => (all.some((s) => kindOf(s) !== "arm") ? tr(L).sleevesFlat(j) : tr(L).armholes(j)) },
+  { kinds: ["armFront", "armBack", "armYoke", "arm"], text: (j, all) => (all.some((s) => kindOf(s) !== "arm") ? tr(L).sleevesFlat(j) : tr(L).armholes(j)) },
   { kinds: ["side", "underarm", "outseam"], text: (j, all) => (all.some((s) => kindOf(s) === "underarm") ? tr(L).sidesUnderarm(j) : tr(L).sides(j)) },
   { kinds: ["inseam"], text: (j) => tr(L).inseam(j) },
   { kinds: ["crotch", "crotchFront", "crotchBack", "rise"], text: (j) => tr(L).crotch(j) },
   { kinds: ["neckFront", "neckBack", "neck"], text: (j, all) => (all.some((s) => kindOf(s) !== "neck") ? tr(L).neckHood(j) : tr(L).neck(j)) },
+  { kinds: ["collar"], text: (j) => tr(L).collar(j) },
+  { kinds: ["standFront", "standBack"], text: (j) => tr(L).stand(j) },
+  { kinds: ["cuffFront", "cuffBack"], text: (j) => tr(L).cuffs(j) },
   { kinds: ["waist", "waistband"], text: (j) => tr(L).waist(j) },
 ];
 
@@ -399,8 +428,8 @@ function assembly(withBands: Pattern, units: Units, finishes?: readonly Finish[]
   // A piece cut twice for the simulation (the two sleeves) is told once.
   const seenNames = new Set<string>();
   const once = pattern.pieces.filter((p) => !seenNames.has(p.name) && seenNames.add(p.name));
-  // A patch pocket's edges are told in its own step (shapingSteps).
-  const free = once.filter((p) => !p.patch).flatMap((piece) =>
+  // A patch pocket's edges are told in its own step (shapingSteps), a collar's or a cuff's in the one that puts it on.
+  const free = once.filter((p) => !p.patch && !isDoubled(p.zone)).flatMap((piece) =>
     piece.edges.filter((e) => e.allowance !== "none" && !sewn.has(`${piece.id}/${e.id}`)).map((e) => ({ piece, edge: e.id, allowance: e.allowance })),
   );
   const t = tr(L);
@@ -414,15 +443,29 @@ function assembly(withBands: Pattern, units: Units, finishes?: readonly Finish[]
   // Each free edge as it is finished (finish.ts): a hem, a rib band, a bias, a facing, or left raw.
   const finishKind = new Map<string, FinishKind>();
   for (const { ring, kind } of finishesOf(pattern, finishes)) for (const e of ring.edges) finishKind.set(`${e.piece}/${e.edge}`, kind);
+  // A collar's stand goes on over the finished edges of the fronts, a cuff over the slit of its sleeve: these come before.
+  const early: Record<string, string> = { cf: "collar", slit: "cuffFront" };
+  const before = new Map<string, string[]>();
   for (const kind of ["rib", "facing", "bias", "hem", "raw"] as const) {
     const edges = free.filter((e) => !banded.has(`${e.piece.id}/${e.edge}`) && (finishKind.get(`${e.piece.id}/${e.edge}`) ?? (e.allowance === "hem" ? "hem" : "bias")) === kind);
-    if (edges.length) finishing.push((kind === "hem" ? t.hems : t[kind])(edgesTold(pattern, edges, numbers)));
+    const told = (some: typeof edges) => (kind === "hem" ? t.hems : t[kind])(edgesTold(pattern, some, numbers));
+    const over = (e: (typeof edges)[number]) => {
+      const seam = early[edgeBase(e.edge)];
+      return seam && pattern.seams.some((s) => kindOf(s) === seam) ? seam : null;
+    };
+    for (const seam of new Set(edges.map(over))) {
+      const some = edges.filter((e) => over(e) === seam);
+      if (seam) before.set(seam, [...(before.get(seam) ?? []), told(some)]);
+      else finishing.push(told(some));
+    }
   }
   // The closures: a zip between free edges before they are finished; buttons, snaps and clasps once they are.
   const rows = (pattern.clasps ?? []).filter(isRow);
   const sides = (c: Row) => {
     const a = pattern.pieces.find((p) => p.id === c.a.piece)!, b = pattern.pieces.find((p) => p.id === c.b.piece)!;
     const on = ref(a.name, numbers.get(a.name)), under = ref(b.name, numbers.get(b.name));
+    // Closed on itself (a cuff, a collar's stand): from one end to the other, on each of its twins.
+    if (a.id === b.id) return { on: a.quantity > 2 ? t.eachOf(on) : on, under: t.otherEnd };
     return { on, under: a.name === b.name ? t.other(under) : under };
   };
   const length = (c: Row) => noteLength(rowLength(pattern, c.a, c.row.to.a), units, 0);
@@ -430,12 +473,16 @@ function assembly(withBands: Pattern, units: Units, finishes?: readonly Finish[]
     const { on, under } = sides(c);
     finishing.unshift(t.zipFree(length(c), on, under));
   }
+  const told = new Set<string>();
   for (const c of pattern.clasps ?? []) {
     const a = pattern.pieces.find((p) => p.id === c.a.piece), b = pattern.pieces.find((p) => p.id === c.b.piece);
     if (!a || !b || (isRow(c) && c.row.kind === "zip")) continue;
     if (isRow(c)) {
       const { on, under } = sides(c), n = rowPoints(pattern, c).length, size = noteLength(c.row.size, units);
-      finishing.push(c.row.kind === "button" ? t.buttons(n, noteLength(c.row.size + 0.3, units), size, on, under) : t.snaps(n, size, on, under));
+      const line = c.row.kind === "button" ? t.buttons(n, noteLength(c.row.size + 0.3, units), size, on, under) : t.snaps(n, size, on, under);
+      // The two cuffs' are told once.
+      if (a.id !== b.id || !told.has(line)) finishing.push(line);
+      told.add(line);
       continue;
     }
     const ends = a.name === b.name ? t.bothOf(ref(a.name, numbers.get(a.name))) : t.to(ref(a.name, numbers.get(a.name)), ref(b.name, numbers.get(b.name)));
@@ -458,7 +505,7 @@ function assembly(withBands: Pattern, units: Units, finishes?: readonly Finish[]
     const seams = pattern.seams.filter((s) => g.kinds.includes(kindOf(s)));
     if (!seams.length) continue;
     seams.forEach((s) => done.add(s));
-    steps.push(...zipsIn(seams), g.text(joined(pairs(pattern, seams, numbers)), seams));
+    steps.push(...g.kinds.flatMap((k) => before.get(k) ?? []), ...zipsIn(seams), g.text(joined(pairs(pattern, seams, numbers)), seams));
     stages.push({ step: steps.length - 1, seams });
   }
 

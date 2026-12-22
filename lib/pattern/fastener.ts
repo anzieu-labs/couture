@@ -144,8 +144,9 @@ export function stitches(pattern: Pattern, clasps: readonly Clasp[]): { a: Piece
  * A row's point as it is drawn on `piece`: its own, or its twin's (the other front of a pair cut
  * twice, of which one is drawn) brought over. Null when it is on neither.
  */
-function onPiece(pattern: Pattern, piece: PieceId, p: PiecePoint): PiecePoint | null {
+function onPiece(pattern: Pattern, piece: PieceId, p: PiecePoint, twins = true): PiecePoint | null {
   if (p.piece === piece) return p;
+  if (!twins) return null;
   const twin = twinPoint(pattern, p);
   return twin?.piece === piece ? twin : null;
 }
@@ -196,10 +197,12 @@ export function fastenerMarks(pattern: Pattern, piece: PieceId, fold = false): F
   for (const c of pattern.clasps ?? []) {
     if (!isRow(c)) continue;
     const { kind, size } = c.row;
+    // Closed on itself (a cuff): its twin has a row of its own.
+    const twins = c.a.piece !== c.b.piece;
     if (kind === "zip") {
       const seam = zipSeam(pattern, c);
       for (const [from, to] of [[c.a, c.row.to.a], [c.b, c.row.to.b]] as const) {
-        const p = onPiece(pattern, piece, from), q = onPiece(pattern, piece, to);
+        const p = onPiece(pattern, piece, from, twins), q = onPiece(pattern, piece, to, twins);
         if (!p || !q) continue;
         const length = rowLength(pattern, p, q);
         const pts: P2[] = [];
@@ -218,7 +221,7 @@ export function fastenerMarks(pattern: Pattern, piece: PieceId, fold = false): F
       continue;
     }
     for (const { a, b } of rowPoints(pattern, c)) {
-      const p = onPiece(pattern, piece, a), q = onPiece(pattern, piece, b);
+      const p = onPiece(pattern, piece, a, twins), q = onPiece(pattern, piece, b, twins);
       if (p) {
         const at = piecePointPosition(pattern, p);
         if (kind === "button") {

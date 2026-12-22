@@ -455,6 +455,19 @@
    "heldMax": [23.17, 23.32],
    "back": [0.84, 1.03]
   },
+  "jacket denim walk": {
+   "ms": [135.39, 144.05],
+   "strainMean": [0.965, 0.973],
+   "strainP99": [9.791, 9.868],
+   "strainP99Worst": [12.278, 12.384],
+   "crossMean": [339.88, 347.53],
+   "crossMax": [410, 422],
+   "penVerts": [0, 0],
+   "skinMax": [0, 0],
+   "limbs": [0, 0],
+   "drop": [1.08, 1.1],
+   "belowFloor": [0, 0]
+  },
   "object: cushion denim, hulls, filled to 120 %": {
    "ms": [14.13, 17.48],
    "strainMean": [5.823, 5.829],
@@ -544,6 +557,32 @@
    "belowFloor": [0, 0],
    "height": [0.02, 0.88],
    "width": [10.01, 10.73]
+  },
+  "shirt femme gingham walk, on a woman": {
+   "ms": [90.09, 90.68],
+   "strainMean": [1.081, 1.104],
+   "strainP99": [11.219, 11.33],
+   "strainP99Worst": [12.051, 12.259],
+   "crossMean": [251.11, 253.65],
+   "crossMax": [281, 302],
+   "penVerts": [0, 4],
+   "skinMax": [0, 0],
+   "limbs": [0, 0],
+   "drop": [1.45, 1.47],
+   "belowFloor": [0, 0]
+  },
+  "shirt gingham rest": {
+   "ms": [78.53, 79.49],
+   "strainMean": [0.97, 0.974],
+   "strainP99": [9.986, 10.004],
+   "strainP99Worst": [10.048, 10.232],
+   "crossMean": [329.54, 333.91],
+   "crossMax": [351, 354],
+   "penVerts": [0, 0],
+   "skinMax": [0, 0],
+   "limbs": [0, 0],
+   "drop": [-0.16, -0.15],
+   "belowFloor": [0, 0]
   },
   "shorts jersey walk": {
    "ms": [34.12, 42.02],

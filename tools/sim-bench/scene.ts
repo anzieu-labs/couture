@@ -5,6 +5,7 @@ import { BONE_STRIDE, Skeleton, skinVertices } from "../../lib/avatar/skeleton";
 import { prepareGarment } from "../../lib/garment/prepare";
 import type { DressRequest } from "../../lib/garment/protocol";
 import { garmentDef } from "../../lib/pattern/garments";
+import { gradedClasps } from "../../lib/pattern/grade";
 import { withBelts } from "../../lib/pattern/belt";
 import { openPattern, withShaping } from "../../lib/pattern/shaping";
 import { NO_EDITS, standsAlone, type Belt, type BodyMeasures, type Clasp, type Shaping } from "../../lib/pattern/types";
@@ -159,7 +160,7 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
   if (!textile) throw new Error(`unknown textile ${sc.textile}`);
   const def = garmentDef(sc.garment);
   // Sewn as the app sews it: opened at its darts and pleats (lib/pattern/shaping.ts).
-  const pattern = openPattern(withShaping(withBelts(({ ...def.draft(body.measures, { ...def.defaults, ...sc.garmentParams }, NO_EDITS), clasps: sc.clasps ?? def.clasps }), sc.belts ?? def.belts ?? []), sc.shaping ?? []));
+  const pattern = openPattern(withShaping(withBelts(({ ...def.draft(body.measures, { ...def.defaults, ...sc.garmentParams }, NO_EDITS), clasps: sc.clasps ?? (def.clasps && gradedClasps(def.clasps, body.measures)) }), sc.belts ?? def.belts ?? []), sc.shaping ?? def.shaping ?? []));
   const cloth: Partial<ClothParams> = {
     density: (textile.weight / 1000) * (1 + (sc.jitter ?? 0)),
     bending: textile.bending,

@@ -65,9 +65,10 @@ export const TSHIRT: TShirtStyle = { name: "T-shirt col rond", sleeves: true, au
 /** A sleeve longer than this (cm, from the top of the cap) is a long one: its hem is drawn square to the underarm seams. */
 const LONG_SLEEVE = 30;
 
-const lerp = (a: P2, b: P2, t: number): P2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+export const lerp = (a: P2, b: P2, t: number): P2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
-function bodice(
+/** The front or the back of a top, down to its hem (the shirt block's fronts and back are cut from it too: shirt.ts). */
+export function bodice(
   kind: "front" | "back",
   m: {
     nw: number; nd: number; sw: number; sd: number; wc: number; wh: number; ad: number; len: number;
@@ -80,11 +81,15 @@ function bodice(
     sleeveless: boolean;
     /** A V-neck (the front's): the neckline comes to a point on the centre line, nd deep. */
     vee?: boolean;
+    /** Shirt tails: how much higher the hem is at the sides (cm). */
+    tail?: number;
   },
   edits: PatternEdits,
+  /** The piece its handles are drawn on, when it is not the whole front or back. */
+  on: PieceId = kind,
 ): { edges: Edge[]; armhole: number; handles: Handle[]; U: P2; H: P2; CH: P2; W: P2 | null } {
   const { nw, nd, sw, sd, wc, wh, ad, len } = m;
-  const P = new PointSet(kind, kind, edits);
+  const P = new PointSet(kind, on, edits);
   const N0: P2 = [nw, 0], CN0: P2 = [0, -nd], S0: P2 = [sw, -sd], U0: P2 = [wc, -ad];
   const N = P.anchor("N", "Encolure · épaule", N0);
   const CN = P.anchor("CN", "Milieu d'encolure", CN0, "vertical");
@@ -118,11 +123,14 @@ function bodice(
   const above: P2 | null = m.hip ? [m.hip[0], -m.hip[1]] : m.waist ? null : U0;
   const hx = wh + m.flare;
   const lean = above ? Math.atan2(Math.max(0, hx - above[0]), Math.max(1, above[1] + len)) : 0;
-  const H = P.anchor("H", "Côté · bas", [hx, -len + hx * Math.tan(lean / 2)]);
+  const H = P.anchor("H", "Côté · bas", [hx, -len + hx * Math.tan(lean / 2) + (m.tail ?? 0)]);
   const CH = P.anchor("CH", "Milieu bas", [0, -len], "vertical");
   const neck = cubic(N, n1, n2, CN);
   // Horizontal at the centre, square to the side at the side.
-  const hemLine = lean > 0.01 ? cubic(CH, [0.4 * H[0], CH[1]], [H[0] - 0.4 * H[0] * Math.cos(lean), H[1] - 0.4 * H[0] * Math.sin(lean)], H) : [CH, H];
+  const hemLine = m.tail
+    ? // Shirt tails: level at the centre, curving up to the side seam.
+      cubic(CH, [0.62 * H[0], CH[1]], [0.72 * H[0], H[1] - 0.12 * m.tail], H)
+    : lean > 0.01 ? cubic(CH, [0.4 * H[0], CH[1]], [H[0] - 0.4 * H[0] * Math.cos(lean), H[1] - 0.4 * H[0] * Math.sin(lean)], H) : [CH, H];
   const arm = cubic(S, a1, a2, U);
   const armUp = arm.slice().reverse(); // U → S
   // Side seam, from the underarm down: in to the waist, out to the fullest hip (vertical at
@@ -154,7 +162,7 @@ function bodice(
   return { edges, armhole: polylineLength(arm), handles: P.handles, U, H, CH, W: W || null };
 }
 
-function sleeveCap(bw: number, ch: number): P2[] {
+export function sleeveCap(bw: number, ch: number): P2[] {
   // Top of the cap → front underarm corner (half cap).
   const h = bw / 2;
   return cubic([0, 0], [0.34 * h, 0], [0.55 * h, -ch], [h, -ch]);

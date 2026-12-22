@@ -1,4 +1,6 @@
 import type { GarmentMesh } from "../pattern/mesh";
+import { isDoubled } from "../pattern/types";
+import { buildLayers, lapStrips } from "./layers";
 import { buildSelfCollision, type SelfCollisionModel } from "./selfCollision";
 
 /**
@@ -166,6 +168,14 @@ export function stuffingPressure(p: ClothParams, fill: number, volume: number, l
 
 /** Light load used to turn "elongation under light load" into a tensile modulus (N/m). */
 export const REFERENCE_LOAD = 20;
+
+/**
+ * A band of two layers, one of them interfaced (pattern/types.ts isDoubled: a collar, its stand,
+ * a cuff) — or the edge of a front, faced where it buttons —, against the single cloth of the
+ * rest: its weight, its tensile stiffness, its bending rigidity. Two layers fused to an interfacing bend as one thick one, far stiffer than twice one:
+ * an order of magnitude, not measured.
+ */
+export const DOUBLED = { mass: 2.4, tensile: 2.5, bending: 12 };
 const MAX_TENSILE = 2e4;
 
 /** Tensile moduli (N/m) along the warp (pattern y) and the weft (pattern x). */
@@ -193,7 +203,19 @@ export function tensileModuli(p: ClothParams): { warp: number; weft: number } {
  * again while the hood's seams drew it up to the chin, and the clasp ended in the mouth: a
  * hand's breadth lets the chin through.
  */
-export const CLASP = { delay: 1.5, reach: 0.6, speed: 0.5, slack: 0.1 };
+export const CLASP = { delay: 1.5, reach: 0.6, speed: 0.5, slack: 0.1, lapped: 10, gap: 0.003 };
+
+/**
+ * How far apart the two points of a stitched pair may be (m), from its `start` (ClothModel.seamStart):
+ * a seam's comes down to 0 as it is sewn; a clasp's, to 0 once it is fastened, and until then no
+ * further than they were put on. A button through two layers that lap (`start` past -CLASP.lapped)
+ * leaves room for the cloth: the layers stay one over the other, told apart by self-collisions.
+ */
+export function pairGoal(start: number, sewK: number, claspGoal: number): number {
+  if (start >= 0) return start * sewK;
+  if (start <= -CLASP.lapped) return Math.max(CLASP.gap, Math.min(claspGoal, -start - CLASP.lapped));
+  return Math.min(claspGoal, -start);
+}
 
 /** [start, count] of each colour in a colour-sorted constraint array. */
 export type ColorRanges = [number, number][];
@@ -385,9 +407,12 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
     Math.abs((X(b) - X(a)) * (Y(c) - Y(a)) - (X(c) - X(a)) * (Y(b) - Y(a))) / 2;
 
   // Masses.
+  // Doubled and interfaced: the bands, and the strips a garment buttons by (their facing).
+  const strips = lapStrips(mesh);
+  const doubled = (v: number) => !!mesh.doubled?.[mesh.piece[v]] || strips[v] !== 0;
   const mass = new Float32Array(n);
   for (let t = 0; t < tri.length; t += 3) {
-    const m = (area(tri[t], tri[t + 1], tri[t + 2]) * p.density) / 3;
+    const m = (area(tri[t], tri[t + 1], tri[t + 2]) * p.density * (doubled(tri[t]) ? DOUBLED.mass : 1)) / 3;
     for (let k = 0; k < 3; k++) mass[tri[t + k]] += m;
   }
   const invMass = mass.map((m) => (m > 0 ? 1 / m : 0));
@@ -423,7 +448,8 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
     const l2 = dx * dx + dy * dy;
     // Anisotropic tensile modulus; edge spring ≈ Y · (area attributed to the edge) / l².
     const warpShare = (dy * dy) / l2;
-    const tensile = yWarp * warpShare + yWeft * (1 - warpShare);
+    const band = doubled(a);
+    const tensile = (yWarp * warpShare + yWeft * (1 - warpShare)) * (band ? DOUBLED.tensile : 1);
     edges.push(a, b);
     rest.push(Math.sqrt(l2));
     comp.push((3 * l2) / (2 * tensile * A));
@@ -434,7 +460,7 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
     const c01 = cot(a, b, c), c02 = cot(a, b, d), c03 = cot(b, a, c), c04 = cot(b, a, d);
     bIdx.push(a, b, c, d);
     bK.push(c03 + c04, c01 + c02, -c01 - c03, -c02 - c04);
-    bComp.push(A / (3 * p.bending));
+    bComp.push(A / (3 * p.bending * (band ? DOUBLED.bending : 1)));
   }
 
   const seamStart = new Float32Array(mesh.seams.length / 2);
@@ -446,7 +472,9 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
     const apart = Math.hypot(initial[3 * a] - initial[3 * b], initial[3 * a + 1] - initial[3 * b + 1], initial[3 * a + 2] - initial[3 * b + 2]);
     if (s >= sewn) {
       // A clasp: told by the sign, with how far apart its points may be until it is fastened (CLASP).
-      seamStart[s] = -Math.max(apart, CLASP.slack);
+      // Where the garment laps over itself, one layer goes on lying over the other.
+      const zone = mesh.zones[mesh.piece[a]];
+      seamStart[s] = strips[a] && strips[b] ? -(CLASP.lapped + apart) : -Math.max(apart, zone === "front" || isDoubled(zone) ? 0 : CLASP.slack);
       continue;
     }
     seamStart[s] = apart;
@@ -455,7 +483,8 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
 
   const E = Uint32Array.from(edges), B = Uint32Array.from(bIdx);
   const maxEdge = rest.reduce((m, l) => Math.max(m, l), 0);
-  const self = p.selfInterval > 0 ? buildSelfCollision(tri, E, mesh.seams, n, maxEdge, p.thickness, p.selfInterval, p.selfLists) : null;
+  const self = p.selfInterval > 0 ? buildSelfCollision(tri, E, mesh.seams.filter((_, k) => !(seamStart[k >> 1] <= -CLASP.lapped)), n, maxEdge, p.thickness, p.selfInterval, p.selfLists) : null;
+  if (self) self.layers = buildLayers(mesh, initial, strips);
 
   const ec = colorConstraints(E, 2, n);
   const bc = colorConstraints(B, 4, n);

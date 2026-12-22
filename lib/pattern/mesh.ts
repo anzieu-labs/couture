@@ -4,7 +4,7 @@ import { piecePointPosition } from "./clasp";
 import { stitches } from "./fastener";
 import { polylineLength, resample, type P2 } from "./curves";
 import { defaultZone } from "./free";
-import type { Pattern, Piece, PieceId, Zone } from "./types";
+import { isDoubled, type Pattern, type Piece, type PieceId, type Zone } from "./types";
 
 /**
  * Turns a pattern into a simulation mesh: every piece is sampled at ~`spacing`
@@ -31,6 +31,8 @@ export interface GarmentMesh {
   arches?: (Piece["arch"] | null)[];
   /** The bands an edge's finish adds (types.ts Piece.finish: a neckline's rib band), by piece: put on along the edge they are sewn to (lib/garment/place.ts placeBands). */
   finishBands?: boolean[];
+  /** The bands made of two layers, one interfaced (types.ts isDoubled), by piece: heavier and stiffer cloth (lib/sim/model.ts DOUBLED). */
+  doubled?: boolean[];
   /** Mesh vertices along each pattern edge, in loop order (both end points included). */
   edges: { piece: PieceId; edge: string; vertices: Uint32Array }[];
   /** Stitched vertex pairs: the seams, then the clasps. */
@@ -45,6 +47,20 @@ function distToSegment(p: P2, a: P2, b: P2): number {
   const dx = b[0] - a[0], dy = b[1] - a[1];
   const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+
+/**
+ * A free edge in steps of about `spacing`. Where it turns back on itself (the top of a slit), the point is
+ * kept: two steps falling on either side of it would leave between them a mesh edge of a fraction of a millimetre.
+ */
+function evenly(pts: P2[], spacing: number): P2[] {
+  const turn = pts.findIndex((p, i) => {
+    if (!i || i === pts.length - 1) return false;
+    const ax = p[0] - pts[i - 1][0], ay = p[1] - pts[i - 1][1], bx = pts[i + 1][0] - p[0], by = pts[i + 1][1] - p[1];
+    return ax * bx + ay * by < -0.9 * Math.hypot(ax, ay) * Math.hypot(bx, by);
+  });
+  if (turn < 0) return resample(pts, Math.max(1, Math.round(polylineLength(pts) / spacing)));
+  return [...evenly(pts.slice(0, turn + 1), spacing).slice(0, -1), ...evenly(pts.slice(turn), spacing)];
 }
 
 const key = (piece: string, edge: string) => `${piece}/${edge}`;
@@ -112,8 +128,7 @@ export function meshPattern(pattern: Pattern, spacing = 2): GarmentMesh {
     const local = new Map<string, number[]>();
     for (const e of piece.edges) {
       const seamCount = counts.get(key(piece.id, e.id));
-      const n = seamCount ?? Math.max(1, Math.round(polylineLength(e.pts) / spacing));
-      const pts = resample(e.pts, n);
+      const pts = seamCount ? resample(e.pts, seamCount) : evenly(e.pts, spacing);
       const ids: number[] = [];
       pts.forEach((p, i) => {
         if (i === pts.length - 1) return; // shared with the next edge
@@ -233,6 +248,7 @@ export function meshPattern(pattern: Pattern, spacing = 2): GarmentMesh {
     ...(pattern.pieces.some((p) => p.rim) && { rims: pattern.pieces.map((p) => p.rim ?? null) }),
     ...(pattern.pieces.some((p) => p.arch) && { arches: pattern.pieces.map((p) => p.arch ?? null) }),
     ...(pattern.pieces.some((p) => p.finish) && { finishBands: pattern.pieces.map((p) => !!p.finish) }),
+    ...(pattern.pieces.some((p) => isDoubled(p.zone)) && { doubled: pattern.pieces.map((p) => isDoubled(p.zone)) }),
     edges: pattern.pieces.flatMap((p) => p.edges.map((e) => ({ piece: p.id, edge: e.id, vertices: Uint32Array.from(edgeVerts.get(key(p.id, e.id))!) }))),
     seams: new Uint32Array([...seams, ...clasps]),
     clasps: new Uint32Array(clasps),

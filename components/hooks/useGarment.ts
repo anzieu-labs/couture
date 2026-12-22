@@ -12,6 +12,7 @@ import { sketchOf } from "@/lib/pattern/describe";
 import { bakeFree, copyFree, draftFree, simpleFree, type FreePattern } from "@/lib/pattern/free";
 import { importDxf, type DxfImport, type DxfUnits } from "@/lib/pattern/import/dxf";
 import { GARMENTS, garmentDef, isWorn, filingOf, WORN, type GarmentDef, type GarmentParams, type Filing } from "@/lib/pattern/garments";
+import { gradedClasps, gradedPockets } from "@/lib/pattern/grade";
 import { POCKET, POCKET_SIZE, validPockets, withPockets } from "@/lib/pattern/pocket";
 import { fastenerDecals, isRow } from "@/lib/pattern/fastener";
 import { openPattern, placeShaping, withShaping } from "@/lib/pattern/shaping";
@@ -160,7 +161,7 @@ const NO_POCKETS: readonly Pocket[] = [];
 const NO_SHAPING: readonly Shaping[] = [];
 /** Where each garment's history starts: the draft as it is, with the accessories the garment comes with. */
 const INITIAL = Object.fromEntries(
-  GARMENTS.map((g) => [g.id, { past: [], present: { edits: NO_EDITS, clasps: g.clasps ?? NO_CLASPS, belts: g.belts ?? NO_BELTS }, future: [] }]),
+  GARMENTS.map((g) => [g.id, { past: [], present: { edits: NO_EDITS, clasps: g.clasps ?? NO_CLASPS, belts: g.belts ?? NO_BELTS, ...(g.pockets && { pockets: g.pockets }), ...(g.shaping && { shaping: g.shaping }) }, future: [] }]),
 ) as Record<string, History>;
 INITIAL[FREE] = { past: [], present: { edits: NO_EDITS, clasps: NO_CLASPS, belts: NO_BELTS }, future: [] };
 
@@ -253,8 +254,8 @@ export const keptWithPattern = (id: string) => {
 function changedFromCatalogue(id: string, params: GarmentParams | undefined, h: { edits: PatternEdits; clasps: readonly Clasp[]; belts: readonly Belt[]; pockets: readonly Pocket[]; shaping: readonly Shaping[] }) {
   const def = GARMENTS.find((g) => g.id === id);
   if (!def || !isWorn(def)) return false;
-  if (Object.keys(h.edits).length || h.pockets.length || h.shaping.length) return true;
-  if (h.clasps !== (def.clasps ?? NO_CLASPS) || h.belts !== (def.belts ?? NO_BELTS)) return true;
+  if (Object.keys(h.edits).length) return true;
+  if (h.clasps !== (def.clasps ?? NO_CLASPS) || h.belts !== (def.belts ?? NO_BELTS) || h.pockets !== (def.pockets ?? NO_POCKETS) || h.shaping !== (def.shaping ?? NO_SHAPING)) return true;
   return !!params && def.params.some((spec) => (params[spec.key] ?? def.defaults[spec.key]) !== def.defaults[spec.key]);
 }
 
@@ -273,7 +274,18 @@ export function useGarment(
   // The garment's id (lib/pattern/garments.ts): a style in one of its cuts.
   const [kind, setKind] = useState(GARMENTS[0].id);
   const [allParams, setAllParams] = useState<Record<string, GarmentParams>>(() => Object.fromEntries(GARMENTS.map((g) => [g.id, g.defaults])));
-  const history = useEditHistory(kind);
+  const [measures, setMeasures] = useState<BodyMeasures | null>(null);
+  const edited = useEditHistory(kind);
+  // The pockets and the closures a garment comes with follow the pattern down on a child's body; once changed, they are where they were put.
+  const history = useMemo(() => {
+    const def = GARMENTS.find((g) => g.id === kind);
+    if (!def || !measures) return edited;
+    return {
+      ...edited,
+      ...(def.pockets && edited.pockets === def.pockets && { pockets: gradedPockets(def.pockets, measures) }),
+      ...(def.clasps && edited.clasps === def.clasps && { clasps: gradedClasps(def.clasps, measures) }),
+    };
+  }, [edited, kind, measures]);
   // The user's own drawing as a garment: drafted from the drawing, not from the body.
   const drawing = history.drawing;
   // The saved pattern (hooks/useLibrary.ts) the drawing is: `own`, the one it is saved to as it
@@ -296,7 +308,7 @@ export function useGarment(
   const dirty =
     kind === FREE
       ? !!drawing && (!saved || saved.free !== drawing || saved.clasps !== drawingClasps || saved.belts !== drawingBelts || (saved.pockets ?? NO_POCKETS) !== drawingPockets || (saved.shaping ?? NO_SHAPING) !== drawingShaping)
-      : changedFromCatalogue(kind, allParams[kind], history);
+      : changedFromCatalogue(kind, allParams[kind], edited);
   const freeDef = useMemo(
     (): GarmentDef => ({
       id: FREE,
@@ -317,7 +329,6 @@ export function useGarment(
   const garment = kind === FREE ? freeDef : garmentDef(kind);
   const params = allParams[kind] ?? NO_PARAMS;
   const setParams = useCallback((p: GarmentParams) => setAllParams((a) => ({ ...a, [kind]: p })), [kind]);
-  const [measures, setMeasures] = useState<BodyMeasures | null>(null);
   const torso = useRef<TorsoFrame | null>(null);
 
   useEffect(() => {
@@ -517,7 +528,8 @@ export function useGarment(
     const def = GARMENTS.find((g) => g.id === id);
     if (!def) return null;
     if (!isWorn(def)) throw new Error(NOT_DRAWN);
-    return { free: copyFree(def.draft(measures, allParams[id] ?? def.defaults, NO_EDITS), measures), clasps: def.clasps ?? NO_CLASPS, belts: def.belts ?? NO_BELTS, own: false, name: `${def.name} retouché`, shelf: filingOf(def.cut) };
+    const drafted = def.draft(measures, allParams[id] ?? def.defaults, NO_EDITS), belts = def.belts ?? NO_BELTS;
+    return { free: copyFree(drafted, measures), clasps: gradedClasps(def.clasps ?? NO_CLASPS, measures), belts, pockets: gradedPockets(def.pockets ?? NO_POCKETS, measures), shaping: explicitShaping(withBelts(drafted, belts), def.shaping ?? NO_SHAPING), own: false, name: `${def.name} retouché`, shelf: filingOf(def.cut) };
   };
   const wornDrawing = (): Worn => {
     if (!measures) throw new Error(tr(T).notReady);

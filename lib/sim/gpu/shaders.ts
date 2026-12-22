@@ -4,9 +4,9 @@
  * Each constraint kernel solves one colour: no two threads touch the same vertex.
  */
 
-import { BELT, PLINTH } from "../model";
+import { BELT, CLASP, PLINTH } from "../model";
 import { IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE } from "../posedBody";
-import { NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
+import { LAYER, LAYER_FACING, NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
 
 export const WORKGROUP = 64;
 
@@ -228,11 +228,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let w = wa + wb;
   let d = getP(a) - getP(b);
   let len = length(d);
-  // A clasp (negative start) is fastened once the garment is on: its two points may not be
-  // further apart than claspGoal (model.ts CLASP; huge until then), nor than -start (the
-  // slack left to it until then).
+  // How far apart the two may be (model.ts pairGoal): a seam closes with sewK; a clasp (negative
+  // start) once the garment is on, claspGoal being huge until then; a button through two layers
+  // that lap leaves them CLASP.gap.
   let start = seamStart[s];
-  let goal = select(start * substep.sewK, min(substep.claspGoal, -start), start < 0.0);
+  let lapped = start <= -${CLASP.lapped}.0;
+  let apart = -start - select(0.0, ${CLASP.lapped}.0, lapped);
+  let goal = select(start * substep.sewK, max(select(0.0, ${CLASP.gap}, lapped), min(substep.claspGoal, apart)), start < 0.0);
   if (len <= goal || len < 1e-9 || w == 0.0) { return; }
   let f = (len - goal) / (len * w);
   addP(a, -d * (f * wa));
@@ -697,6 +699,10 @@ fn getP(i: u32) -> vec3f { return vec3f(pos[3u * i], pos[3u * i + 1u], pos[3u * 
 const pairSideWGSL = /* wgsl */ `
 fn pairSide(ta: vec4f, tb: vec4f, n: vec3f, snap: f32) -> f32 {
   if (ta.w == tb.w) { return snap; }
+  if (max(ta.w, tb.w) >= ${LAYER}.0) {
+    let o = select(-dot(tb.xyz, n), dot(ta.xyz, n), ta.w > tb.w);
+    return select(select(snap, -1.0, o < -${LAYER_FACING}), 1.0, o > ${LAYER_FACING});
+  }
   let d = select(-dot(tb.xyz, n), dot(ta.xyz, n), ta.w != 0.0);
   return select(select(snap, -1.0, d < 0.0), 1.0, d > 0.0);
 }

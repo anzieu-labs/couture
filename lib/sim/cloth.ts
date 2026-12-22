@@ -1,7 +1,7 @@
 import { BONE_STRIDE } from "../avatar/skeleton";
 import { LIMB_STRIDE, type BodySdf } from "./bodySdf";
 import { GRAB, selfInterval, solveGrab, type GrabPatch } from "./grab";
-import { assembling, bandLimit, BELT, PLINTH, stuffingLimit, stuffingPressure, substepState, sweepPlan, type ClothModel, type Sweep } from "./model";
+import { assembling, bandLimit, BELT, pairGoal, PLINTH, stuffingLimit, stuffingPressure, substepState, sweepPlan, type ClothModel, type Sweep } from "./model";
 import { applyAffine, applyInverse, blendAt, IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE } from "./posedBody";
 import { bindTethers, TETHER_STRIDE } from "./tether";
 import { SelfCollider, UNTANGLE_INTERVAL } from "./selfCollision";
@@ -359,8 +359,7 @@ export class CpuClothSolver {
       const wa = invMass[a], wb = invMass[b], w = wa + wb;
       const dx = pos[3 * a] - pos[3 * b], dy = pos[3 * a + 1] - pos[3 * b + 1], dz = pos[3 * a + 2] - pos[3 * b + 2];
       const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      // A clasp (negative start) is fastened once the garment is on, and until then opens no further than -start (model.ts CLASP).
-      const target = seamStart[s] < 0 ? Math.min(claspGoal, -seamStart[s]) : seamStart[s] * sewK;
+      const target = pairGoal(seamStart[s], sewK, claspGoal);
       if (len <= target || len < 1e-9 || !w) continue;
       const f = (len - target) / (len * w);
       pos[3 * a] -= dx * f * wa; pos[3 * a + 1] -= dy * f * wa; pos[3 * a + 2] -= dz * f * wa;

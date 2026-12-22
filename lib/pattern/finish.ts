@@ -1,9 +1,10 @@
 import { messages, tr } from "../i18n";
+import { term } from "../i18n/terms";
 import { beltRing, ringLength } from "./belt";
 import { polylineLength, type P2 } from "./curves";
 import { defaultZone } from "./free";
 import { edgeOrigin } from "./shaping";
-import type { Edge, EdgeAllowance, Pattern, Piece, Seam, SeamCheck } from "./types";
+import { isDoubled, type Edge, type EdgeAllowance, type Pattern, type Piece, type Seam, type SeamCheck } from "./types";
 
 /**
  * How a free edge is finished (the edges no seam joins: a neckline, a hem, an armhole without a
@@ -47,49 +48,53 @@ const FACING_WIDTH = { neck: 5, hem: 6 };
 const W = messages({
   fr: {
     kinds: { hem: "Ourlet replié", rib: "Bord-côte", bias: "Biais", facing: "Parementure", raw: "Bord franc" } as Record<FinishKind, string>,
-    rings: { neck: "Encolure", hem: "Bas", sleeveHem: "Bas de manche", arm: "Emmanchure", waist: "Taille", other: "Bord" } as Record<RingName, string>,
+    rings: { neck: "Encolure", hem: "Bas", sleeveHem: "Bas de manche", arm: "Emmanchure", waist: "Taille", front: "Bord devant", slit: "Fente de manche", other: "Bord" } as Record<RingName, string>,
     rib: (ring: string) => `Bord-côte · ${ring}`,
     bias: (ring: string) => `Biais · ${ring}`,
     facing: (ring: string, piece: string) => `Parementure · ${ring} · ${piece}`,
     ribNote: "Plier en deux sur la longueur · maille côtes, côtes dans la hauteur",
     biasNote: "Couper en biais (45°), en plusieurs bandes raccordées si besoin, ou biais du commerce · plier en quatre",
     facingNote: "Surfiler le bord intérieur",
+    frontNote: "Entoiler · surfiler le bord intérieur",
   },
   en: {
     kinds: { hem: "Turned hem", rib: "Rib band", bias: "Bias binding", facing: "Facing", raw: "Raw edge" } as Record<FinishKind, string>,
-    rings: { neck: "Neckline", hem: "Hem", sleeveHem: "Sleeve hem", arm: "Armhole", waist: "Waist", other: "Edge" } as Record<RingName, string>,
+    rings: { neck: "Neckline", hem: "Hem", sleeveHem: "Sleeve hem", arm: "Armhole", waist: "Waist", front: "Front edge", slit: "Sleeve slit", other: "Edge" } as Record<RingName, string>,
     rib: (ring: string) => `Rib band · ${ring}`,
     bias: (ring: string) => `Bias strip · ${ring}`,
     facing: (ring: string, piece: string) => `Facing · ${ring} · ${piece}`,
     ribNote: "Fold in half lengthwise · rib knit, ribs running across the band",
     biasNote: "Cut on the bias (45°), in joined strips if need be, or use ready-made bias tape · fold in four",
     facingNote: "Overlock the inner edge",
+    frontNote: "Interface it · overlock the inner edge",
   },
   es: {
     kinds: { hem: "Dobladillo", rib: "Puño de canalé", bias: "Bies", facing: "Vista", raw: "Borde crudo" } as Record<FinishKind, string>,
-    rings: { neck: "Escote", hem: "Bajo", sleeveHem: "Bajo de manga", arm: "Sisa", waist: "Cintura", other: "Borde" } as Record<RingName, string>,
+    rings: { neck: "Escote", hem: "Bajo", sleeveHem: "Bajo de manga", arm: "Sisa", waist: "Cintura", front: "Borde delantero", slit: "Abertura de manga", other: "Borde" } as Record<RingName, string>,
     rib: (ring: string) => `Canalé · ${ring}`,
     bias: (ring: string) => `Bies · ${ring}`,
     facing: (ring: string, piece: string) => `Vista · ${ring} · ${piece}`,
     ribNote: "Doblar por la mitad a lo largo · punto de canalé, canales a lo ancho",
     biasNote: "Cortar al bies (45°), en varias tiras unidas si hace falta, o bies comprado · doblar en cuatro",
     facingNote: "Sobrehilar el borde interior",
+    frontNote: "Entretelar · sobrehilar el borde interior",
   },
   de: {
     kinds: { hem: "Umgeschlagener Saum", rib: "Bündchen", bias: "Schrägband", facing: "Beleg", raw: "Offene Kante" } as Record<FinishKind, string>,
-    rings: { neck: "Ausschnitt", hem: "Saum", sleeveHem: "Ärmelsaum", arm: "Armloch", waist: "Taille", other: "Kante" } as Record<RingName, string>,
+    rings: { neck: "Ausschnitt", hem: "Saum", sleeveHem: "Ärmelsaum", arm: "Armloch", waist: "Taille", front: "Vordere Kante", slit: "Ärmelschlitz", other: "Kante" } as Record<RingName, string>,
     rib: (ring: string) => `Bündchen · ${ring}`,
     bias: (ring: string) => `Schrägband · ${ring}`,
     facing: (ring: string, piece: string) => `Beleg · ${ring} · ${piece}`,
     ribNote: "Längs zur Hälfte falten · Bündchenware, Rippen quer zum Streifen",
     biasNote: "Im schrägen Fadenlauf (45°) zuschneiden, bei Bedarf in angesetzten Streifen, oder fertiges Schrägband · vierfach falten",
     facingNote: "Innenkante versäubern",
+    frontNote: "Mit Einlage verstärken · Innenkante versäubern",
   },
 });
 
 export const finishLabel = (kind: FinishKind) => tr(W).kinds[kind];
 
-type RingName = "neck" | "hem" | "sleeveHem" | "arm" | "waist" | "other";
+type RingName = "neck" | "hem" | "sleeveHem" | "arm" | "waist" | "front" | "slit" | "other";
 
 /** A free edge all the way round: the edges it runs along, its length, and what it is (by its first edge's name). */
 export interface FreeRing {
@@ -111,6 +116,8 @@ function ringName(pattern: Pattern, edges: { piece: string; edge: string }[]): R
   if (names.some((n) => n.startsWith("neck"))) return "neck";
   if (names.some((n) => n.startsWith("waist"))) return "waist";
   if (names.some((n) => n === "arm")) return "arm";
+  if (names.some((n) => n.startsWith("slit"))) return "slit";
+  if (names.some((n) => n === "cf")) return "front";
   if (names.some((n) => n === "hem")) return edges.every((e) => e.piece.startsWith("sleeve")) ? "sleeveHem" : "hem";
   return "other";
 }
@@ -131,13 +138,16 @@ export function freeRings(withBands: Pattern): FreeRing[] {
   // Under a belt (a waistband, an elastic: belt.ts), an edge is finished by it.
   for (const band of pattern.bands ?? []) for (const e of band.edges) sewn.add(sideKey(e.piece, e.edge));
   const seen = new Set<string>();
+  const doubled = new Set(pattern.pieces.filter((p) => isDoubled(p.zone)).map((p) => p.id));
   const out: FreeRing[] = [];
-  // A patch pocket's edges are not free: turned under and stitched on its piece (pocket.ts).
-  for (const piece of pattern.pieces.filter((p) => !p.patch))
+  // A patch pocket's edges are not free: turned under and stitched on its piece (pocket.ts); nor
+  // are those of a collar, its stand or a cuff: their two layers are sewn together and turned.
+  for (const piece of pattern.pieces.filter((p) => !p.patch && !doubled.has(p.id)))
     for (const edge of piece.edges) {
       const k = sideKey(piece.id, edge.id);
       if (edge.allowance === "none" || sewn.has(k) || seen.has(k)) continue;
-      const ring = beltRing(pattern, { piece: piece.id, edge: edge.id }) ?? [{ piece: piece.id, edge: edge.id }];
+      // The front edges go on round the collar, whose own are sewn to its other layer.
+      const ring = (beltRing(pattern, { piece: piece.id, edge: edge.id }) ?? [{ piece: piece.id, edge: edge.id }]).filter((r) => !doubled.has(r.piece));
       for (const r of ring) seen.add(sideKey(r.piece, r.edge));
       const keys = ring.map((r) => sideKey(r.piece, r.edge)).sort();
       out.push({ key: keys[0], edges: ring, length: ringLength(pattern, ring), name: ringName(pattern, ring), allowance: edge.allowance });
@@ -149,10 +159,11 @@ export function freeRings(withBands: Pattern): FreeRing[] {
  * What a ring is finished with when nothing is chosen — the allowance the pattern drafted it
  * with, so that the cutting line stays as it was: a hem where the pattern has a hem allowance;
  * a t-shirt's neckline, a rib band; any other free edge with a seam allowance (a neckline, a
- * waist without its waistband), a facing.
+ * waist without its waistband), a facing — but the slit of a sleeve, bound in a bias strip.
  */
 export function defaultFinish(pattern: Pattern, ring: FreeRing): FinishKind {
   if (ring.allowance === "hem") return "hem";
+  if (ring.name === "slit") return "bias";
   return ring.name === "neck" && pattern.kind === "tshirt" ? "rib" : "facing";
 }
 
@@ -188,6 +199,9 @@ export interface FinishPiece {
   piece: Piece;
   notes: string[];
 }
+
+/** Whether a finish's piece is the facing of a front's edge, which its buttons ask to be interfaced. */
+export const isFrontFacing = (id: string) => /^facing:[^:]*\/cf[+-]?:/.test(id);
 
 const rect = (w: number, h: number, allowance: EdgeAllowance): Edge[] => [
   { id: "bottom", pts: [[-w / 2, -h], [w / 2, -h]], allowance },
@@ -368,7 +382,7 @@ export function finishPieces(withBands: Pattern, finishes: readonly Finish[] | u
             piece: {
               id: `facing:${ring.key}:${id}:${r}`,
               // Along the piece in several places: numbered, left to right round it.
-              name: runs.length > 1 ? `${t.facing(name, piece.name)} ${r + 1}/${runs.length}` : t.facing(name, piece.name),
+              name: runs.length > 1 ? `${t.facing(name, term(piece.name))} ${r + 1}/${runs.length}` : t.facing(name, term(piece.name)),
               edges,
               grain: [[label[0] - d[0] * half, label[1] - d[1] * half], [label[0] + d[0] * half, label[1] + d[1] * half]],
               // A notch where each dart closes, to meet its seam.
@@ -377,7 +391,7 @@ export function finishPieces(withBands: Pattern, finishes: readonly Finish[] | u
               symmetric: false,
               label,
             },
-            notes: [t.facingNote],
+            notes: [ring.name === "front" ? t.frontNote : t.facingNote],
           });
         }
       }

@@ -3,7 +3,8 @@ import { shoulderScale, type TorsoFrame } from "../avatar/bodyMeasures";
 import { MeshSlicer } from "../geometry/slice";
 import { isFlat, isHood, isLeg } from "../pattern/free";
 import type { GarmentMesh } from "../pattern/mesh";
-import type { GarmentKind, Zone } from "../pattern/types";
+import { lapping } from "../sim/layers";
+import { isDoubled, type GarmentKind, type Zone } from "../pattern/types";
 
 type V3 = [number, number, number];
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -233,8 +234,91 @@ export function placeGarment(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFr
   const out = placeTShirt(mesh, shape, torso);
   // Trousers, drafted from the waist or drawn from the shoulder line (lib/pattern/free.ts).
   if (mesh.zones.some(isLeg) && indices) placeLegs(mesh, out, lowerBody(shape, indices, torso), kind === "trousers" ? torso.waistY : torso.hpsY);
+  placeCollar(mesh, out, torso);
+  placeCuffs(mesh, out, shape);
   placeBands(mesh, out);
   return out;
+}
+
+/** How far apart two layers of a garment that lap over each other start (m): a buttoned front, the ends of a stand or of a cuff. */
+const LAP = 0.008;
+
+/** The range of x of a piece (m). */
+function across(mesh: GarmentMesh, piece: number): [number, number] {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < mesh.piece.length; i++) if (mesh.piece[i] === piece) [lo, hi] = [Math.min(lo, mesh.rest[2 * i]), Math.max(hi, mesh.rest[2 * i])];
+  return [lo, hi];
+}
+
+/**
+ * Where a collar is put on: the height of the stand's neck edge from the shoulder line at the
+ * back and at the front (m), how far the collar stands off the stand it is turned down over, and
+ * the angle it leans out at (rad): it must start outside the fronts, which the seams draw in to
+ * the neck under it.
+ */
+const COLLAR = { back: 0.02, front: -0.015, off: 0.006, lean: 0.6 };
+
+/**
+ * A shirt's collar (lib/pattern/shirt.ts): the stand upright round the neck, from the middle of
+ * the back to its two ends at the front, and the collar already turned down outside it, leaning
+ * out. The crease between the two is their seam, which nothing holds flat.
+ */
+function placeCollar(mesh: GarmentMesh, out: Float32Array, torso: TorsoFrame) {
+  const stands = mesh.zones.flatMap((z, p) => (z === "collarStand" ? [p] : [])), collars = mesh.zones.flatMap((z, p) => (z === "collar" ? [p] : []));
+  const first = stands[0] ?? collars[0];
+  if (first === undefined) return;
+  const n = mesh.piece.length;
+  // The ring goes from the centre back to the centre front along the edge the two are sewn by: as long as the collar's.
+  let half = 0, height = 0;
+  for (let k = 0; k + 1 < mesh.seams.length; k += 2) {
+    const [a, b] = [mesh.seams[k], mesh.seams[k + 1]];
+    const [za, zb] = [mesh.zones[mesh.piece[a]], mesh.zones[mesh.piece[b]]];
+    if ((za === "collar" && zb === "collarStand") || (za === "collarStand" && zb === "collar")) half = Math.max(half, Math.abs(mesh.rest[2 * a]), Math.abs(mesh.rest[2 * b]));
+  }
+  if (!half) half = Math.max(...across(mesh, first).map(Math.abs));
+  for (let i = 0; i < n; i++) if (mesh.zones[mesh.piece[i]] === "collarStand" && Math.abs(mesh.rest[2 * i]) < half / 4) height = Math.max(height, mesh.rest[2 * i + 1]);
+  const ring = torsoWrap({ ...torso, halfWidth: torso.neckHalfWidth, halfDepth: torso.neckHalfDepth }, half / 2);
+  // A neck too thick for the collar: laid out all round it all the same, the seams draw it in.
+  const quarter = Math.max(half / 2, quarterPerimeter(ring.rx, ring.rz)), round = (2 * quarter) / half;
+  // Angle from the back, by the length from the centre back; past the centre front, on along the ring.
+  const angle = (s: number) => {
+    const l = Math.abs(s) * round, a = l <= quarter ? ring.angleAt(l) : Math.PI - ring.angleAt(2 * quarter - l);
+    return Math.sign(s) * a;
+  };
+  const { ends } = lapping(mesh);
+  for (let i = 0; i < n; i++) {
+    const p = mesh.piece[i], zone = mesh.zones[p];
+    if (zone !== "collarStand" && zone !== "collar") continue;
+    const x = mesh.rest[2 * i], y = mesh.rest[2 * i + 1];
+    // The end that laps over starts outside the other.
+    const lap = ((ends.get(p) ?? 0) * (x / half) * LAP) / 2;
+    const off = zone === "collar" ? COLLAR.off - y * Math.sin(COLLAR.lean) : lap;
+    // Leaning out, the collar goes round a wider ring: as long as it is, it turns less.
+    const mean = (ring.rx + ring.rz) / 2;
+    const a = angle((x * mean) / (mean + off));
+    const base = torso.hpsY + COLLAR.back + ((COLLAR.front - COLLAR.back) * (1 - Math.cos(a))) / 2;
+    out[3 * i] = (ring.rx + off) * Math.sin(a);
+    out[3 * i + 1] = base + (zone === "collar" ? height + y * Math.cos(COLLAR.lean) : y);
+    out[3 * i + 2] = torso.neckCenterZ - (ring.rz + off) * Math.cos(a);
+  }
+}
+
+/** Cuffs (lib/pattern/shirt.ts): a tube round the forearm just under the sleeve, open where the cuff buttons. */
+function placeCuffs(mesh: GarmentMesh, out: Float32Array, shape: BodyShape) {
+  const small = shoulderScale(shape.joints);
+  const { ends } = lapping(mesh);
+  mesh.zones.forEach((zone, p) => {
+    if (zone !== "cuffL" && zone !== "cuffR") return;
+    const arm = armPath(shape, zone === "cuffL" ? "L" : "R");
+    const [lo, hi] = across(mesh, p), radius = (hi - lo) / (2 * Math.PI), middle = (lo + hi) / 2;
+    for (let i = 0; i < mesh.piece.length; i++) {
+      if (mesh.piece[i] !== p) continue;
+      const x = mesh.rest[2 * i], r = radius + ((ends.get(p) ?? 0) * ((x - middle) / (hi - lo)) * LAP);
+      const { center, up, fwd } = arm(-0.03 * small - mesh.rest[2 * i + 1]);
+      const c = Math.cos(x / radius) * r, sn = Math.sin(x / radius) * r;
+      for (let a = 0; a < 3; a++) out[3 * i + a] = center[a] + up[a] * c + fwd[a] * sn;
+    }
+  });
 }
 
 /**
@@ -318,13 +402,14 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
   );
   const wrap = torsoWrap(torso, panelHalfWidth);
   const top = torso.hpsY + 0.02;
+  const { over } = lapping(mesh);
 
   const arms = { armL: armPath(shape, "L"), armR: armPath(shape, "R") };
   // A dropped shoulder (an oversized t-shirt: lib/pattern/tshirt.ts dropShoulder) runs past
   // the shoulder point, where a set-in sleeve's cap starts, 5 cm outside the shoulder joint
   // (bodyMeasures.ts shoulderWidth): the sleeve starts as much further down the arm.
   let shoulderX = 0;
-  for (const e of mesh.edges) if (e.piece === "front" && e.edge === "shoulder+") for (const v of e.vertices) shoulderX = Math.max(shoulderX, Math.abs(r[2 * v]));
+  for (const e of mesh.edges) if ((e.piece === "front" || e.piece === "front+") && e.edge === "shoulder+") for (const v of e.vertices) shoulderX = Math.max(shoulderX, Math.abs(r[2 * v]));
   // A child's shoulder point is nearer its joint, its sleeve cap shorter (bodyMeasures.ts shoulderScale).
   const small = shoulderScale(shape.joints);
   const sleeveStart = Math.max(0, shoulderX - (Math.abs(shape.joints["upperarm01.L"][0]) + 0.05 * small));
@@ -338,10 +423,10 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
     const x = r[2 * i], y = r[2 * i + 1];
     const o = 3 * i;
     if (zone === "front" || zone === "back") {
-      const theta = wrap.angleAt(x);
-      out[o] = wrap.rx * Math.sin(theta);
+      const theta = wrap.angleAt(x), lap = over.has(mesh.piece[i]) ? LAP : 0;
+      out[o] = (wrap.rx + lap) * Math.sin(theta);
       out[o + 1] = top + y;
-      out[o + 2] = torso.centerZ + (zone === "front" ? 1 : -1) * wrap.rz * Math.cos(theta);
+      out[o + 2] = torso.centerZ + (zone === "front" ? 1 : -1) * (wrap.rz + lap) * Math.cos(theta);
     } else if (isHood(zone)) {
       out[o] = zone === "hoodL" ? hoodX : -hoodX;
       out[o + 1] = hoodY + y;
@@ -350,6 +435,8 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
       out[o] = x;
       out[o + 1] = laid!;
       out[o + 2] = torso.neckCenterZ + (zone === "capeBack" ? y : -y);
+    } else if (isDoubled(zone)) {
+      // A collar, a cuff: placeCollar, placeCuffs.
     } else if (isLeg(zone)) {
       // Trousers: placeLegs, once every piece is placed.
     } else {

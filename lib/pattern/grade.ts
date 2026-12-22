@@ -1,6 +1,6 @@
 import type { GarmentParams, ParamSpec } from "./garments";
 import type { P2 } from "./curves";
-import type { BodyMeasures, Pattern, PatternEdits } from "./types";
+import type { BodyMeasures, Clasp, Pattern, PatternEdits, PiecePoint, Pocket } from "./types";
 
 /**
  * Grading for a body smaller than an adult's — a child, a baby (lib/avatar/growth.ts).
@@ -58,6 +58,20 @@ export function graded(draft: (m: BodyMeasures, p: GarmentParams, e: PatternEdit
     const edits = Object.fromEntries(Object.entries(e).map(([key, d]) => [key, sp(d, 1 / k)]));
     return scalePattern(draft(scaleMeasures(m, 1 / k), p, edits), k);
   };
+}
+
+/** The pockets a garment comes with, as they are on a small body: where they lie and their size follow the pattern. */
+export function gradedPockets(pockets: readonly Pocket[], m: BodyMeasures): readonly Pocket[] {
+  const k = gradeOf(m);
+  return k < 1 ? pockets.map((p) => ({ ...p, at: sp(p.at, k), width: p.width * k, height: p.height * k })) : pockets;
+}
+
+/** The closures it comes with, likewise: how far in from the edge they are put. The buttons keep their size. */
+export function gradedClasps(clasps: readonly Clasp[], m: BodyMeasures): readonly Clasp[] {
+  const k = gradeOf(m);
+  if (!(k < 1)) return clasps;
+  const point = (p: PiecePoint): PiecePoint => ({ ...p, offset: sp(p.offset, k) });
+  return clasps.map((c) => ({ ...c, a: point(c.a), b: point(c.b), ...(c.row && { row: { ...c.row, to: { a: point(c.row.to.a), b: point(c.row.to.b) } } }) }));
 }
 
 /** Whether a setting is a length of the pattern, graded with it (cm: no unit of its own). */

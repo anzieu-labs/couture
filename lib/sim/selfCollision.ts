@@ -1,3 +1,5 @@
+import type { Layers } from "./layers";
+
 /**
  * Cloth self-collisions: vertex ↔ triangle and edge ↔ edge proximity, spatial
  * hashing, plus the untangling of crossed regions (lib/sim/untangle.ts).
@@ -73,6 +75,8 @@ export interface SelfCollisionModel {
   buckets: number;
   /** Seam-merged vertex id ("canonical") of each vertex. */
   canon: Uint32Array;
+  /** Which cloth goes over which, where a garment is made to lie over itself (layers.ts); null: nowhere. */
+  layers: Layers | null;
   /** Mesh edges, 2 vertices each. */
   edges: Uint32Array;
   /** Edges at each vertex (CSR): entries vertexEdgeStart[v] .. vertexEdgeStart[v + 1] of vertexEdges, each 2 × edge + end (0 or 1). */
@@ -86,6 +90,10 @@ const SELF_CLEARANCE = 0.002;
 const SELF_CATCH = 0.005;
 /** Simulated time between two global intersection analyses (untangle.ts), s. */
 export const UNTANGLE_INTERVAL = 0.2;
+/** Labels from this one up, among the regions of a tangle, are the layers' (layers.ts): this plus the rank. */
+export const LAYER = 1000;
+/** Least cosine between the way a layer faces and the way from one element to the other for one to be over the other. */
+export const LAYER_FACING = 0.3;
 /** Barycentric margin of the "near another layer" test (enables edge ↔ edge). */
 export const NEAR_MARGIN = 0.5;
 /** Most cells covered by a grown box, per axis. */
@@ -173,6 +181,7 @@ export function buildSelfCollision(
     listEdgeCell: (maxEdge + 2 * listEdgeGrow) / (SELF_CELLS_PER_AXIS - 1),
     buckets,
     canon,
+    layers: null,
     edges,
     vertexEdgeStart,
     vertexEdges,
@@ -247,7 +256,9 @@ export class PrimitiveHash {
 /**
  * Side (±1) a vertex / edge must keep, along direction n, from a facing
  * element: the snapshot's, unless they lie in different regions of a tangle —
- * then the side the tangled one's correction direction (fix) points to.
+ * then the side the tangled one's correction direction (fix) points to —, or one goes over the
+ * other (a label from LAYER up: layers.ts) — then the side the one that goes over faces, unless
+ * the two are side by side rather than one over the other.
  */
 export function pairSide(
   labelA: number, fixA: ArrayLike<number>, oa: number,
@@ -255,6 +266,10 @@ export function pairSide(
   nx: number, ny: number, nz: number, snapshotSide: number,
 ): number {
   if (labelA === labelB) return snapshotSide;
+  if (labelA >= LAYER || labelB >= LAYER) {
+    const o = labelA > labelB ? fixA[oa] * nx + fixA[oa + 1] * ny + fixA[oa + 2] * nz : -(fixB[ob] * nx + fixB[ob + 1] * ny + fixB[ob + 2] * nz);
+    return o > LAYER_FACING ? 1 : o < -LAYER_FACING ? -1 : snapshotSide;
+  }
   const d = labelA !== 0
     ? fixA[oa] * nx + fixA[oa + 1] * ny + fixA[oa + 2] * nz
     : -(fixB[ob] * nx + fixB[ob + 1] * ny + fixB[ob + 2] * nz);

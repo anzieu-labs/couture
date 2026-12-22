@@ -103,11 +103,13 @@ export function twinPiece(pattern: Pattern, piece: PieceId): Piece | null {
 export function twinPoint(pattern: Pattern, point: PiecePoint): PiecePoint | null {
   const twin = twinPiece(pattern, point.piece);
   const own = pattern.pieces.find((p) => p.id === point.piece)?.edges.find((e) => e.id === point.edge);
-  const other = twin?.edges.find((e) => e.id === point.edge);
+  // A shirt's fronts name their edges by their side: "cf+" is the other's "cf-".
+  const across = point.edge.replace(/[+-]$/, (s) => (s === "+" ? "-" : "+"));
+  const other = twin?.edges.find((e) => e.id === point.edge) ?? twin?.edges.find((e) => e.id === across);
   if (!twin || !own || !other) return null;
   const a = own.pts[0], b = other.pts[0];
   const same = Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
-  return same ? { ...point, piece: twin.id } : { piece: twin.id, edge: point.edge, t: 1 - point.t, offset: [-point.offset[0], point.offset[1]] };
+  return same ? { ...point, piece: twin.id, edge: other.id } : { piece: twin.id, edge: other.id, t: 1 - point.t, offset: [-point.offset[0], point.offset[1]] };
 }
 
 /**

@@ -20,6 +20,9 @@ const TERMS: Record<string, { en: string; es: string; de: string }> = {
   Débardeur: { en: "Tank top", es: "Camiseta de tirantes", de: "Tanktop" },
   "Robe t-shirt": { en: "T-shirt dress", es: "Vestido camiseta", de: "T-Shirt-Kleid" },
   Robe: { en: "Dress", es: "Vestido", de: "Kleid" },
+  Chemise: { en: "Shirt", es: "Camisa", de: "Hemd" },
+  "Veste de travail": { en: "Work jacket", es: "Chaqueta de trabajo", de: "Arbeitsjacke" },
+  Veste: { en: "Jacket", es: "Chaqueta", de: "Jacke" },
   "Cape à capuche": { en: "Hooded cape", es: "Capa con capucha", de: "Cape mit Kapuze" },
   Cape: { en: "Cape", es: "Capa", de: "Cape" },
   Pèlerine: { en: "Capelet", es: "Esclavina", de: "Kurzcape" },
@@ -63,7 +66,6 @@ const TERMS: Record<string, { en: string; es: string; de: string }> = {
   "Longueur de dos": { en: "Back length", es: "Largo de espalda", de: "Rückenlänge" },
   "Tour de cou": { en: "Neck girth", es: "Contorno de cuello", de: "Halsumfang" },
   "Longueur du bandeau": { en: "Band length", es: "Largo de la banda", de: "Bandlänge" },
-  Veste: { en: "Jacket", es: "Chaqueta", de: "Jacke" },
   "Patron libre": { en: "Free pattern", es: "Patrón libre", de: "Freies Schnittmuster" },
   Homme: { en: "Men", es: "Hombre", de: "Herren" },
   Femme: { en: "Women", es: "Mujer", de: "Damen" },
@@ -74,6 +76,13 @@ const TERMS: Record<string, { en: string; es: string; de: string }> = {
   Devant: { en: "Front", es: "Delantero", de: "Vorderteil" },
   Dos: { en: "Back", es: "Espalda", de: "Zurück" },
   Manche: { en: "Sleeve", es: "Manga", de: "Ärmel" },
+  Empiècement: { en: "Yoke", es: "Canesú", de: "Passe" },
+  Poignet: { en: "Cuff", es: "Puño", de: "Manschette" },
+  "Poignet gauche": { en: "Left cuff", es: "Puño izquierdo", de: "Manschette links" },
+  "Poignet droit": { en: "Right cuff", es: "Puño derecho", de: "Manschette rechts" },
+  "Pied de col": { en: "Collar stand", es: "Pie de cuello", de: "Kragensteg" },
+  Col: { en: "Collar", es: "Cuello", de: "Kragen" },
+  "Col rabattu": { en: "Turn-down collar", es: "Cuello vuelto", de: "Umlegekragen" },
   Capuche: { en: "Hood", es: "Capucha", de: "Kapuze" },
   "Capuche gauche": { en: "Left hood", es: "Capucha izquierda", de: "Kapuze links" },
   "Capuche droite": { en: "Right hood", es: "Capucha derecha", de: "Kapuze rechts" },
@@ -158,12 +167,19 @@ const TERMS: Record<string, { en: string; es: string; de: string }> = {
   "Aisance hanches": { en: "Hip ease", es: "Holgura de cadera", de: "Bewegungszugabe Hüfte" },
   "Aisance manche": { en: "Sleeve ease", es: "Holgura de manga", de: "Mehrweite der Armkugel" },
   "Aisance d'encolure": { en: "Neck ease", es: "Holgura del escote", de: "Bewegungszugabe Hals" },
+  "Pointe du col": { en: "Collar point", es: "Punta del cuello", de: "Kragenspitze" },
+  "Milieu dos du col": { en: "Collar centre back", es: "Centro trasero del cuello", de: "Hintere Kragenmitte" },
+  "Aisance de col": { en: "Collar ease", es: "Holgura del cuello", de: "Halsweitenzugabe" },
+  "Hauteur du col (dos)": { en: "Collar height (back)", es: "Alto del cuello (espalda)", de: "Kragenhöhe (hinten)" },
+  "Pointes du col": { en: "Collar points", es: "Puntas del cuello", de: "Kragenspitzen" },
   "Aisance de fourche": { en: "Crotch ease", es: "Holgura del tiro", de: "Bewegungszugabe Schritt" },
   "Cintrage à la taille (par côté)": { en: "Waist shaping (per side)", es: "Entallado en la cintura (por lado)", de: "Taillierung (pro Seite)" },
   "Profondeur du V": { en: "V depth", es: "Profundidad del pico", de: "Tiefe des V" },
   "Épaule tombante": { en: "Dropped shoulder", es: "Hombro caído", de: "Überschnittene Schulter" },
   "Encolure (abaissée de)": { en: "Neckline (lowered by)", es: "Escote (bajado)", de: "Ausschnitt (vertieft um)" },
   "Emmanchure (abaissée de)": { en: "Armhole (lowered by)", es: "Sisa (bajada)", de: "Armloch (vertieft um)" },
+  "Tour de poignet": { en: "Cuff girth", es: "Contorno de puño", de: "Manschettenweite" },
+  "Tour de col": { en: "Collar girth", es: "Contorno de cuello", de: "Kragenweite" },
   "Longueur de manche": { en: "Sleeve length", es: "Largo de manga", de: "Ärmellänge" },
   "Largeur de bretelle": { en: "Strap width", es: "Ancho del tirante", de: "Trägerbreite" },
   "Évasement (par côté)": { en: "Flare (per side)", es: "Vuelo (por lado)", de: "Ausstellung (pro Seite)" },
@@ -216,11 +232,10 @@ const TERMS: Record<string, { en: string; es: string; de: string }> = {
 };
 
 /**
- * A word of patterns in the language of the page: a name of the catalogue looked up as it is,
- * else the same with a number after it ("Manche 2"), else as it is.
+ * A word of patterns in a given language: a name of the catalogue looked up as it is, else the
+ * same with a number after it ("Manche 2"), else as it is.
  */
-export function term(french: string): string {
-  const language = currentLanguage();
+export function termIn(french: string, language: "fr" | "en" | "es" | "de"): string {
   if (language === "fr" || !french) return french;
   const found = TERMS[french];
   if (found) return found[language];
@@ -229,8 +244,8 @@ export function term(french: string): string {
   return french;
 }
 
+/** The same in the language of the page. */
+export const term = (french: string): string => termIn(french, currentLanguage());
+
 /** Whether the table has the word (as it is): what else may be looked up elsewhere. */
 export const hasTerm = (french: string) => Object.hasOwn(TERMS, french);
-
-/** A word of patterns in a given language (the catalogue, translated once). */
-export const termIn = (french: string, language: "fr" | "en" | "es" | "de"): string => (language === "fr" ? french : (TERMS[french]?.[language] ?? french));

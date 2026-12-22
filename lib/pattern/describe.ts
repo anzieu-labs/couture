@@ -52,7 +52,7 @@ export interface Sketch {
 /** How long a description may be (characters): a garment, not a text to answer. */
 export const DESCRIPTION_MAX = 600;
 
-export const ZONE_IDS = ["front", "back", "armL", "armR", "hoodL", "hoodR", "capeFront", "capeBack", "legFrontL", "legFrontR", "legBackL", "legBackR"] as const satisfies readonly HumanZone[];
+export const ZONE_IDS = ["front", "back", "armL", "armR", "hoodL", "hoodR", "capeFront", "capeBack", "legFrontL", "legFrontR", "legBackL", "legBackR", "collarStand", "collar", "cuffL", "cuffR"] as const satisfies readonly HumanZone[];
 /** Sewn edges may differ by this much of their length (a sleeve cap's ease) before the pattern is said not to fit. */
 const SEAM_FIT = 0.1;
 /** How far from a parabola (cm) a draft's curve may be to be told by its middle point alone. */
@@ -111,12 +111,15 @@ const area = (pts: P2[]) => pts.reduce((s, a, i) => s + a[0] * pts[(i + 1) % pts
  * so the ends that meet are those at the same height — or, for edges that lie flat (a
  * shoulder, a waist), on the same side. A hood's neck edge on a neckline is drawn in another
  * frame (from the face to the nape): its end nearer the face goes to the middle of the front,
- * its end nearer the nape to the middle of the back.
+ * its end nearer the nape to the middle of the back. A collar's edge likewise, drawn the other
+ * way: from the nape (x = 0) to the front.
  */
 function seamDirection(a: [P2, P2], b: [P2, P2], zoneA: Zone, zoneB: Zone): boolean {
-  if (isHood(zoneA) !== isHood(zoneB)) {
-    const [hood, trunk, zone] = isHood(zoneA) ? [a, b, zoneB] : [b, a, zoneA];
-    const faceFirst = Math.abs(hood[0][0]) < Math.abs(hood[1][0]);
+  const isCollar = (z: Zone) => z === "collarStand" || z === "collar";
+  const onNeck = (z: Zone) => isHood(z) || isCollar(z);
+  if (onNeck(zoneA) !== onNeck(zoneB)) {
+    const [hood, trunk, zone] = onNeck(zoneA) ? [a, b, zoneB] : [b, a, zoneA];
+    const faceFirst = Math.abs(hood[0][0]) < Math.abs(hood[1][0]) !== isCollar(onNeck(zoneA) ? zoneA : zoneB);
     const middleFirst = Math.abs(trunk[0][0]) < Math.abs(trunk[1][0]);
     return zone === "back" || zone === "capeBack" ? faceFirst === middleFirst : faceFirst !== middleFirst;
   }
@@ -222,6 +225,8 @@ export function readSketch(sketch: Sketch, m: BodyMeasures): SketchReading {
   issues.push(...outlines.map((i) => i.message));
   const lengthOf = (side: { piece: string; edge: string }) => polylineLength(pattern.pieces.find((p) => p.id === side.piece)!.edges.find((e) => e.id === side.edge)!.pts);
   for (const s of seams) {
+    // A sleeve is gathered into its cuff.
+    if ([s.a, s.b].some((side) => /^cuff[LR]$/.test(pieces.find((p) => p.id === side.piece)?.zone ?? ""))) continue;
     const la = lengthOf(s.a), lb = lengthOf(s.b);
     if (Math.abs(la - lb) > SEAM_FIT * Math.max(la, lb))
       issues.push(`Couture ${s.a.piece}/${s.a.edge} ↔ ${s.b.piece}/${s.b.edge} : ${la.toFixed(1)} cm contre ${lb.toFixed(1)} cm — deux bords cousus doivent avoir la même longueur.`);
@@ -344,6 +349,9 @@ A piece is drawn where it is worn. Its "zone" says on what part of the body, and
 - "hoodL" (on the x > 0 side) and "hoodR": the two halves of a hood, standing on either side of the head. x runs from the face opening (x = 0) towards the back of the head (only its distance from x = 0 counts: a half may be drawn mirrored), y runs up and y = 0 is the shoulder line — the top of the head is at y = ${cm(m.headHeight)}, and the head is ${cm(m.headDepth)} deep.
 - "capeFront" and "capeBack": the pieces of a cape, laid flat on the shoulders round the neck, as a cape is cut — sectors of a ring. The origin is the neck's axis, x runs across the body, and the piece is drawn below the x axis (y < 0): on a "capeBack" piece that is towards the back, on a "capeFront" piece towards the front. The neckline is the inner arc, the hem the outer one, and the cape's length is the difference of their radii. The shoulder line is the x axis, where the back and the fronts are sewn together.
 - "legFrontL", "legBackL" (the leg on the x > 0 side, the wearer's left) and "legFrontR", "legBackR": the four quarters of a pair of trousers (shorts, culottes, a jumpsuit's legs) — the front and the back of each leg. Drawn in the same frame as "front" and "back" (x across from the middle of the body, seen from the front; y = 0 the shoulder line), from the waist down: above the crotch (y = -${cm(m.hpsToWaist + m.waistToCrotch)}) a quarter is wrapped round the hips, from the centre line (x = 0) to the side, as a skirt's half is; below it, round its own leg, from the inside of the leg to the outside. Its crotch edge goes down the centre line and then curves out past it (x < 0 on the left leg) to the crotch point — a sixteenth of the hips on the front, a ninth on the back, which is a little lower —, and is sewn to the same edge of the other leg's quarter; the inside-leg edge ("inseam") goes from the crotch point down to the hem and is sewn to the other quarter of the same leg, as the sides are. The right leg's quarters are the mirror images of the left's: the same points with x negated, listed in the reverse order (so that the outline stays counter-clockwise), the edges likewise — as in the example below.
+- "collarStand" and "collar": the band that stands round the neck, sewn to the neckline, and the collar turned down over it, sewn to its top. x runs round the neck from the centre back (x = 0) to the front, x > 0 on the wearer's left; y runs up. The stand's lower edges go to the neckline; the collar's upper edges ("neck") go to the stand's top, and it is drawn below them (y < 0).
+- "cuffL" (the arm on the x > 0 side) and "cuffR": a buttoned cuff round that wrist, sewn under its sleeve and drawn in the sleeve's frame.
+These last four are kept as they are when the garment to change has them; do not draw them on a garment that has none.
 A skirt or a dress covers the legs as one tube; trousers part under the crotch.
 
 A seam joins two edges of about the same length (within 5 %): {"a": {"piece", "edge"}, "b": {"piece", "edge"}}. Which way the two edges are sewn is worked out for you from where they are drawn. An edge is sewn at most once; an edge in no seam is a free edge (a hem, a neckline).

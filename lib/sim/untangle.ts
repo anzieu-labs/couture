@@ -1,4 +1,5 @@
-import { PrimitiveHash, type SelfCollisionModel } from "./selfCollision";
+import type { Layers } from "./layers";
+import { LAYER, PrimitiveHash, type SelfCollisionModel } from "./selfCollision";
 
 /**
  * Global intersection analysis (after Baraff, Witkin & Kass 2003, "Untangling
@@ -21,6 +22,9 @@ import { PrimitiveHash, type SelfCollisionModel } from "./selfCollision";
  * nothing to turn over: the end points of the cut edges and the crossed
  * triangle are released instead (w = FREE) — no side is enforced on them until
  * the next analysis, and the fabric's own elasticity untangles them.
+ *
+ * Where one layer is known to go over another (layers.ts), there is nothing to find out: the one
+ * that goes over always carries the label of its rank and the way it faces, away from the body.
  */
 
 /** Label of the vertices released from side enforcement (open contours). */
@@ -43,8 +47,37 @@ const MAX_REGIONS = 24;
 const MAX_TANGLED = 0.05;
 
 export function findTangles(pos: Float32Array, triangles: Uint32Array, self: SelfCollisionModel, out?: Float32Array): Float32Array {
+  const result = findRegions(pos, triangles, self, out);
+  if (self.layers) labelLayers(pos, triangles, self.layers, result);
+  return result;
+}
+
+/** Labels the vertices that go over another layer, with the way they face: their normal, away from the body. */
+function labelLayers(pos: Float32Array, triangles: Uint32Array, { rank, outward }: Layers, result: Float32Array) {
+  for (let i = 0; i < rank.length; i++) if (rank[i]) result.fill(0, 4 * i, 4 * i + 4);
+  for (let t = 0; t < triangles.length; t += 3) {
+    const i = triangles[t], j = triangles[t + 1], k = triangles[t + 2];
+    if (!rank[i] && !rank[j] && !rank[k]) continue;
+    const ux = pos[3 * j] - pos[3 * i], uy = pos[3 * j + 1] - pos[3 * i + 1], uz = pos[3 * j + 2] - pos[3 * i + 2];
+    const vx = pos[3 * k] - pos[3 * i], vy = pos[3 * k + 1] - pos[3 * i + 1], vz = pos[3 * k + 2] - pos[3 * i + 2];
+    const s = outward[i], nx = s * (uy * vz - uz * vy), ny = s * (uz * vx - ux * vz), nz = s * (ux * vy - uy * vx);
+    for (const v of [i, j, k]) {
+      if (!rank[v]) continue;
+      result[4 * v] += nx; result[4 * v + 1] += ny; result[4 * v + 2] += nz;
+    }
+  }
+  for (let i = 0; i < rank.length; i++) {
+    if (!rank[i]) continue;
+    const l = Math.hypot(result[4 * i], result[4 * i + 1], result[4 * i + 2]) || 1;
+    for (let a = 0; a < 3; a++) result[4 * i + a] /= l;
+    result[4 * i + 3] = LAYER + rank[i];
+  }
+}
+
+function findRegions(pos: Float32Array, triangles: Uint32Array, self: SelfCollisionModel, out?: Float32Array): Float32Array {
   const n = pos.length / 3;
   const { edges: E, canon } = self;
+  const rank = self.layers?.rank;
   const result = out ?? new Float32Array(4 * n);
   result.fill(0);
 
@@ -73,6 +106,8 @@ export function findTangles(pos: Float32Array, triangles: Uint32Array, self: Sel
             const i0 = triangles[3 * t], i1 = triangles[3 * t + 1], i2 = triangles[3 * t + 2];
             const c0 = canon[i0], c1 = canon[i1], c2 = canon[i2];
             if (c0 === ca || c1 === ca || c2 === ca || c0 === cb || c1 === cb || c2 === cb) continue;
+            // One is known to go over the other: labelLayers.
+            if (rank && Math.max(rank[a], rank[b]) !== Math.max(rank[i0], rank[i1], rank[i2])) continue;
             const ox = P(i0, 0), oy = P(i0, 1), oz = P(i0, 2);
             const e1x = P(i1, 0) - ox, e1y = P(i1, 1) - oy, e1z = P(i1, 2) - oz;
             const e2x = P(i2, 0) - ox, e2y = P(i2, 1) - oy, e2z = P(i2, 2) - oz;
