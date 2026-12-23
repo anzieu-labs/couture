@@ -36,7 +36,7 @@ import {
 } from "./shaders";
 
 const UNIFORM_SLOT = 256; // minUniformBufferOffsetAlignment
-const SUBSTEP_SIZE = 48;
+const SUBSTEP_SIZE = 64;
 const GRAB_SIZE = 32;
 const STUFF_SIZE = 48;
 
@@ -482,6 +482,7 @@ export class GpuClothSolver {
         new Float32Array(slot, UNIFORM_SLOT * s + 28, 3).set([st.lastK, Math.exp(-Math.max(st.damping, 2 * home) * h), Math.min(st.speedCap * h, 1e9)]);
         new Uint32Array(slot, UNIFORM_SLOT * s + 40, 1)[0] = isWorn(p, this.time + s * h) ? 1 : 0;
         new Float32Array(slot, UNIFORM_SLOT * s + 44, 1)[0] = !this.bound || !this.recalled ? 0 : this.tethered ? -((TETHER.spring * h) ** 2) : (home * h) ** 2;
+        new Uint32Array(slot, UNIFORM_SLOT * s + 48, 1)[0] = this.bound && this.recalled && !this.tethered ? 1 : 0;
         if (stuffing && filling) {
           new Float32Array(filling, UNIFORM_SLOT * s, 4).set([...stuffing.origin, st.filled * stuffing.volume]);
           new Uint32Array(filling, UNIFORM_SLOT * s + 16, 1)[0] = s;

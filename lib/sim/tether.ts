@@ -26,7 +26,9 @@ import type { ClothModel, ClothParams } from "./model";
  * garment goes all the way back to it, over `back` seconds, before the whole simulation takes
  * over: untangling does not undo what a run leaves (a cape without any of this: 15 000 crossings
  * running, 2 500 for good afterwards, in a ball round each hand, which the self-collisions held
- * there). Each vertex follows the bones of the body nearest to it, the limbs' only as far as it
+ * there). It is hauled no harder than `haul` metres away (3 g at the most): pulled for its whole
+ * way, the front of a cape went through the fingers of a raised hand. The feet let it by
+ * meanwhile (posedBody.ts FOOT_HEIGHT). Each vertex follows the bones of the body nearest to it, the limbs' only as far as it
  * lies close to them (`close` to `far`, m) — what hangs further off follows the trunk, else a
  * cape or a skirt is torn between an arm and a leg —, evened out along the cloth (`even` rounds
  * over its edges).
@@ -48,7 +50,8 @@ export const TETHER = {
   hang: 3,
   spring: 25,
   give: 0.025,
-  back: 1,
+  back: 1.3,
+  haul: 0.05,
   close: 0.02,
   far: 0.05,
   loose: 0.6,

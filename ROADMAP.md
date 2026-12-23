@@ -977,10 +977,14 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   **Cape emmêlée en passant de la course à la marche** (2026-12-23) : sans auto-collision, la
   course roulait la cape en boule, et le démêlage ne la défaisait pas ensuite. Un vêtement ample
   (cape, pèlerine) est maintenant rappelé pendant la course vers son tombé au repos, puis y
-  revient en douceur en 1 s à la fin ; les attaches sont posées avant le premier mouvement. Le
+  revient en douceur en 1,3 s à la fin ; les attaches sont posées avant le premier mouvement. Le
   test des avant-bras et des tibias ne repousse plus le tissu posé près du coude ou du genou
-  (`SAME_PLACE`). *Reste* : après une course, le tissu s'accroche encore aux mains, et parfois
-  aux orteils ; aucun banc ne joue la course puis la marche.
+  (`SAME_PLACE`). Les mains ne retiennent plus le tissu une fois la course finie (l'adhérence
+  des impacts ne sert que pendant la course), le rappel est plafonné (`haul`) pour qu'une main
+  levée ne perce pas la cape, et les pieds laissent passer le tissu pendant le retour, ce qui
+  libère les orteils pris dans un coin. Sur le GPU réel, 16 courses suivies d'une marche : rien
+  à travers la cape en marchant. *Reste* : un tibia traverse parfois brièvement pendant la
+  course ; aucun banc ne joue la course puis la marche.
 - [ ] **Pistes d'optimisation (littérature)** :
   - ~~reconstruire le hachage une fois par image au lieu de chaque passe, avec une marge~~ : fait
     (« Performance », point 5). *Reste* : ne refaire la détection que quand assez de sommets

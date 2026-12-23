@@ -6,7 +6,7 @@
 
 import { BELT, CLASP, LATE, PLINTH } from "../model";
 import { COLLAR, TRUNK } from "../layers";
-import { IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE, SAME_PLACE } from "../posedBody";
+import { IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "../posedBody";
 import { LAYER, LAYER_FACING, LAYER_OVER, TRUNK_FACING, UNTANGLE_STEP, NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
 import { TETHER } from "../tether";
 
@@ -18,8 +18,9 @@ struct Frame { h: f32, pad0: f32, friction: f32, offset: f32, halfThickness: f32
 // seamsFree: the seams may cross the body (model.ts SEAMS_FREE); damp: velocity kept over the substep;
 // maxStep: the furthest a point goes in it (m; substepState's speedCap);
 // worn: the garment is on (model.ts isWorn); back: share of the way to its drape it is taken, after a run (tether.ts backSpring); negative: in motion mode;
+// slides: the cloth does not stick to what hits it (posedBody.ts);
 // lastK: sewK for the seams sewn last (model.ts LATE); posed: the body is animated; bones: first vec4 of this substep's bone transforms.
-struct Substep { gravity: f32, sewK: f32, seamsFree: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, lastK: f32, damp: f32, maxStep: f32, worn: u32, back: f32 }
+struct Substep { gravity: f32, sewK: f32, seamsFree: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, lastK: f32, damp: f32, maxStep: f32, worn: u32, back: f32, slides: u32 }
 struct Range { start: u32, count: u32, pad0: u32, pad1: u32 }
 
 fn getP(i: u32) -> vec3f { return vec3f(pos[3u * i], pos[3u * i + 1u], pos[3u * i + 2u]); }
@@ -432,8 +433,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       place = applyAffine(a, place);
     }
     let way = place - getP(i);
-    // Running: a spring, that pulls no harder than TETHER.give away.
-    addP(i, way * select(substep.back, -substep.back * min(1.0, ${TETHER.give} / max(length(way), 1e-6)), substep.back < 0.0));
+    // A spring that pulls no harder than TETHER.give away while running, TETHER.haul afterwards.
+    addP(i, way * abs(substep.back) * min(1.0, select(${TETHER.haul}, ${TETHER.give}, substep.back < 0.0) / max(length(way), 1e-6)));
     if (substep.back > 0.0) { return; }
   }
   var anchor = bound.xyz;
@@ -511,6 +512,11 @@ fn toSegment2(p: vec3f, a: vec3f, b: vec3f) -> f32 {
   return dot(d, d);
 }
 
+// Taken back to its drape, the cloth goes through the feet (posedBody.ts FOOT_HEIGHT).
+fn letsBy(l: u32) -> bool {
+  return substep.back > 0.0 && max(limbs[2u * l].y, limbs[2u * l + 1u].y) < grid.floor + ${FOOT_HEIGHT};
+}
+
 // Body contacts, in rest space when the body is animated: restPos holds the
 // rest-space position of the previous substep, so friction acts on the motion
 // relative to the skin.
@@ -535,7 +541,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   // Seam vertices may cross the body while the seams are being closed.
   let free = substep.seamsFree != 0u && onSeam[i] != 0u;
-  let d = select(sampleSdf(q), 1e9, !consistent || free);
+  var through = false;
+  if (posed && substep.back > 0.0) {
+    for (var l = 0u; l < arrayLength(&limbs) / 2u; l++) {
+      let capsule = limbs[2u * l];
+      if (letsBy(l) && toSegment2(q, capsule.xyz, limbs[2u * l + 1u].xyz) <= capsule.w * capsule.w) { through = true; }
+    }
+  }
+  let d = select(sampleSdf(q), 1e9, !consistent || free || through);
   // Impact: cloth moving fast relative to the skin of a limb (posedBody.ts) — 0: none, 1: full.
   // The skin offset then grows with that speed.
   let rel = distance(q, r);
@@ -572,6 +585,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     var hit = vec3f(0.0);
     var hitA: Affine;
     for (var l = 0u; l < arrayLength(&limbs) / 2u; l++) {
+      if (letsBy(l)) { continue; }
       let capsule = limbs[2u * l];
       let tip = limbs[2u * l + 1u];
       let bi = substep.bones + 3u * u32(tip.w);
@@ -608,7 +622,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         if (sampleSdf(r + path * mid) >= offset) { lo = mid; } else { hi = mid; }
       }
       entry = r + path * lo;
-      stick = impact;
+      stick = select(impact, 0.0, substep.slides != 0u);
     }
     let g = sdfGradient(q);
     let push = offset - d;

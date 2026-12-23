@@ -2,7 +2,7 @@ import { BONE_STRIDE } from "../avatar/skeleton";
 import { LIMB_STRIDE, type BodySdf } from "./bodySdf";
 import { GRAB, selfInterval, solveGrab, type GrabPatch } from "./grab";
 import { assembling, bandLimit, BELT, isWorn, pairGoal, PLINTH, stuffingLimit, stuffingPressure, substepState, sweepPlan, type ClothModel, type Sweep } from "./model";
-import { applyAffine, applyInverse, blendAt, IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE, SAME_PLACE } from "./posedBody";
+import { applyAffine, applyInverse, blendAt, IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "./posedBody";
 import { backSpring, bindTethers, recalls, TETHER, TETHER_STRIDE } from "./tether";
 import { SelfCollider, UNTANGLE_INTERVAL } from "./selfCollision";
 import { findTangles, labelLayers } from "./untangle";
@@ -135,7 +135,7 @@ export class CpuClothSolver {
   }
 
   /** Each vertex taken `share` of the way back (of `most` metres of it at most) to where it hung when bound, carried by the bones (tether.ts). */
-  private solveBack(posed: boolean, share: number, most = Infinity) {
+  private solveBack(posed: boolean, share: number, most: number) {
     const { pos, blend: M, q: a } = this;
     const T = this.tethers!, U = new Uint32Array(T.buffer, T.byteOffset, T.length), invMass = this.m.invMass;
     for (let i = 0, o = 0; o < T.length; i++, o += TETHER_STRIDE) {
@@ -198,7 +198,7 @@ export class CpuClothSolver {
         if (recalls(this.tethers)) this.solveBack(posed, (TETHER.spring * h) ** 2, TETHER.give);
         this.solveTethers(posed);
         this.ranUntil = this.time + h;
-      } else if (home > 0) this.solveBack(posed, (home * h) ** 2);
+      } else if (home > 0) this.solveBack(posed, (home * h) ** 2, TETHER.haul);
       else if (this.self && (s + 1) % selfEvery === 0) {
         if (selfActive && !this.found && this.time - this.untangledAt >= UNTANGLE_INTERVAL) {
           this.untangledAt = this.time;
@@ -212,7 +212,7 @@ export class CpuClothSolver {
         if (selfActive && !m.self!.perFrame) this.self.detect(pos);
         this.self.solve(pos, invMass, selfActive);
       }
-      this.solveContacts(seamsFree, posed, h);
+      this.solveContacts(seamsFree, posed, h, home > 0);
       if (speedCap < Infinity) this.capMotion(speedCap * h);
       for (let i = 0; i < pos.length; i++) vel[i] = (pos[i] - prev[i]) / h;
       this.time += h;
@@ -430,12 +430,15 @@ export class CpuClothSolver {
    * restPos holds the rest-space position of `prev`, so friction acts on the
    * motion relative to the skin. Then the floor (model.ts PLINTH).
    */
-  private solveContacts(seamsFree: boolean, posed: boolean, h: number) {
+  private solveContacts(seamsFree: boolean, posed: boolean, h: number, homing: boolean) {
     const { pos, prev, restPos: r, sdf, grad, blend: M, blend0: M0, q, q0 } = this;
     const { params: p, onSeam } = this.m;
     const base = p.skinGap + p.thickness / 2;
+    // A cape slides off what hits it, but for a runner's limbs (posedBody.ts).
+    const slides = !!this.tethers && recalls(this.tethers) && !this.tethered;
     // The limbs' capsules as posed (the limb's bone is rigid): a cheap first test.
     const L = sdf.limbs, LE = this.limbEnds;
+    const isFoot = (l: number) => Math.max(L[l + 1], L[l + 5]) < p.floorY + FOOT_HEIGHT;
     if (posed)
       for (let l = 0; l < L.length; l += LIMB_STRIDE) {
         const o = L[l + 7] * BONE_STRIDE, b = this.bones!, e = (6 * l) / LIMB_STRIDE;
@@ -462,7 +465,12 @@ export class CpuClothSolver {
       let qx = q[0], qy = q[1], qz = q[2];
       // Seam vertices may cross the body while the seams are being closed.
       const free = seamsFree && onSeam[i / 3];
-      const d = !consistent || free ? Infinity : sdf.sample(qx, qy, qz);
+      // Taken back to its drape, the cloth goes through the feet (posedBody.ts FOOT_HEIGHT).
+      let through = false;
+      if (homing && posed)
+        for (let l = 0; l < L.length; l += LIMB_STRIDE)
+          if (isFoot(l) && toSegment2(qx, qy, qz, L, l, l + 4) <= L[l + 3] * L[l + 3]) through = true;
+      const d = !consistent || free || through ? Infinity : sdf.sample(qx, qy, qz);
       // Impact: cloth moving fast relative to the skin of a limb (posedBody.ts) — 0: none, 1: full.
       // The skin offset then grows with that speed.
       const rel = Math.sqrt((qx - r[i]) ** 2 + (qy - r[i + 1]) ** 2 + (qz - r[i + 2]) ** 2);
@@ -497,6 +505,7 @@ export class CpuClothSolver {
         const B = this.limbBone, ML = this.limbBlend;
         let deepest = offset, hx = 0, hy = 0, hz = 0;
         for (let l = 0; l < L.length; l += LIMB_STRIDE) {
+          if (homing && isFoot(l)) continue;
           const e = (6 * l) / LIMB_STRIDE;
           if (toSegment2(pos[i], pos[i + 1], pos[i + 2], LE, e, e + 3) > L[l + 3] * L[l + 3]) continue;
           const o = L[l + 7] * BONE_STRIDE;
@@ -535,7 +544,7 @@ export class CpuClothSolver {
             else hi = mid;
           }
           ex = r[i] + ux * lo; ey = r[i + 1] + uy * lo; ez = r[i + 2] + uz * lo;
-          stick = impact;
+          stick = slides ? 0 : impact;
         }
         sdf.gradient(qx, qy, qz, grad);
         const push = offset - d;

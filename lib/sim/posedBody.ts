@@ -62,6 +62,9 @@ import type { BodySdf } from "./bodySdf";
  * hands still through with either alone (or with half the sticking), nothing through with
  * both. The price: a limb that carries the cloth throws it about — a cape with no clasp
  * comes off a runner's shoulders, and folds over itself more than self-collisions untangle.
+ * And the cloth stays on a hand that swings: after a run, a cape kept hold of a walker's hands
+ * and was stretched round them for good. So a garment that is called back to its drape
+ * (tether.ts) sticks while the body runs only; from there on it slides off, and falls straight.
  *
  * Same formulas as the contact kernels of the GPU solver (lib/sim/gpu/shaders.ts).
  */
@@ -73,6 +76,12 @@ export const POSE_TOLERANCE = 0.005;
  * the body, which the followed one knows better: see Limbs above.
  */
 export const SAME_PLACE = 0.03;
+/**
+ * A limb whose capsule lies wholly this near (m) the floor, at rest, is a foot. A runner's toes may
+ * go through the corner of a cape, and kept it for good: the feet let the cloth through while it
+ * is taken back to its drape (tether.ts).
+ */
+export const FOOT_HEIGHT = 0.2;
 /**
  * Speed of the cloth relative to the skin (m/s) from which a vertex entering the body sticks
  * where it entered, and above which it sticks fully.
