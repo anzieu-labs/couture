@@ -33,11 +33,9 @@ import { TRUNK, type Layers } from "./layers";
  *    near it (NEAR_MARGIN) —, found by the vertex ↔ triangle pass: most of a
  *    garment is a single layer, and this test is the costly one.
  *  - Side: the one at the previous pass (a snapshot) — a vertex or edge that
- *    went through between two passes is sent back. Except across the boundary
- *    of a tangled region (crossed layers, found by untangle.ts): there the side
- *    is the one its correction direction points to, so the region is pushed
- *    back through; and around an open crossing contour, where no side is
- *    enforced at all.
+ *    went through between two passes is sent back. Except where layers already
+ *    cross (found by untangle.ts): no side is enforced on the vertices there,
+ *    they move the way that shortens the line along which the layers cross.
  *  - Corrections are averaged per vertex (Jacobi).
  *  - Elements sharing a vertex (or a seam twin: sewn vertices are one vertex of
  *    the garment) are skipped.
@@ -60,6 +58,12 @@ export interface SelfCollisionModel {
   triCell: number;
   /** Candidates listed once per frame, with margins; false: before each pass, without. */
   perFrame: boolean;
+  /**
+   * The trunk stays under the sleeves for good (layers.ts TRUNK), not only until the garment is on:
+   * where two passes a frame are all there is (the coarse mesh), a walking jacket's sleeves went
+   * into its sides without it (400 crossings instead of 210).
+   */
+  trunkOrder: boolean;
   /** Ranges of the candidate lists (`detect`, m): `reach` grown by the margins; and their barycentric margins, on top of NEAR_MARGIN. */
   listReach: number;
   listEdgeReach: number;
@@ -82,6 +86,9 @@ export interface SelfCollisionModel {
   /** Edges at each vertex (CSR): entries vertexEdgeStart[v] .. vertexEdgeStart[v + 1] of vertexEdges, each 2 × edge + end (0 or 1). */
   vertexEdgeStart: Uint32Array;
   vertexEdges: Uint32Array;
+  /** Triangles at each edge, across the seams too (CSR). */
+  edgeTriangleStart: Uint32Array;
+  edgeTriangles: Uint32Array;
 }
 
 /** Clearance between two layers of fabric, on top of the thickness (m). */
@@ -90,7 +97,9 @@ const SELF_CLEARANCE = 0.002;
 const SELF_CATCH = 0.005;
 /** Simulated time between two global intersection analyses (untangle.ts), s. */
 export const UNTANGLE_INTERVAL = 0.2;
-/** Labels from this one up, among the regions of a tangle, are the layers' (layers.ts): this plus the rank. */
+/** How far a vertex released where layers cross moves at each pass, to shorten their contour (m). */
+export const UNTANGLE_STEP = 0.0003;
+/** Labels from this one up are the layers' (layers.ts): this plus the rank. */
 export const LAYER = 1000;
 /** Labels from this one up are of what is worn over the rest (layers.ts COLLAR). */
 export const LAYER_OVER = LAYER + 3;
@@ -166,6 +175,22 @@ export function buildSelfCollision(
   const vertexEdges = new Uint32Array(edges.length);
   for (let i = 0; i < edges.length; i++) vertexEdges[cursor[edges[i]]++] = i; // i = 2 × edge + end
 
+  // Edge → triangles (CSR), the twins of a seam being one edge.
+  const edgeKey = (a: number, b: number) => Math.min(canon[a], canon[b]) * vertexCount + Math.max(canon[a], canon[b]);
+  const at = new Map<number, number[]>();
+  for (let t = 0; t < triangles.length; t += 3)
+    for (let c = 0; c < 3; c++) {
+      const key = edgeKey(triangles[t + c], triangles[t + ((c + 1) % 3)]), list = at.get(key);
+      if (list) list.push(t / 3);
+      else at.set(key, [t / 3]);
+    }
+  const edgeTriangleStart = new Uint32Array(edges.length / 2 + 1);
+  const edgeTriangles: number[] = [];
+  for (let e = 0; e < edges.length / 2; e++) {
+    edgeTriangles.push(...(at.get(edgeKey(edges[2 * e], edges[2 * e + 1])) ?? []));
+    edgeTriangleStart[e + 1] = edgeTriangles.length;
+  }
+
   const distance = thickness + SELF_CLEARANCE;
   const reach = distance + SELF_CATCH;
   const listReach = reach + (perFrame ? SELF_LIST_MARGIN : 0), listEdgeReach = reach + (perFrame ? SELF_LIST_EDGE_MARGIN : 0);
@@ -179,6 +204,7 @@ export function buildSelfCollision(
     maxEdge,
     triCell: (maxEdge + 2 * reach) / (SELF_CELLS_PER_AXIS - 1),
     perFrame,
+    trunkOrder: !perFrame,
     listReach,
     listEdgeReach,
     listBary: perFrame ? SELF_LIST_BARY : 0,
@@ -193,6 +219,8 @@ export function buildSelfCollision(
     edges,
     vertexEdgeStart,
     vertexEdges,
+    edgeTriangleStart,
+    edgeTriangles: Uint32Array.from(edgeTriangles),
   };
 }
 
@@ -263,10 +291,9 @@ export class PrimitiveHash {
 
 /**
  * Side (±1) a vertex / edge must keep, along direction n, from a facing
- * element: the snapshot's, unless they lie in different regions of a tangle —
- * then the side the tangled one's correction direction (fix) points to —, or one goes over the
- * other (a label from LAYER up: layers.ts) — then the side the one that goes over faces, unless
- * the two are side by side rather than one over the other.
+ * element: the snapshot's, unless one goes over the other (a label from LAYER up:
+ * layers.ts) — then the side the one that goes over faces (fix), unless the two are
+ * side by side rather than one over the other.
  */
 export function pairSide(
   labelA: number, fixA: ArrayLike<number>, oa: number,
@@ -274,15 +301,9 @@ export function pairSide(
   nx: number, ny: number, nz: number, snapshotSide: number,
 ): number {
   if (labelA === labelB) return snapshotSide;
-  if (labelA >= LAYER || labelB >= LAYER) {
-    const o = labelA > labelB ? fixA[oa] * nx + fixA[oa + 1] * ny + fixA[oa + 2] * nz : -(fixB[ob] * nx + fixB[ob + 1] * ny + fixB[ob + 2] * nz);
-    const facing = Math.max(labelA, labelB) === LAYER + TRUNK ? TRUNK_FACING : LAYER_FACING;
-    return o > facing ? 1 : o < -facing ? -1 : snapshotSide;
-  }
-  const d = labelA !== 0
-    ? fixA[oa] * nx + fixA[oa + 1] * ny + fixA[oa + 2] * nz
-    : -(fixB[ob] * nx + fixB[ob + 1] * ny + fixB[ob + 2] * nz);
-  return d > 0 ? 1 : d < 0 ? -1 : snapshotSide;
+  const o = labelA > labelB ? fixA[oa] * nx + fixA[oa + 1] * ny + fixA[oa + 2] * nz : -(fixB[ob] * nx + fixB[ob + 1] * ny + fixB[ob + 2] * nz);
+  const facing = Math.max(labelA, labelB) === LAYER + TRUNK ? TRUNK_FACING : LAYER_FACING;
+  return o > facing ? 1 : o < -facing ? -1 : snapshotSide;
 }
 
 /**
@@ -331,7 +352,7 @@ export class SelfCollider {
   private readonly near: Uint8Array;
   /** Positions at the end of the previous pass (sidedness). */
   private readonly snapshot: Float32Array;
-  /** Tangled regions (untangle.ts): per vertex correction direction (xyz) and region label (w, 0: none). */
+  /** What the analysis found (untangle.ts), and the layers (layers.ts): per vertex a direction (xyz) and a label (w, 0: none). */
   tangle: Float32Array;
 
   constructor(private readonly s: SelfCollisionModel, private readonly triangles: Uint32Array, initial: Float32Array) {
@@ -368,7 +389,7 @@ export class SelfCollider {
       const b = H.bucketOf(px, py, pz);
       const cv = canon[v];
       let count = 0, near = 0;
-      // Nothing listed for what is released around an open crossing contour (untangle.ts): no contact there.
+      // Nothing listed for what is released where layers cross (untangle.ts): no contact there.
       const end = G[4 * v + 3] < 0 ? 0 : H.starts[b] + Math.min(H.counts[b], s.listScan);
       for (let k = H.starts[b]; k < end && count < SELF_VT_LIST; k++) {
         const t = H.entries[k];
@@ -441,8 +462,10 @@ export class SelfCollider {
     this.near.fill(0);
     this.vertexTriangle(pos);
     this.edgeEdge(pos);
-    const { acc, snapshot } = this;
+    const { acc, snapshot, tangle: G } = this;
     for (let v = 0; v < pos.length / 3; v++) {
+      if (G[4 * v + 3] < 0 && invMass[v])
+        for (let a = 0; a < 3; a++) pos[3 * v + a] += UNTANGLE_STEP * G[4 * v + a];
       const hits = acc[4 * v + 3];
       if (hits && invMass[v])
         for (let a = 0; a < 3; a++) pos[3 * v + a] += acc[4 * v + a] / hits;
@@ -454,7 +477,7 @@ export class SelfCollider {
     const { s, triangles: T, vtList, vtCount, acc, near, snapshot: S, tangle: G } = this;
     for (let v = 0; v < pos.length / 3; v++) {
       const count = vtCount[v];
-      // Released around an open crossing contour (untangle.ts).
+      // Released where layers cross (untangle.ts).
       if (!count || G[4 * v + 3] < 0) continue;
       const px = pos[3 * v], py = pos[3 * v + 1], pz = pos[3 * v + 2];
       for (let k = SELF_VT_LIST * v, end = k + count; k < end; k++) {

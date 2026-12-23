@@ -57,8 +57,8 @@ export class GarmentSimulator {
    * old garment while a new one is being prepared must not be analysed against the new
    * mesh (the reply would be written into buffers of another size).
    */
-  untangle(positions: Float32Array) {
-    this.worker.postMessage({ type: "tangles", id: this.shown, positions } satisfies WorkerRequest, [positions.buffer]);
+  untangle(positions: Float32Array, time: number) {
+    this.worker.postMessage({ type: "tangles", id: this.shown, positions, time } satisfies WorkerRequest, [positions.buffer]);
   }
 
   /** GPU mode: asks for the displayed garment to be fastened to the skeleton as it hangs in these positions (the body standing still). */

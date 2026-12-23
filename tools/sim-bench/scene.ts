@@ -79,10 +79,12 @@ export interface Scenario {
   /** Mannequin parameters other than the defaults (loadBody), e.g. { weight: 0 }: a thin body. */
   phenotype?: Record<string, number>;
   /**
-   * A hand takes hold of the cloth (lib/sim/grab.ts) at `at` s, at the front of the hem or
-   * on the chest, pulls it by `pull` (m) in `ramp` s, holds it for `hold` s and lets go.
+   * A hand takes hold of the cloth (lib/sim/grab.ts) at `at` s, at the front of the hem, on
+   * the chest or at the point of a piece nearest to `near` (m), pulls it by `pull` (m) in `ramp` s, holds it for `hold` s and lets go.
    */
-  grab?: { where: "hem" | "chest"; at: number; pull: [number, number, number]; ramp: number; hold: number };
+  grab?: { where: "hem" | "chest" | { piece: string; near: [number, number, number] }; at: number; pull: [number, number, number]; ramp: number; hold: number };
+  /** How late the tangles are known (ClothSolver.untangleDelay, s): what the GPU solver lives with. */
+  untangleDelay?: number;
 }
 
 export interface Result {
@@ -171,7 +173,7 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
     ...fillingMechanics(fillingOf(sc.filling)),
     ...sc.cloth,
   };
-  const { initial, sdf, params, model } = prepareGarment({ mode: sc.mode, pattern, body: body.request, torso: body.torso, cloth });
+  const { mesh, initial, sdf, params, model } = prepareGarment({ mode: sc.mode, pattern, body: body.request, torso: body.torso, cloth });
   // A thing that stands by itself (a cushion): no body to dress — none of its measures, no motion.
   const alone = standsAlone(pattern.kind);
   const b = body.request;
@@ -186,6 +188,7 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
   if (sc.walk) animator.setWalking(true, 0);
 
   const solver = sc.pcg ? new PcgGarmentSolver(model, initial, sdf, skeleton.count, sc.pcg) : new CpuClothSolver(model, initial, sdf, skeleton.count);
+  if (sc.untangleDelay) solver.untangleDelay = sc.untangleDelay;
   const phaseTime = instrument(solver);
   const poseAt = (t: number, out: Float32Array) => animator.sample(t, out);
   const bones = new Float32Array(skeleton.count * BONE_STRIDE);
@@ -261,7 +264,9 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
         const y = hand.where === "hem" ? lo : lo + 0.75 * (hi - lo);
         let best = 0, score = Infinity;
         for (let v = 0; v < model.vertexCount; v++) {
-          const d = Math.abs(pos[3 * v + 1] - y) + Math.abs(pos[3 * v]) - 0.5 * pos[3 * v + 2];
+          const near = typeof hand.where === "object" ? hand.where : null;
+          if (near && mesh.pieceIds[mesh.piece[v]] !== near.piece) continue;
+          const d = near ? Math.hypot(pos[3 * v] - near.near[0], pos[3 * v + 1] - near.near[1], pos[3 * v + 2] - near.near[2]) : Math.abs(pos[3 * v + 1] - y) + Math.abs(pos[3 * v]) - 0.5 * pos[3 * v + 2];
           if (d < score) [score, best] = [d, v];
         }
         let triangle = 0;

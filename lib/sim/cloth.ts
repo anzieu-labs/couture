@@ -1,11 +1,11 @@
 import { BONE_STRIDE } from "../avatar/skeleton";
 import { LIMB_STRIDE, type BodySdf } from "./bodySdf";
 import { GRAB, selfInterval, solveGrab, type GrabPatch } from "./grab";
-import { assembling, bandLimit, BELT, pairGoal, PLINTH, stuffingLimit, stuffingPressure, substepState, sweepPlan, type ClothModel, type Sweep } from "./model";
+import { assembling, bandLimit, BELT, isWorn, pairGoal, PLINTH, stuffingLimit, stuffingPressure, substepState, sweepPlan, type ClothModel, type Sweep } from "./model";
 import { applyAffine, applyInverse, blendAt, IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE } from "./posedBody";
 import { bindTethers, TETHER_STRIDE } from "./tether";
 import { SelfCollider, UNTANGLE_INTERVAL } from "./selfCollision";
-import { findTangles } from "./untangle";
+import { findTangles, labelLayers } from "./untangle";
 
 /**
  * Body pose at a simulated time: writes the bone transforms into `out`, from the pose the
@@ -53,6 +53,9 @@ export class CpuClothSolver {
   readonly bones: Float32Array | null;
   private readonly self: SelfCollider | null;
   private untangledAt = -Infinity;
+  /** How late what an analysis finds is known (s): on the GPU it comes back from a worker. For the bench. */
+  untangleDelay = 0;
+  private found: { at: number; tangle: Float32Array } | null = null;
   private readonly sweeps: { assembling: Sweep[][]; draping: Sweep[][] };
   /** The cloth held by hand (grab.ts): the patch, and where the hand goes during the next step. */
   private grab: { patch: GrabPatch; from: [number, number, number]; to: [number, number, number] } | null = null;
@@ -165,10 +168,15 @@ export class CpuClothSolver {
       const tethered = this.tethered && !!this.tethers;
       if (tethered) this.solveTethers(posed);
       else if (this.self && (s + 1) % selfEvery === 0) {
-        if (selfActive && this.time - this.untangledAt >= UNTANGLE_INTERVAL) {
+        if (selfActive && !this.found && this.time - this.untangledAt >= UNTANGLE_INTERVAL) {
           this.untangledAt = this.time;
-          findTangles(pos, m.triangles, m.self!, this.self.tangle);
+          this.found = { at: this.time + this.untangleDelay, tangle: findTangles(pos, m.triangles, m.self!, isWorn(p, this.time)) };
         }
+        if (this.found && this.time >= this.found.at) {
+          this.self.tangle.set(this.found.tangle);
+          this.found = null;
+        }
+        if (selfActive && m.self!.layers) labelLayers(pos, m.self!.layers, isWorn(p, this.time), this.self.tangle);
         if (selfActive && !m.self!.perFrame) this.self.detect(pos);
         this.self.solve(pos, invMass, selfActive);
       }

@@ -1114,8 +1114,8 @@ export class GarmentViewer {
     if (solver.time > selfFrom(gpu.model.params) && solver.time - gpu.untangledAt >= UNTANGLE_INTERVAL) {
       const read = solver.readPositions();
       if (read) {
-        gpu.untangledAt = solver.time;
-        read.then((p) => this.garment?.gpu === gpu && this.simulator.untangle(p)).catch(() => {});
+        const time = (gpu.untangledAt = solver.time);
+        read.then((p) => this.garment?.gpu === gpu && this.simulator.untangle(p, time)).catch(() => {});
       }
     }
     // At rest (sim/model.ts REST): no point went anywhere over the last stretches of time, each

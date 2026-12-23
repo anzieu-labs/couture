@@ -665,20 +665,18 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
     triangles qu'il peut rencontrer pendant l'image, et pour chaque arête proche d'une autre
     couche, celle des arêtes ; les dix passes de l'image ne lisent que ces listes (voir
     « Performance », point 5) ;
-  - **démêlage** (analyse globale des intersections, Baraff et al. 2003) toutes les 0,2 s simulées :
-    arêtes qui traversent un triangle coupées, le vêtement découpé le long ; une petite île
-    (contour fermé) est du mauvais côté → côté imposé par une direction de correction, elle est
-    repoussée à travers ; contour ouvert (bord libre, couture repliée) → sommets « libérés »
-    (aucun côté imposé) jusqu'à la prochaine analyse, l'élasticité les démêle. Sur GPU, positions
-    relues de façon asynchrone et analyse dans le worker ;
+  - **démêlage** (2026-12-23, d'après Volino et Magnenat-Thalmann 2006) toutes les 0,2 s simulées :
+    là où une arête traverse un triangle, leurs sommets sont « libérés » (aucun côté imposé) et
+    avancent, à chaque passe, dans le sens qui raccourcit la ligne où les deux couches se
+    traversent. Remplace le découpage en îles (Baraff et al. 2003), qui ne savait rien faire d'une
+    ligne ouverte. Sur GPU, positions relues de façon asynchrone et analyse dans le worker ;
   - une passe tous les 2 sous-pas (GPU), 5 (CPU) ; démarre 0,4 s après la couture, ou dès le départ avec des manches (`SELF_DELAY`,
     filet de sécurité : le démêlage défait aussi un croisement figé dès la fin de la couture).
   Mesures (croisements arête ↔ triangle en moyenne, maillage et réglages GPU) : marche bras à 20°
   106 sans auto-collision → 4,8 sommet ↔ triangle seul → 0 avec arête ↔ arête et démêlage ; bras à
   15° 206 → 66 → 0 ; tour bras à 15° 97 → 76 → 0. Nappes emmêlées sur un disque de 3 cm : figées
   sans démêlage (76 croisements), démêlées en 20 passes avec.
-  *Limites* : bras sous 20° (épaule écrasée par le skinning : c'est la peau qui pince la manche) ; une île plus grande que 15 % du
-  vêtement n'est pas retournée (heuristique de Baraff : la petite région est la fautive) ; pour
+  *Limites* : bras sous 20° (épaule écrasée par le skinning : c'est la peau qui pince la manche) ; pour
   plusieurs vêtements, il faudra ordonner les couches (côté imposé entre vêtements).
 - [x] **Habillage sans croisement des vêtements à manches et à col** (2026-12-23, `place.ts`,
   `prepare.ts`, `model.ts`, `layers.ts`) : les croisements de la chemise et de la veste venaient de
@@ -702,6 +700,17 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   en repli CPU, plus de croisements à l'aisselle du t-shirt femme (47 au lieu d'une vingtaine), et une
   arête de 1 cm de la couture d'épaule du t-shirt jersey tendue de 45 % au lieu de 32 %. Le démêlage
   reste nécessaire : sans lui, les bancs sont moins bons.
+- [x] **Vêtement tiré à la main** (2026-12-23, `layers.ts`, `untangle.ts`, `selfCollision.ts`) : un
+  col tiré restait debout d'un côté et roulé de l'autre, un t-shirt oversize se nouait à l'emmanchure.
+  - Le sens où le col regarde est recalculé à chaque passe : connu avec 0,1 s de retard, il le
+    poussait du mauvais côté. Relevé, un col n'a plus d'ordre jusqu'à ce qu'il redescende ;
+  - une fois le vêtement porté, le tronc n'est plus tenu sous les manches (`isWorn`), sauf sur le
+    maillage grossier (`trunkOrder`) ; le démêlage défait ce qui se croise.
+  Mesuré sur la carte graphique du Mac : col retombé 10 fois sur 10 (2 mauvais sur 3 avant), oversize
+  tiré sans nœud 12 fois sur 12 (6 nœuds sur 8 avant), oversize en marche 123 à 517 croisements
+  (534 à 1468 avant), veste en denim en marche 0 (16 à 59 avant).
+  *Limites* : petits plis dans la manche de l'oversize en marche ; le bout du pied de col peut bouger
+  quelques secondes après avoir été lâché.
 - [x] **Animation du mannequin** (onglet « Pose » + boutons Marche / Tour) : par défaut, une fois le
   vêtement cousu, bras le long du corps (20°, `ARM_SPREAD`) et coudes relâchés (jusqu'à 35°
   d'extension quand les bras descendent : la pose de repos a les coudes pliés de 44°, avant-bras vers

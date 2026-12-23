@@ -3,7 +3,7 @@ import { Animator, MOTION_DELAY } from "../avatar/motion";
 import { BONE_STRIDE, Skeleton } from "../avatar/skeleton";
 import { CpuClothSolver } from "../sim/cloth";
 import { GRAB, selectGrab } from "../sim/grab";
-import { type ClothModel, type ClothParams, restDeadline, RestDetector, assembledAt, tensileModuli } from "../sim/model";
+import { type ClothModel, type ClothParams, restDeadline, RestDetector, assembledAt, isWorn, tensileModuli } from "../sim/model";
 import type { BodySdf } from "../sim/bodySdf";
 import { bindTethers } from "../sim/tether";
 import { findTangles } from "../sim/untangle";
@@ -211,7 +211,7 @@ ctx.onmessage = (e: MessageEvent<WorkerRequest>) => {
   if (msg.type === "tangles") {
     const g = gpuModel;
     if (g?.id === msg.id && g.model.self) {
-      const tangle = findTangles(msg.positions, g.model.triangles, g.model.self);
+      const tangle = findTangles(msg.positions, g.model.triangles, g.model.self, isWorn(g.model.params, msg.time));
       post({ type: "tangles", id: msg.id, tangle }, [tangle.buffer]);
     }
     return;

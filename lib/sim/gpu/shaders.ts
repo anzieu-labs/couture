@@ -5,9 +5,9 @@
  */
 
 import { BELT, CLASP, LATE, PLINTH } from "../model";
-import { TRUNK } from "../layers";
+import { COLLAR, TRUNK } from "../layers";
 import { IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE } from "../posedBody";
-import { LAYER, LAYER_FACING, LAYER_OVER, TRUNK_FACING, NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
+import { LAYER, LAYER_FACING, LAYER_OVER, TRUNK_FACING, UNTANGLE_STEP, NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
 
 export const WORKGROUP = 64;
 
@@ -16,8 +16,9 @@ const common = /* wgsl */ `
 struct Frame { h: f32, pad0: f32, friction: f32, offset: f32, halfThickness: f32, floorFriction: f32, pad1: f32, pad2: f32 }
 // seamsFree: the seams may cross the body (model.ts SEAMS_FREE); damp: velocity kept over the substep;
 // maxStep: the furthest a point goes in it (m; substepState's speedCap);
+// worn: the garment is on (model.ts isWorn);
 // lastK: sewK for the seams sewn last (model.ts LATE); posed: the body is animated; bones: first vec4 of this substep's bone transforms.
-struct Substep { gravity: f32, sewK: f32, seamsFree: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, lastK: f32, damp: f32, maxStep: f32, pad0: f32, pad1: f32 }
+struct Substep { gravity: f32, sewK: f32, seamsFree: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, lastK: f32, damp: f32, maxStep: f32, worn: u32, pad1: f32 }
 struct Range { start: u32, count: u32, pad0: u32, pad1: u32 }
 
 fn getP(i: u32) -> vec3f { return vec3f(pos[3u * i], pos[3u * i + 1u], pos[3u * i + 2u]); }
@@ -694,9 +695,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 // eeList: SELF_EE_LIST edges per edge, vtCount / eeCount: how many (vtCount: in its low 16
 // bits; bit 16: the vertex is about to be near another layer, its edges get a list). At each
 // pass: the lists only.
-// tangle (untangle.ts): per vertex correction direction (xyz) and region label (w; < 0: released).
+// tangle (untangle.ts, layers.ts): per vertex a direction (xyz) and a label (w; < 0: released, 0: none).
 
-const substepStruct = "struct Substep { gravity: f32, sewK: f32, seamsFree: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, lastK: f32, damp: f32, maxStep: f32, pad0: f32, pad1: f32 }";
+const substepStruct = "struct Substep { gravity: f32, sewK: f32, seamsFree: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, lastK: f32, damp: f32, maxStep: f32, worn: u32, pad1: f32 }";
 
 const selfCommon = /* wgsl */ `
 // The margins of the lists are the per-frame ones (a model with SelfCollisionModel.perFrame).
@@ -717,13 +718,9 @@ fn getP(i: u32) -> vec3f { return vec3f(pos[3u * i], pos[3u * i + 1u], pos[3u * 
 const pairSideWGSL = /* wgsl */ `
 fn pairSide(ta: vec4f, tb: vec4f, n: vec3f, snap: f32) -> f32 {
   if (ta.w == tb.w) { return snap; }
-  if (max(ta.w, tb.w) >= ${LAYER}.0) {
-    let o = select(-dot(tb.xyz, n), dot(ta.xyz, n), ta.w > tb.w);
-    let facing = select(${LAYER_FACING}, ${TRUNK_FACING}, max(ta.w, tb.w) == ${LAYER + TRUNK}.0);
-    return select(select(snap, -1.0, o < -facing), 1.0, o > facing);
-  }
-  let d = select(-dot(tb.xyz, n), dot(ta.xyz, n), ta.w != 0.0);
-  return select(select(snap, -1.0, d < 0.0), 1.0, d > 0.0);
+  let o = select(-dot(tb.xyz, n), dot(ta.xyz, n), ta.w > tb.w);
+  let facing = select(${LAYER_FACING}, ${TRUNK_FACING}, max(ta.w, tb.w) == ${LAYER + TRUNK}.0);
+  return select(select(snap, -1.0, o < -facing), 1.0, o > facing);
 }
 /** Share of a correction that goes to the first of two elements (selfCollision.ts pairShare). */
 fn pairShare(a: f32, b: f32) -> f32 {
@@ -966,6 +963,39 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
  * Vertex ↔ triangle: per vertex, correction sum (xyz) and count (integer part
  * of w); fractional part ½: another layer is near (enables edge ↔ edge).
  */
+/**
+ * What goes over another layer for good, labelled with the way it faces now (untangle.ts labelLayers), before
+ * the contacts of each pass. `ranked`: vertex, first triangle and last of its fan, then its rank,
+ * negative when it goes over against the normal; `corners`: the two other corners of each.
+ */
+export const selfLayersWGSL = /* wgsl */ `
+@group(0) @binding(0) var<storage, read> pos: array<f32>;
+@group(0) @binding(1) var<storage, read_write> tangle: array<vec4f>;
+@group(0) @binding(2) var<storage, read> ranked: array<vec4i>;
+@group(0) @binding(3) var<storage, read> corners: array<vec2u>;
+@group(0) @binding(4) var<storage, read> neck: array<u32>;
+@group(1) @binding(0) var<uniform> substep: Substep;
+${substepStruct}
+fn getP(i: u32) -> vec3f { return vec3f(pos[3u * i], pos[3u * i + 1u], pos[3u * i + 2u]); }
+@compute @workgroup_size(${WORKGROUP})
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (substep.selfActive == 0u || id.x >= arrayLength(&ranked)) { return; }
+  let r = ranked[id.x];
+  let v = u32(r.x);
+  let rank = abs(r.w);
+  let p = getP(v);
+  var n = vec3f(0.0);
+  for (var k = r.y; k < r.z; k++) { n += cross(getP(corners[k].x) - p, getP(corners[k].y) - p); }
+  n *= f32(sign(r.w)) / max(length(n), 1e-20);
+  if (rank == ${COLLAR} && substep.worn != 0u) {
+    var middle = vec3f(0.0);
+    for (var k = 0u; k < arrayLength(&neck); k++) { middle += getP(neck[k]); }
+    let out = p - middle / f32(arrayLength(&neck));
+    if (n.x * out.x + n.z * out.z < 0.0) { tangle[v] = vec4f(0.0); return; }
+  }
+  tangle[v] = vec4f(n, ${LAYER}.0 + f32(rank));
+}`;
+
 export const selfVertexTriangleWGSL = /* wgsl */ `
 @group(0) @binding(0) var<storage, read> pos: array<f32>;
 @group(0) @binding(1) var<storage, read> snapshot: array<f32>;
@@ -1104,7 +1134,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   eeOut[2u * e + 1u] = outB;
 }`;
 
-/** Per vertex: averages its corrections (vertex ↔ triangle + its edges'), applies them; snapshot for the next pass. */
+/** Per vertex: averages its corrections (vertex ↔ triangle + its edges'), applies them, moves what is released where layers cross (untangle.ts); snapshot for the next pass. */
 export const selfApplyWGSL = /* wgsl */ `
 @group(0) @binding(0) var<storage, read_write> pos: array<f32>;
 @group(0) @binding(1) var<storage, read_write> snapshot: array<f32>;
@@ -1113,6 +1143,7 @@ export const selfApplyWGSL = /* wgsl */ `
 @group(0) @binding(4) var<storage, read> vertexEdgeStart: array<u32>;
 @group(0) @binding(5) var<storage, read> vertexEdges: array<u32>;
 @group(0) @binding(6) var<storage, read> invMass: array<f32>;
+@group(0) @binding(7) var<storage, read> tangle: array<vec4f>;
 @group(1) @binding(0) var<uniform> substep: Substep;
 ${common}
 @compute @workgroup_size(${WORKGROUP})
@@ -1120,6 +1151,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let v = id.x;
   if (v >= arrayLength(&invMass)) { return; }
   if (substep.selfActive != 0u && invMass[v] > 0.0) {
+    if (tangle[v].w < 0.0) { addP(v, ${UNTANGLE_STEP} * tangle[v].xyz); }
     var acc = vtOut[v];
     for (var k = vertexEdgeStart[v]; k < vertexEdgeStart[v + 1u]; k++) { acc += eeOut[vertexEdges[k]]; }
     let hits = floor(acc.w); // fractional parts: "near" marks

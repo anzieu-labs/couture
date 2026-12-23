@@ -1,98 +1,80 @@
-import { TRUNK, type Layers } from "./layers";
+import { COLLAR, TRUNK, type Layers } from "./layers";
 import { LAYER, PrimitiveHash, type SelfCollisionModel } from "./selfCollision";
 
 /**
- * Global intersection analysis (after Baraff, Witkin & Kass 2003, "Untangling
- * cloth"): finds the regions of cloth that went through another layer, so that
- * the self-collision passes push them back instead of keeping them there.
+ * Global intersection analysis: finds where the cloth went through another layer, so that the
+ * self-collision passes bring it back instead of keeping it there.
  *
- *  1. Edges crossing a (non-adjacent) triangle are cut.
- *  2. The garment (seam twins joined) is split along the cut edges: the main
- *     part is the largest piece; any small piece bounded by cut edges is a
- *     tangled region — the inside of a closed intersection contour, lying on
- *     the wrong side of the layer it crossed.
- *  3. Each vertex of a region gets a label and a correction direction: across
- *     the crossed triangle, away from the side it is on; the vertices inside
- *     the region inherit the direction of the nearest boundary vertex.
+ *  1. Edges crossing a (non-adjacent) triangle: together they draw the contours along which two
+ *     layers go through each other.
+ *  2. The vertices of the edge and of the triangle are released (w = FREE): no side is enforced on
+ *     them until the next analysis.
+ *  3. They are given the way to move that shortens the contour (Volino & Magnenat-Thalmann 2006,
+ *     "Resolving surface collisions through intersection contour minimization"): it shrinks until
+ *     it is gone. That needs neither a closed contour nor an inside: a sleeve and the trunk pulled
+ *     through each other cross along a line that ends at the armhole, and stayed so when they were
+ *     only released (about 200 crossings of an oversize t-shirt pulled by its side, against 0 to 15).
  *
- * Output (also uploaded to the GPU): 4 floats per vertex, direction (xyz) and
- * region label (w, 0: not tangled).
+ * Output (also uploaded to the GPU): 4 floats per vertex, the way to move (xyz, at most 1 long) and
+ * a label (w; 0: nothing to say).
  *
- * Open contours (reaching a free edge or folding against a seam) enclose
- * nothing to turn over: the end points of the cut edges and the crossed
- * triangle are released instead (w = FREE) — no side is enforced on them until
- * the next analysis, and the fabric's own elasticity untangles them.
- *
- * Where one layer is known to go over another (layers.ts), there is nothing to find out: the one
- * that goes over always carries the label of its rank and the way it faces, away from the body.
+ * Where one layer is known to go over another for good (layers.ts), there is nothing to find out: the
+ * one that goes over always carries the label of its rank and the way it faces, away from the body.
  */
 
-/** Label of the vertices released from side enforcement (open contours). */
+/** Label of the vertices released from side enforcement, around a contour. */
 export const FREE = -1;
 
-/** A piece larger than this fraction of the garment is not a tangle (e.g. a whole sleeve cut off). */
-const MAX_REGION = 0.15;
+/** Least cosine between an edge and the normal of the triangle it crosses for the slide of their crossing point along the edge to count. */
+const MIN_CROSSING = 0.1;
 
-/**
- * Past this many regions, or this fraction of the garment in regions, the analysis is
- * not a few islands that went through a layer but cloth crumpled or pinched into a
- * mess of crossings (a cape caught between the hand and the thigh, arms down,
- * walking): imposing a side on each fragment makes the self-collision push almost
- * every vertex in contradictory directions, which creates more crossings — a
- * runaway (1 region, then 95, 2 000, 10 000 of 12 600 vertices in 15 s) that flung
- * the cape off the body. Then everything involved is released instead, and the
- * fabric's elasticity untangles it.
- */
-const MAX_REGIONS = 24;
-const MAX_TANGLED = 0.05;
-
-export function findTangles(pos: Float32Array, triangles: Uint32Array, self: SelfCollisionModel, out?: Float32Array): Float32Array {
-  const result = findRegions(pos, triangles, self, out);
-  if (self.layers) labelLayers(pos, triangles, self.layers, result);
+export function findTangles(pos: Float32Array, triangles: Uint32Array, self: SelfCollisionModel, worn: boolean, out?: Float32Array): Float32Array {
+  const result = findContours(pos, triangles, self, out);
+  if (self.layers) labelLayers(pos, self.layers, worn, result, worn && !self.trunkOrder ? self.layers.lasting : self.layers.ranked.length);
   return result;
 }
 
-/** Labels the vertices that go over another layer, with the way they face: their normal, away from the body. */
-export function labelLayers(pos: Float32Array, triangles: Uint32Array, { rank, outward }: Layers, result: Float32Array) {
-  // What the analysis found of the trunk on itself stands.
-  const own = (i: number) => rank[i] > 0 && !(rank[i] === TRUNK && result[4 * i + 3] !== 0 && result[4 * i + 3] < LAYER);
-  const labelled = Uint8Array.from(rank, (_, i) => (own(i) ? 1 : 0));
-  for (let i = 0; i < rank.length; i++) if (labelled[i]) result.fill(0, 4 * i, 4 * i + 4);
-  for (let t = 0; t < triangles.length; t += 3) {
-    const i = triangles[t], j = triangles[t + 1], k = triangles[t + 2];
-    if (!labelled[i] && !labelled[j] && !labelled[k]) continue;
-    const ux = pos[3 * j] - pos[3 * i], uy = pos[3 * j + 1] - pos[3 * i + 1], uz = pos[3 * j + 2] - pos[3 * i + 2];
-    const vx = pos[3 * k] - pos[3 * i], vy = pos[3 * k + 1] - pos[3 * i + 1], vz = pos[3 * k + 2] - pos[3 * i + 2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    for (const v of [i, j, k]) {
-      if (!labelled[v]) continue;
-      const s = outward[v];
-      result[4 * v] += s * nx; result[4 * v + 1] += s * ny; result[4 * v + 2] += s * nz;
+/**
+ * Labels the `count` first of the vertices that go over another layer (layers.ts), with the way they
+ * face now: all of them with the analysis, but those that keep their rank at every self-collision
+ * pass too (shaders.ts selfLayersWGSL does the same). Known
+ * 0.1 s late, a collar pulled by hand had turned meanwhile: it was pushed the wrong way, and ended
+ * up standing on one side, rolled on the other.
+ */
+export function labelLayers(pos: Float32Array, { rank, outward, ranked, lasting, fanStart, fans, neck }: Layers, worn: boolean, result: Float32Array, count = lasting) {
+  let cx = 0, cz = 0;
+  for (const v of neck) { cx += pos[3 * v] / neck.length; cz += pos[3 * v + 2] / neck.length; }
+  for (let k = 0; k < count; k++) {
+    const i = ranked[k], o = 4 * i;
+    // What the analysis released of the trunk stays so.
+    if (rank[i] === TRUNK && result[o + 3] === FREE) continue;
+    const px = pos[3 * i], py = pos[3 * i + 1], pz = pos[3 * i + 2];
+    let x = 0, y = 0, z = 0;
+    for (let f = fanStart[k]; f < fanStart[k + 1]; f++) {
+      const a = 3 * fans[2 * f], b = 3 * fans[2 * f + 1];
+      const ux = pos[a] - px, uy = pos[a + 1] - py, uz = pos[a + 2] - pz;
+      const vx = pos[b] - px, vy = pos[b + 1] - py, vz = pos[b + 2] - pz;
+      x += uy * vz - uz * vy; y += uz * vx - ux * vz; z += ux * vy - uy * vx;
     }
-  }
-  for (let i = 0; i < rank.length; i++) {
-    if (!labelled[i]) continue;
-    const l = Math.hypot(result[4 * i], result[4 * i + 1], result[4 * i + 2]) || 1;
-    for (let a = 0; a < 3; a++) result[4 * i + a] /= l;
-    result[4 * i + 3] = LAYER + rank[i];
+    const l = outward[i] / (Math.hypot(x, y, z) || 1);
+    x *= l; y *= l; z *= l;
+    // A collar turned up has no order.
+    const up = worn && rank[i] === COLLAR && x * (px - cx) + z * (pz - cz) < 0;
+    result[o] = up ? 0 : x; result[o + 1] = up ? 0 : y; result[o + 2] = up ? 0 : z;
+    result[o + 3] = up ? 0 : LAYER + rank[i];
   }
 }
 
-function findRegions(pos: Float32Array, triangles: Uint32Array, self: SelfCollisionModel, out?: Float32Array): Float32Array {
+function findContours(pos: Float32Array, triangles: Uint32Array, self: SelfCollisionModel, out?: Float32Array): Float32Array {
   const n = pos.length / 3;
   const { edges: E, canon } = self;
   const rank = self.layers?.rank;
   const result = out ?? new Float32Array(4 * n);
   result.fill(0);
 
-  // 1. Edge ↔ triangle crossings.
   const hash = new PrimitiveHash(self.buckets, triangles, 3, self.triCell, 0);
   hash.build(pos);
   const seen = new Int32Array(triangles.length / 3).fill(-1);
-  const cut = new Uint8Array(E.length / 2);
-  /** Crossing pairs: edge, triangle. */
-  const crossings: number[] = [];
-  const fix = new Float32Array(3 * n);
   const P = (i: number, a: number) => pos[3 * i + a];
   for (let e = 0; e < E.length / 2; e++) {
     const a = E[2 * e], b = E[2 * e + 1];
@@ -110,8 +92,11 @@ function findRegions(pos: Float32Array, triangles: Uint32Array, self: SelfCollis
             const i0 = triangles[3 * t], i1 = triangles[3 * t + 1], i2 = triangles[3 * t + 2];
             const c0 = canon[i0], c1 = canon[i1], c2 = canon[i2];
             if (c0 === ca || c1 === ca || c2 === ca || c0 === cb || c1 === cb || c2 === cb) continue;
-            // One is known to go over the other: labelLayers.
-            if (rank && Math.max(rank[a], rank[b]) !== Math.max(rank[i0], rank[i1], rank[i2])) continue;
+            // One is known to go over the other for good: labelLayers. (Not always the trunk under a sleeve: trunkOrder.)
+            if (rank) {
+              const re = Math.max(rank[a], rank[b]), rt = Math.max(rank[i0], rank[i1], rank[i2]);
+              if (re !== rt && (self.trunkOrder || Math.max(re, rt) > TRUNK)) continue;
+            }
             const ox = P(i0, 0), oy = P(i0, 1), oz = P(i0, 2);
             const e1x = P(i1, 0) - ox, e1y = P(i1, 1) - oy, e1z = P(i1, 2) - oz;
             const e2x = P(i2, 0) - ox, e2y = P(i2, 1) - oy, e2z = P(i2, 2) - oz;
@@ -127,101 +112,55 @@ function findRegions(pos: Float32Array, triangles: Uint32Array, self: SelfCollis
             const den = d00 * d11 - d01 * d01;
             const v = (d11 * d20 - d01 * d21) / den, w = (d00 * d21 - d01 * d20) / den;
             if (v < 0 || w < 0 || v + w > 1) continue;
-            cut[e] = 1;
-            crossings.push(e, t);
-            // Each end point would go across, away from its side.
-            const nl = Math.hypot(nx, ny, nz);
-            for (const [i, d] of [[a, da], [b, db]] as const) {
-              const sg = d > 0 ? -1 : 1;
-              fix[3 * i] += (sg * nx) / nl; fix[3 * i + 1] += (sg * ny) / nl; fix[3 * i + 2] += (sg * nz) / nl;
-            }
+            shorten(pos, triangles, self, e, t, nx, ny, nz, result);
           }
         }
   }
-  if (!cut.some((c) => c)) return result;
-
-  // 2. Pieces of the garment once cut (union-find over uncut edges and seam twins).
-  const parent = Uint32Array.from({ length: n }, (_, i) => i);
-  const find = (x: number): number => {
-    while (parent[x] !== x) x = parent[x] = parent[parent[x]];
-    return x;
-  };
-  const union = (a: number, b: number) => {
-    const ra = find(a), rb = find(b);
-    if (ra !== rb) parent[ra] = rb;
-  };
-  for (let i = 0; i < n; i++) union(i, canon[i]);
-  for (let e = 0; e < E.length / 2; e++) if (!cut[e]) union(E[2 * e], E[2 * e + 1]);
-  const size = new Uint32Array(n);
-  for (let i = 0; i < n; i++) size[find(i)]++;
-  let main = 0;
-  for (let i = 0; i < n; i++) if (size[i] > size[main]) main = i;
-
-  // 3. Regions: small pieces touching a cut edge.
-  const region = new Int32Array(n).fill(-1);
-  const labels = new Map<number, number>();
-  for (let e = 0; e < E.length / 2; e++) {
-    if (!cut[e]) continue;
-    for (const i of [E[2 * e], E[2 * e + 1]]) {
-      const r = find(i);
-      if (r === main || size[r] > MAX_REGION * n) continue;
-      if (!labels.has(r)) labels.set(r, labels.size + 1);
-    }
-  }
-  let tangled = 0;
-  for (let i = 0; i < n; i++) {
-    region[i] = labels.get(find(i)) ?? -1;
-    if (region[i] >= 0) tangled++;
-  }
-  if (labels.size > MAX_REGIONS || tangled > MAX_TANGLED * n) {
-    for (let i = 0; i < n; i++) if (region[i] >= 0) result[4 * i + 3] = FREE;
-    for (let c = 0; c < crossings.length; c += 2) {
-      const e = crossings[c], t = crossings[c + 1];
-      for (const i of [E[2 * e], E[2 * e + 1], triangles[3 * t], triangles[3 * t + 1], triangles[3 * t + 2]]) result[4 * i + 3] = FREE;
-    }
-    return result;
-  }
-
-  // Open contours: crossings with no tangled region on either side of the edge.
-  for (let c = 0; c < crossings.length; c += 2) {
-    const e = crossings[c], t = crossings[c + 1];
-    if (region[E[2 * e]] >= 0 || region[E[2 * e + 1]] >= 0) continue;
-    for (const i of [E[2 * e], E[2 * e + 1], triangles[3 * t], triangles[3 * t + 1], triangles[3 * t + 2]])
-      if (region[i] < 0) result[4 * i + 3] = FREE;
-  }
-  if (!labels.size) return result;
-
-  // Directions: boundary vertices (on cut edges) first, then breadth-first inside each region
-  // (along the edges, and across seams to the twins).
-  const { vertexEdgeStart: VS, vertexEdges: VE } = self;
-  const twins = new Map<number, number[]>();
-  for (let i = 0; i < n; i++)
-    if (canon[i] !== i && region[i] >= 0) {
-      const list = twins.get(canon[i]) ?? [canon[i]];
-      list.push(i);
-      twins.set(canon[i], list);
-    }
-  const queue: number[] = [];
-  const done = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    if (region[i] < 0) continue;
-    const l = Math.hypot(fix[3 * i], fix[3 * i + 1], fix[3 * i + 2]);
-    if (l === 0) continue;
-    for (let a = 0; a < 3; a++) result[4 * i + a] = fix[3 * i + a] / l;
-    result[4 * i + 3] = region[i];
-    done[i] = 1;
-    queue.push(i);
-  }
-  const visit = (i: number, j: number) => {
-    if (done[j] || region[j] !== region[i]) return;
-    done[j] = 1;
-    for (let a = 0; a < 4; a++) result[4 * j + a] = result[4 * i + a];
-    queue.push(j);
-  };
-  for (let q = 0; q < queue.length; q++) {
-    const i = queue[q];
-    for (let k = VS[i]; k < VS[i + 1]; k++) visit(i, E[2 * (VE[k] >> 1) + 1 - (VE[k] & 1)]);
-    for (const j of twins.get(canon[i]) ?? []) visit(i, j);
+  // Where many crossings pull the same way, no faster than for one.
+  for (let o = 0; o < 4 * n; o += 4) {
+    const l = Math.hypot(result[o], result[o + 1], result[o + 2]);
+    if (l > 1) for (let k = 0; k < 3; k++) result[o + k] /= l;
   }
   return result;
+}
+
+/**
+ * The crossing of edge `e` with triangle `t`, of normal (nx, ny, nz): releases their vertices, and adds
+ * to each the way that shortens the contour — the edge's one way, the triangle's the other. At the
+ * crossing, the contour leaves into each triangle of the edge along r, where that triangle and `t`
+ * meet; moved by g, the edge takes the crossing point along, which also slides on the edge (its way: d):
+ *   g = Σ r − 2 (d·r) / (d·n) n.
+ */
+function shorten(pos: Float32Array, T: Uint32Array, { edges: E, edgeTriangleStart, edgeTriangles }: SelfCollisionModel, e: number, t: number, nx: number, ny: number, nz: number, result: Float32Array) {
+  const nl = Math.hypot(nx, ny, nz) || 1;
+  nx /= nl; ny /= nl; nz /= nl;
+  const a = E[2 * e], b = E[2 * e + 1];
+  const ax = pos[3 * a], ay = pos[3 * a + 1], az = pos[3 * a + 2];
+  let dx = pos[3 * b] - ax, dy = pos[3 * b + 1] - ay, dz = pos[3 * b + 2] - az;
+  const dl = Math.hypot(dx, dy, dz) || 1;
+  dx /= dl; dy /= dl; dz /= dl;
+  const dn = dx * nx + dy * ny + dz * nz;
+  let gx = 0, gy = 0, gz = 0;
+  for (let k = edgeTriangleStart[e]; k < edgeTriangleStart[e + 1]; k++) {
+    const f = 3 * edgeTriangles[k], i = 3 * T[f], j = 3 * T[f + 1], l = 3 * T[f + 2];
+    const ux = pos[j] - pos[i], uy = pos[j + 1] - pos[i + 1], uz = pos[j + 2] - pos[i + 2];
+    const vx = pos[l] - pos[i], vy = pos[l + 1] - pos[i + 1], vz = pos[l + 2] - pos[i + 2];
+    const mx = uy * vz - uz * vy, my = uz * vx - ux * vz, mz = ux * vy - uy * vx;
+    let rx = my * nz - mz * ny, ry = mz * nx - mx * nz, rz = mx * ny - my * nx;
+    const rl = Math.hypot(rx, ry, rz) || 1;
+    rx /= rl; ry /= rl; rz /= rl;
+    // Into the triangle: on the side of the edge its middle is on.
+    const cx = (pos[i] + pos[j] + pos[l]) / 3 - ax, cy = (pos[i + 1] + pos[j + 1] + pos[l + 1]) / 3 - ay, cz = (pos[i + 2] + pos[j + 2] + pos[l + 2]) / 3 - az;
+    const along = cx * dx + cy * dy + cz * dz;
+    if (rx * (cx - along * dx) + ry * (cy - along * dy) + rz * (cz - along * dz) < 0) { rx = -rx; ry = -ry; rz = -rz; }
+    const slide = Math.abs(dn) > MIN_CROSSING ? (2 * (dx * rx + dy * ry + dz * rz)) / dn : 0;
+    gx += rx - slide * nx; gy += ry - slide * ny; gz += rz - slide * nz;
+  }
+  const release = (v: number, way: number) => {
+    const o = 4 * v;
+    result[o] += way * gx; result[o + 1] += way * gy; result[o + 2] += way * gz;
+    result[o + 3] = FREE;
+  };
+  release(a, 1); release(b, 1);
+  for (let c = 0; c < 3; c++) release(T[3 * t + c], -1);
 }

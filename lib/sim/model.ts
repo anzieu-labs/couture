@@ -572,6 +572,9 @@ export const weightFrom = (p: Pick<ClothParams, "sewTime" | "sewLast">) => p.sew
 /** When the garment is put together, seams closed and the worst of its folds undone (s): it may be taken hold of. */
 export const assembledAt = (p: Pick<ClothParams, "sewTime" | "selfDelay">) => p.sewTime + (p.selfDelay < 0 ? SELF_DELAY : p.selfDelay);
 
+/** Whether the garment is on at `time`, come to rest on the body: from then on it may be pulled about (layers.ts). */
+export const isWorn = (p: ClothParams, time: number) => time > (p.sewLast > 0 ? p.sewTime + RELEASE.calmTime : assembledAt(p));
+
 /** When self-collisions start (s). */
 export const selfFrom = (p: Pick<ClothParams, "sewTime" | "selfDelay">) => p.sewTime + p.selfDelay;
 

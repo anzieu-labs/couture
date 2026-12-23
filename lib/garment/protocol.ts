@@ -80,6 +80,8 @@ export interface TanglesRequest {
   type: "tangles";
   id: number;
   positions: Float32Array;
+  /** Simulated time they were read at (s). */
+  time: number;
 }
 
 /** "gpu" mode: the garment fastened to the skeleton (sim/tether.ts) as it hangs in read-back positions, the body standing. */

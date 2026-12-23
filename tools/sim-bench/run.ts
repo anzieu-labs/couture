@@ -100,6 +100,11 @@ const GRAB: Scenario[] = [
   { name: "grab: tshirt jersey, hem folded up (gpu preset)", garment: "tshirt", textile: "jersey", mode: "gpu", duration: 7.5, grab: { where: "hem", at: 3, pull: [-0.2, 0.3, 0], ramp: 0.5, hold: 1 } },
   // The tail of a buttoned front, free under its last button: it has to come back down, not knot (sim/layers.ts lapFrom).
   { name: "grab: shirt satin, hem folded up (gpu preset)", garment: "shirt", textile: "satin", mode: "gpu", duration: 7.5, grab: { where: "hem", at: 4.5, pull: [0.02, 0.3, 0.12], ramp: 0.4, hold: 0.1 } },
+  // Pulled where a layer goes over another (sim/layers.ts), the tangles known as late as on the GPU: the
+  // collar has to fold back down on both sides, and the armhole not to knot once let go (some folds
+  // of the trunk stay caught in the sleeve).
+  { name: "grab: shirt jersey, collar pulled up (gpu preset)", garment: "shirt", textile: "jersey", mode: "gpu", duration: 8, untangleDelay: 0.15, grab: { where: { piece: "collar", near: [0.05, 0.7, 0.12] }, at: 4.5, pull: [0, 0.18, 0.12], ramp: 0.5, hold: 1 } },
+  { name: "grab: oversize jersey, side pulled away (gpu preset)", garment: "oversize.homme", textile: "jersey", mode: "gpu", duration: 6.5, untangleDelay: 0.15, grab: { where: { piece: "front", near: [0.2, 0.45, 0.05] }, at: 3, pull: [0.35, 0.1, 0.1], ramp: 0.5, hold: 1 } },
   { name: "grab: tshirt jersey, hem pulled down (gpu preset)", garment: "tshirt", textile: "jersey", mode: "gpu", duration: 7.5, grab: { where: "hem", at: 3, pull: [0, -0.5, 0], ramp: 0.5, hold: 1 } },
 ];
 /** The GPU solver's settings (1 cm mesh, 20 substeps) on the CPU: slow, the reference for what ships. */

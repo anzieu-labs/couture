@@ -3,7 +3,7 @@ import type { SdfGrid } from "../bodySdf";
 import type { PoseAt } from "../cloth";
 import { GRAB, selfInterval, type GrabPatch } from "../grab";
 import { labelLayers } from "../untangle";
-import { assembling, bandLimit, stuffingLimit, stuffingMax, substepState, sweepPlan, type ClothModel } from "../model";
+import { assembling, bandLimit, isWorn, stuffingLimit, stuffingMax, substepState, sweepPlan, type ClothModel } from "../model";
 import { TETHER_STRIDE } from "../tether";
 import { SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_VT_LIST } from "../selfCollision";
 import {
@@ -24,6 +24,7 @@ import {
   selfFillEdgeWGSL,
   selfFillTriWGSL,
   selfListEdgeWGSL,
+  selfLayersWGSL,
   selfListTriWGSL,
   selfScanWGSL,
   selfVertexTriangleWGSL,
@@ -57,8 +58,8 @@ const STUFF_SIZE = 48;
  * substep are uploaded with each frame. Self-collisions (lib/sim/selfCollision.ts):
  * once per frame, for triangles then edges, hash (count, prefix sum, fill) and
  * candidate lists; every `self.interval` substeps, vertex ↔ triangle and
- * edge ↔ edge over the lists, then apply. Tangled regions
- * (lib/sim/untangle.ts) are analysed on the CPU from read-back positions
+ * edge ↔ edge over the lists, then apply. Where layers cross
+ * (lib/sim/untangle.ts) is analysed on the CPU from read-back positions
  * (readPositions) and uploaded with setTangles.
  */
 export class GpuClothSolver {
@@ -270,8 +271,13 @@ export class GpuClothSolver {
       const vertexEdgeStart = storage(self.vertexEdgeStart), vertexEdges = storage(self.vertexEdges);
       // The layers are known from the start (layers.ts); the rest, from the first analysis.
       const known = new Float32Array(4 * n);
-      if (self.layers) labelLayers(initial, m.triangles, self.layers, known);
+      if (self.layers) labelLayers(initial, self.layers, false, known, self.layers.ranked.length);
       const tangle = (this.tangle = storage(known));
+      const L = self.layers?.lasting ? self.layers : undefined;
+      const layers = L && pipeline(selfLayersWGSL);
+      const ranked = L && new Int32Array(4 * L.lasting);
+      L?.ranked.subarray(0, L.lasting).forEach((v, k) => ranked!.set([v, L.fanStart[k], L.fanStart[k + 1], L.outward[v] * L.rank[v]], 4 * k));
+      const layers0 = L && group(layers!, 0, [this.positions, tangle, storage(ranked as unknown as Uint32Array), storage(L.fans), storage(L.neck)]);
       const params = uniform(32);
       const pd = new ArrayBuffer(32);
       new Float32Array(pd, 0, 5).set([self.listTriCell, self.listEdgeCell, self.distance, self.reach, self.listEdgeGrow]);
@@ -285,9 +291,10 @@ export class GpuClothSolver {
       const g0 = {
         vt: group(pipes.vt, 0, [this.positions, snapshot, tris, vtList, vtCount, vtOut, tangle]),
         ee: group(pipes.ee, 0, [this.positions, snapshot, edges, eeList, eeCount, eeOut, tangle, vtOut]),
-        apply: group(pipes.apply, 0, [this.positions, snapshot, vtOut, eeOut, vertexEdgeStart, vertexEdges, invMass]),
+        apply: group(pipes.apply, 0, [this.positions, snapshot, vtOut, eeOut, vertexEdgeStart, vertexEdges, invMass, tangle]),
       };
       const g1 = Array.from({ length: p.substeps }, (_, s) => ({
+        layers: layers && group(layers, 1, [substepSlot(s)]),
         vt: group(pipes.vt, 1, [substepSlot(s), params]),
         ee: group(pipes.ee, 1, [substepSlot(s), params]),
         apply: group(pipes.apply, 1, [substepSlot(s)]),
@@ -307,6 +314,7 @@ export class GpuClothSolver {
           frameKernel("listEdge", pipes.listEdge, [this.positions, edges, edgeTable, edgeEntries, vtCount, eeList, eeCount, tangle], edgeCount),
         ],
         pass: (s) => [
+          ...(L ? [{ name: "layers", pipe: layers!, g0: layers0!, g1: g1[s].layers!, count: L.lasting }] : []),
           { name: "vertexTriangle", pipe: pipes.vt, g0: g0.vt, g1: g1[s].vt, count: n },
           { name: "edgeEdge", pipe: pipes.ee, g0: g0.ee, g1: g1[s].ee, count: edgeCount },
           { name: "apply", pipe: pipes.apply, g0: g0.apply, g1: g1[s].apply, count: n },
@@ -460,6 +468,7 @@ export class GpuClothSolver {
         new Uint32Array(slot, UNIFORM_SLOT * s + 8, 4).set([st.seamsFree ? 1 : 0, posed ? 1 : 0, (s * stride) / 4, st.selfActive ? 1 : 0]);
         new Float32Array(slot, UNIFORM_SLOT * s + 24, 1)[0] = Math.min(st.claspGoal, 1e9);
         new Float32Array(slot, UNIFORM_SLOT * s + 28, 3).set([st.lastK, Math.exp(-st.damping * h), Math.min(st.speedCap * h, 1e9)]);
+        new Uint32Array(slot, UNIFORM_SLOT * s + 40, 1)[0] = isWorn(p, this.time + s * h) ? 1 : 0;
         if (stuffing && filling) {
           new Float32Array(filling, UNIFORM_SLOT * s, 4).set([...stuffing.origin, st.filled * stuffing.volume]);
           new Uint32Array(filling, UNIFORM_SLOT * s + 16, 1)[0] = s;
@@ -553,7 +562,7 @@ export class GpuClothSolver {
     this.bound = true;
   }
 
-  /** Tangled regions (untangle.ts output) for the self-collision passes. */
+  /** Where layers cross (untangle.ts output) for the self-collision passes. */
   setTangles(tangle: Float32Array) {
     // Size check: a reply computed for another mesh must never reach this buffer.
     if (this.tangle && tangle.byteLength === this.tangle.size)

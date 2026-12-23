@@ -1,9 +1,9 @@
 import type { BodySdf } from "../../lib/sim/bodySdf";
 import { CpuClothSolver, type PoseAt } from "../../lib/sim/cloth";
 import { selfInterval } from "../../lib/sim/grab";
-import { assembling, substepState, type ClothModel } from "../../lib/sim/model";
+import { assembling, isWorn, substepState, type ClothModel } from "../../lib/sim/model";
 import { UNTANGLE_INTERVAL, type SelfCollider } from "../../lib/sim/selfCollision";
-import { findTangles } from "../../lib/sim/untangle";
+import { findTangles, labelLayers } from "../../lib/sim/untangle";
 import { NewtonPcg, type Elastic } from "./pcg";
 
 /**
@@ -194,8 +194,8 @@ export class PcgGarmentSolver extends CpuClothSolver {
       else if (s.self && (sub + 1) % selfEvery === 0) {
         if (selfActive && this.time - s.untangledAt >= UNTANGLE_INTERVAL) {
           s.untangledAt = this.time;
-          findTangles(pos, m.triangles, m.self!, s.self.tangle);
-        }
+          findTangles(pos, m.triangles, m.self!, isWorn(p, this.time), s.self.tangle);
+        } else if (selfActive && m.self!.layers) labelLayers(pos, m.self!.layers, isWorn(p, this.time), s.self.tangle);
         if (selfActive && !m.self!.perFrame) s.self.detect(pos);
         s.self.solve(pos, invMass, selfActive);
       }

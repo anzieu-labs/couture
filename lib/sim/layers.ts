@@ -8,6 +8,14 @@ import { isDoubled } from "../pattern/types";
  * right side is known, so it is given to them (untangle.ts, selfCollision.ts pairSide) — what
  * the seams dragged through the layer under it while the garment was sewn comes back over it,
  * instead of staying crossed.
+ *
+ * Once the garment is on (`worn`, model.ts isWorn), it may be pulled about:
+ *  - the trunk has no order any more (but on the coarse mesh: selfCollision.ts trunkOrder). Laid and sewn on their sides, it and the sleeves are kept there
+ *    by self-collisions; told the order for good, a sleeve pulled by hand folded the trunk with it at
+ *    the armhole, where it faced the other way: it was drawn through the sleeve, and the knot grew
+ *    once let go (0 to 51 crossings before the pull, 1340 to 1960 after);
+ *  - a collar has none where it is turned up: it faces the neck there, and would be pushed through its
+ *    own stand. It has it again as it comes back down.
  */
 export interface Layers {
   /** Per vertex: 0 for what has no order; else the higher one goes over whatever is lower. */
@@ -17,6 +25,14 @@ export interface Layers {
    * against it (-1): away from the body, but for the trunk — under the sleeves, on the body's side.
    */
   outward: Int8Array;
+  /** The vertices that have a rank: those that keep it once the garment is on, `lasting` of them, then the trunk's. */
+  ranked: Uint32Array;
+  lasting: number;
+  /** The way each of `ranked` faces: its triangles, by their two other corners, from fanStart[k] to fanStart[k + 1] (in pairs). */
+  fanStart: Uint32Array;
+  fans: Uint32Array;
+  /** Points round the neck, on the seam of the collar: their middle tells where it is turned up. */
+  neck: Uint32Array;
 }
 
 /**
@@ -25,7 +41,10 @@ export interface Layers {
  * there, nothing told it — the crossing ends on the seam and encloses nothing (untangle.ts).
  */
 export const TRUNK = 1;
-const LAP = 2, COLLAR = 3;
+const LAP = 2;
+export const COLLAR = 3;
+/** Most points of the collar's seam in `neck`. */
+const NECK_POINTS = 16;
 /** How much wider than the lap itself the strip that goes over is taken. */
 const STRIP = 1.4;
 
@@ -112,5 +131,16 @@ export function buildLayers(mesh: GarmentMesh, placed: Float32Array, strips = la
     const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     for (let a = 0; a < 3; a++) facing[p] += normal[a] * (placed[i + a] - c[a] / c[3]);
   }
-  return { rank, outward: Int8Array.from(mesh.piece, (p, i) => (facing[p] < 0 ? -1 : 1) * (rank[i] === TRUNK ? -1 : 1)) };
+  const outward = Int8Array.from(mesh.piece, (p, i) => (facing[p] < 0 ? -1 : 1) * (rank[i] === TRUNK ? -1 : 1));
+
+  const lasting = Array.from(rank.keys()).filter((i) => rank[i] > TRUNK), trunk = Array.from(rank.keys()).filter((i) => rank[i] === TRUNK);
+  const ranked = Uint32Array.from([...lasting, ...trunk]);
+  const around: number[][] = Array.from({ length: n }, () => []);
+  for (let t = 0; t < T.length; t += 3) for (let c = 0; c < 3; c++) around[T[t + c]].push(T[t + ((c + 1) % 3)], T[t + ((c + 2) % 3)]);
+  const fanStart = new Uint32Array(ranked.length + 1);
+  ranked.forEach((v, k) => (fanStart[k + 1] = fanStart[k] + around[v].length / 2));
+  const seam = [...new Set(mesh.seams)].filter((v) => rank[v] === COLLAR);
+  const step = Math.max(1, seam.length / NECK_POINTS);
+  const neck = Uint32Array.from({ length: Math.min(seam.length, NECK_POINTS) }, (_, k) => seam[Math.floor(k * step)]);
+  return { rank, outward, ranked, lasting: lasting.length, fanStart, fans: Uint32Array.from(Array.from(ranked, (v) => around[v]).flat()), neck };
 }
