@@ -2,8 +2,8 @@ import { BONE_STRIDE } from "../avatar/skeleton";
 import { LIMB_STRIDE, type BodySdf } from "./bodySdf";
 import { GRAB, selfInterval, solveGrab, type GrabPatch } from "./grab";
 import { assembling, bandLimit, BELT, isWorn, pairGoal, PLINTH, stuffingLimit, stuffingPressure, substepState, sweepPlan, type ClothModel, type Sweep } from "./model";
-import { applyAffine, applyInverse, blendAt, IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE } from "./posedBody";
-import { bindTethers, TETHER_STRIDE } from "./tether";
+import { applyAffine, applyInverse, blendAt, IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE, SAME_PLACE } from "./posedBody";
+import { backSpring, bindTethers, recalls, TETHER, TETHER_STRIDE } from "./tether";
 import { SelfCollider, UNTANGLE_INTERVAL } from "./selfCollision";
 import { findTangles, labelLayers } from "./untangle";
 
@@ -79,6 +79,11 @@ export class CpuClothSolver {
     };
   }
 
+  /** Whether the cloth is free to pass through itself up to the end of the next `dt` seconds: in motion mode, and on the way back from it (tether.ts). */
+  private unlayered(dt: number): boolean {
+    return !!this.tethers && (this.tethered || (recalls(this.tethers) && backSpring(this.time + dt - this.ranUntil) > 0));
+  }
+
   /** Takes hold of the cloth by `patch` (grab.ts), the hand at `target`; null lets go. */
   setGrab(patch: GrabPatch | null, target: readonly [number, number, number] = [0, 0, 0]) {
     if (this.grab && !patch) this.heldUntil = this.time + GRAB.settle;
@@ -93,6 +98,8 @@ export class CpuClothSolver {
   /** Motion mode's tethers (tether.ts), as bound by bind(); whether they hold the cloth. */
   private tethers: Float32Array | null = null;
   tethered = false;
+  /** Simulated time at which the cloth was last held by its tethers: it goes back to its drape from there (tether.ts). */
+  private ranUntil = -Infinity;
 
   /** Fastens the garment as it hangs now to the skeleton (tether.ts): to be called while the body stands still. */
   bind() {
@@ -114,7 +121,7 @@ export class CpuClothSolver {
       const reach = T[o + 3];
       if (reach < 0 || !invMass[i]) continue;
       if (posed) {
-        blendAt(sdf, this.bones!, T[o + 4], T[o + 5], T[o + 6], M);
+        blendAt(sdf, this.bones!, T[o], T[o + 1], T[o + 2], M);
         applyAffine(M, T[o], T[o + 1], T[o + 2], a);
       } else {
         a[0] = T[o]; a[1] = T[o + 1]; a[2] = T[o + 2];
@@ -127,6 +134,27 @@ export class CpuClothSolver {
     }
   }
 
+  /** Each vertex taken `share` of the way back (of `most` metres of it at most) to where it hung when bound, carried by the bones (tether.ts). */
+  private solveBack(posed: boolean, share: number, most = Infinity) {
+    const { pos, blend: M, q: a } = this;
+    const T = this.tethers!, U = new Uint32Array(T.buffer, T.byteOffset, T.length), invMass = this.m.invMass;
+    for (let i = 0, o = 0; o < T.length; i++, o += TETHER_STRIDE) {
+      if (T[o + 3] < 0 || !invMass[i]) continue;
+      a[0] = T[o + 4]; a[1] = T[o + 5]; a[2] = T[o + 6];
+      if (posed) {
+        M.fill(0);
+        for (let c = 0; c < 4; c++) {
+          const w = ((U[o + 9] >>> (8 * c)) & 0xff) / 255, b = ((U[o + 8] >>> (8 * c)) & 0xff) * BONE_STRIDE;
+          if (w) for (let e = 0; e < BONE_STRIDE; e++) M[e] += w * this.bones![b + e];
+        }
+        applyAffine(M, a[0], a[1], a[2], a);
+      }
+      const far = Math.hypot(a[0] - pos[3 * i], a[1] - pos[3 * i + 1], a[2] - pos[3 * i + 2]);
+      const k = far > most ? (share * most) / far : share;
+      for (let c = 0; c < 3; c++) pos[3 * i + c] += (a[c] - pos[3 * i + c]) * k;
+    }
+  }
+
   /** Advances `dt` seconds; `poseAt` animates the body (bone transforms at each substep). */
   step(dt: number, poseAt?: PoseAt) {
     const { m, pos, prev, vel, grab } = this;
@@ -135,11 +163,12 @@ export class CpuClothSolver {
     const plans = assembling(p, this.time) ? this.sweeps.assembling : this.sweeps.draping;
     const selfEvery = selfInterval(p, !!grab || this.time < this.heldUntil);
     // The candidates of the frame's self-collision passes (if they are on by its end), from where the cloth is as it starts.
-    if (this.self && m.self!.perFrame && !(this.tethered && this.tethers) && selfEvery > 0 && selfEvery <= p.substeps && substepState(p, this.time + dt - h).selfActive)
+    if (this.self && m.self!.perFrame && !this.unlayered(dt) && selfEvery > 0 && selfEvery <= p.substeps && substepState(p, this.time + dt - h).selfActive)
       this.self.detect(pos);
     for (let s = 0; s < p.substeps; s++) {
       const { gravity, sewK, lastK, speedCap, damping, seamsFree, selfActive, claspGoal, filled } = substepState(p, this.time);
-      const damp = Math.exp(-damping * h);
+      const home = this.tethers && !this.tethered && recalls(this.tethers) ? backSpring(this.time + h / 2 - this.ranUntil) : 0;
+      const damp = Math.exp(-Math.max(damping, 2 * home) * h);
       const posed = !!(poseAt && this.bones && poseAt(this.time + h, this.bones));
       if (m.stuffing && filled > 0) this.stuff(filled * m.stuffing.volume, h);
       for (let i = 0; i < m.vertexCount; i++) {
@@ -165,8 +194,11 @@ export class CpuClothSolver {
       }
       this.solveBands(this.time);
       // Motion mode (tether.ts): the cloth held by its tethers to the skeleton, no self-collision.
-      const tethered = this.tethered && !!this.tethers;
-      if (tethered) this.solveTethers(posed);
+      if (this.tethered && this.tethers) {
+        if (recalls(this.tethers)) this.solveBack(posed, (TETHER.spring * h) ** 2, TETHER.give);
+        this.solveTethers(posed);
+        this.ranUntil = this.time + h;
+      } else if (home > 0) this.solveBack(posed, (home * h) ** 2);
       else if (this.self && (s + 1) % selfEvery === 0) {
         if (selfActive && !this.found && this.time - this.untangledAt >= UNTANGLE_INTERVAL) {
           this.untangledAt = this.time;
@@ -184,6 +216,11 @@ export class CpuClothSolver {
       if (speedCap < Infinity) this.capMotion(speedCap * h);
       for (let i = 0; i < pos.length; i++) vel[i] = (pos[i] - prev[i]) / h;
       this.time += h;
+    }
+    // Left behind, the sides would be those of the cloth as the run began.
+    if (this.self && this.unlayered(0)) {
+      this.self.forget(pos);
+      this.found = null;
     }
     if (grab) grab.from = grab.to;
   }
@@ -465,6 +502,7 @@ export class CpuClothSolver {
           const o = L[l + 7] * BONE_STRIDE;
           for (let e = 0; e < BONE_STRIDE; e++) B[e] = this.bones![o + e];
           applyInverse(B, pos[i], pos[i + 1], pos[i + 2], q0);
+          if (consistent && (q0[0] - q[0]) ** 2 + (q0[1] - q[1]) ** 2 + (q0[2] - q[2]) ** 2 < SAME_PLACE * SAME_PLACE) continue;
           const dl = sdf.sample(q0[0], q0[1], q0[2]);
           if (dl >= deepest) continue;
           blendAt(sdf, this.bones!, q0[0], q0[1], q0[2], M);

@@ -5,7 +5,7 @@ import { CpuClothSolver } from "../sim/cloth";
 import { GRAB, selectGrab } from "../sim/grab";
 import { type ClothModel, type ClothParams, restDeadline, RestDetector, assembledAt, isWorn, tensileModuli } from "../sim/model";
 import type { BodySdf } from "../sim/bodySdf";
-import { bindTethers } from "../sim/tether";
+import { bindFrom, bindTethers } from "../sim/tether";
 import { findTangles } from "../sim/untangle";
 import { prepareGarment } from "./prepare";
 import type { DressRequest, GarmentGeometry, GrabRequest, MotionRequest, WorkerRequest, WorkerResponse } from "./protocol";
@@ -119,7 +119,9 @@ async function run(j: Job) {
     do {
       const realTime = animator.moving(solver.time) || j.holding || solver.time < j.liveUntil;
       if (realTime && lag < FRAME_DT) break;
-      // Motion mode (sim/tether.ts): held by its tethers while the body runs.
+      // Motion mode (sim/tether.ts): held by its tethers while the body runs. Bound before the body
+      // first moves, whether or not the garment has come to rest by then.
+      if (!solver.bound && !j.holding && solver.time >= Math.max(bindFrom(params), j.movedAt + 0.5) && (animator.waiting(solver.time) || !animator.sample(solver.time, bones))) solver.bind();
       solver.tethered = solver.bound && animator.running(solver.time);
       solver.step(FRAME_DT, poseAt);
       if (realTime) lag -= FRAME_DT;

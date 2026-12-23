@@ -150,6 +150,14 @@ export class Skeleton {
     this.soleHeight = soleHeight;
   }
 
+  /** For each bone, the one of the trunk its limb hangs from (shoulders and pelvis are of the trunk): itself, in the trunk. */
+  trunk(): number[] {
+    return this.labels.map((_, bone) => {
+      while (/^(upperarm|lowerarm|wrist|upperleg|lowerleg|foot)/.test(this.labels[bone]) && this.parents[bone] >= 0) bone = this.parents[bone];
+      return bone;
+    });
+  }
+
   head(label: string): Vec3 {
     const i = this.index[label];
     return [this.heads[3 * i], this.heads[3 * i + 1], this.heads[3 * i + 2]];

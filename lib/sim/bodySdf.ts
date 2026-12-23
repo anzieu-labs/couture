@@ -82,6 +82,8 @@ export class BodySdf implements SdfGrid {
   readonly nx: number;
   readonly ny: number;
   readonly nz: number;
+  /** For each bone, the one of the trunk it hangs from — itself in the trunk (tether.ts); null: no skeleton. */
+  trunk: ArrayLike<number> | null = null;
 
   constructor(
     positions: Float32Array,

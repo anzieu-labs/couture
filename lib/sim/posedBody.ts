@@ -39,7 +39,11 @@ import type { BodySdf } from "./bodySdf";
  * limb (SdfGrid.limbs: forearms, hands, lower legs, feet): q = Bₖ⁻¹·p, kept if it falls in
  * the limb's bounding capsule, under the skin offset, and in skin that the limb's bone does
  * drive (blend at q ≈ Bₖ, same tolerance). The deepest such contact pushes the vertex out;
- * no friction there (the reference position belongs to the other preimage).
+ * no friction there (the reference position belongs to the other preimage). Unless that limb is
+ * where the vertex already lies: round a bent knee or elbow the skin is blended between two
+ * bones, the limb's alone puts it up to POSE_TOLERANCE off, and the cloth lying there was pushed
+ * out by one and let back by the other — a skirt caught and bunched on the knees of a walker.
+ * So a q within SAME_PLACE of the vertex's own (trusted) preimage is left to the iteration.
  *
  * Impacts (on the limbs above only — rest-space points inside a limb's capsule —, where the
  * cloth meets fast-moving skin): contacts are
@@ -64,6 +68,11 @@ import type { BodySdf } from "./bodySdf";
 
 /** Largest |M₁·q₀ − p| (m) for which the rest-space preimage is trusted. */
 export const POSE_TOLERANCE = 0.005;
+/**
+ * A limb's rigid preimage this near (m) the one the vertex is followed at is the same place on
+ * the body, which the followed one knows better: see Limbs above.
+ */
+export const SAME_PLACE = 0.03;
 /**
  * Speed of the cloth relative to the skin (m/s) from which a vertex entering the body sticks
  * where it entered, and above which it sticks fully.

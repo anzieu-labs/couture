@@ -452,6 +452,12 @@ export class SelfCollider {
     }
   }
 
+  /** The cloth is where it is, layers in any order (motion mode, tether.ts): sides are told from here on, and nothing is known to be tangled. */
+  forget(pos: Float32Array) {
+    this.snapshot.set(pos);
+    this.tangle.fill(0);
+  }
+
   /** One pass on `pos` (in place), over the candidates of the frame (detect); `active` false (not started yet) only refreshes the snapshot. */
   solve(pos: Float32Array, invMass: Float32Array, active: boolean) {
     if (!active) {

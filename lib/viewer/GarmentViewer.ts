@@ -16,6 +16,7 @@ import { MeshSlicer } from "../geometry/slice";
 import type { P2 } from "../pattern/curves";
 import { onDog, standsAlone, type BodyMeasures, type Handle, type Pattern, type Pocket } from "../pattern/types";
 import { PLINTH, REST, restDeadline, selfFrom, type ClothParams } from "../sim/model";
+import { bindFrom } from "../sim/tether";
 import { UNTANGLE_INTERVAL } from "../sim/selfCollision";
 import type { Textile } from "../textiles/catalog";
 import type { TextileColors } from "../textiles/generate";
@@ -108,6 +109,8 @@ interface Garment {
     movedAt: number;
     /** Simulated time of the last intersection analysis request. */
     untangledAt: number;
+    /** The garment was sent to be fastened to the skeleton for the first time (tether.ts bindFrom). */
+    bindSent: boolean;
     /** Picking: simulated time of `positions`, and when they were last asked for (ms). */
     readTime: number;
     readAt: number;
@@ -1059,6 +1062,7 @@ export class GarmentViewer {
         measuredAt: -Infinity,
         movedAt: -Infinity,
         untangledAt: -Infinity,
+        bindSent: false,
         readTime: -1,
         readAt: -Infinity,
       },
@@ -1110,8 +1114,17 @@ export class GarmentViewer {
       gpu.movedAt = solver.time;
       gpu.still = 0;
     }
+    // Fastened to the skeleton before the body first moves (it may go straight into a run), whether
+    // or not the garment has come to rest by then.
+    if (!gpu.bindSent && !holding && solver.time >= Math.max(bindFrom(gpu.model.params), gpu.movedAt + 0.5) && (this.animator.waiting(this.clock) || !this.animator.sample(this.clock, this.bones))) {
+      const read = solver.readPositions();
+      if (read) {
+        gpu.bindSent = true;
+        read.then((p) => this.garment?.gpu === gpu && this.simulator.bind(p)).catch(() => {});
+      }
+    }
     // Tangled regions: analysed in the worker from read-back positions.
-    if (solver.time > selfFrom(gpu.model.params) && solver.time - gpu.untangledAt >= UNTANGLE_INTERVAL) {
+    if (!solver.unlayered && solver.time > selfFrom(gpu.model.params) && solver.time - gpu.untangledAt >= UNTANGLE_INTERVAL) {
       const read = solver.readPositions();
       if (read) {
         const time = (gpu.untangledAt = solver.time);
@@ -1137,7 +1150,10 @@ export class GarmentViewer {
       // the next run) — worked out in the worker, from the positions read back.
       if (!this.animator.sample(this.clock, this.bones)) {
         const read = solver.readPositions();
-        read?.then((p) => this.garment?.gpu === gpu && this.simulator.bind(p)).catch(() => {});
+        if (read) {
+          gpu.bindSent = true;
+          read.then((p) => this.garment?.gpu === gpu && this.simulator.bind(p)).catch(() => {});
+        } else gpu.done = false; // another read-back is in flight: at the next frame
       }
     }
     this.onSimProgress?.(gpu.done ? 1 : Math.min(1, solver.time / gpu.duration));

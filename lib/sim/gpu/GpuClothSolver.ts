@@ -4,7 +4,7 @@ import type { PoseAt } from "../cloth";
 import { GRAB, selfInterval, type GrabPatch } from "../grab";
 import { labelLayers } from "../untangle";
 import { assembling, bandLimit, isWorn, stuffingLimit, stuffingMax, substepState, sweepPlan, type ClothModel } from "../model";
-import { TETHER_STRIDE } from "../tether";
+import { backSpring, recalls, TETHER, TETHER_STRIDE } from "../tether";
 import { SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_VT_LIST } from "../selfCollision";
 import {
   bandsWGSL,
@@ -83,9 +83,17 @@ export class GpuClothSolver {
   private readonly stuffUniform: GPUBuffer | null = null;
   /** Motion mode's tethers (tether.ts): none until setTethers. */
   private readonly tethers: GPUBuffer;
-  private bound = false;
+  bound = false;
+  /** Whether they call the garment back to its drape (tether.ts). */
+  private recalled = false;
   /** Motion mode: the cloth held by its tethers, no self-collision (once it has been bound). */
   tethered = false;
+  /** Simulated time at which the cloth was last held by its tethers: it goes back to its drape from there (tether.ts). */
+  private ranUntil = -Infinity;
+  /** Whether the cloth is free to pass through itself: in motion mode, and on the way back from it. */
+  get unlayered(): boolean {
+    return this.bound && (this.tethered || (this.recalled && backSpring(this.time - this.ranUntil + 1e-5) > 0));
+  }
   private readonly tangle: GPUBuffer | null = null;
   /**
    * For the bench (tools/sim-bench/gpu-probe.js): the self-collision kernels in the order they
@@ -237,6 +245,7 @@ export class GpuClothSolver {
     const triCount = m.triangles.length / 3;
     type SelfKernel = { name: string; pipe: GPUComputePipeline; g0: GPUBindGroup; g1: GPUBindGroup; count: number };
     /** Once per frame: the hash tables and the candidate lists; at the pass of substep s: the contacts. */
+    let sides: GPUBuffer | null = null;
     let selfGroups: { frame: SelfKernel[]; pass: (s: number) => SelfKernel[] } | null = null;
     if (self) {
       const edgeCount = self.edges.length / 2;
@@ -266,7 +275,7 @@ export class GpuClothSolver {
       const edgeEntries = storage(new Uint32Array(edgeCount * SELF_CELLS_PER_AXIS ** 3));
       const vtList = storage(new Uint32Array(n * SELF_VT_LIST)), vtCount = storage(new Uint32Array(n));
       const eeList = storage(new Uint32Array(edgeCount * SELF_EE_LIST)), eeCount = storage(new Uint32Array(edgeCount));
-      const snapshot = storage(initial);
+      const snapshot = (sides = storage(initial));
       const vtOut = storage(new Float32Array(4 * n)), eeOut = storage(new Float32Array(8 * edgeCount));
       const vertexEdgeStart = storage(self.vertexEdgeStart), vertexEdges = storage(self.vertexEdges);
       // The layers are known from the start (layers.ts); the rest, from the first analysis.
@@ -371,7 +380,6 @@ export class GpuClothSolver {
 
     this.encodeFrame = (encoder, early, held) => {
       const selfEvery = selfInterval(p, held);
-      const tethered = this.tethered && this.bound;
       if (stuff) encoder.clearBuffer(stuff.cells);
       const pass = encoder.beginComputePass();
       let current: GPUComputePipeline | null = null;
@@ -386,7 +394,8 @@ export class GpuClothSolver {
         pass.dispatchWorkgroups(groups(count));
       };
       // The candidates of the frame's self-collision passes, from where the cloth is as it starts.
-      const selfPasses = !tethered && !!selfGroups && selfEvery > 0 && selfEvery <= p.substeps;
+      const unlayered = this.unlayered;
+      const selfPasses = !unlayered && !!selfGroups && selfEvery > 0 && selfEvery <= p.substeps;
       if (selfPasses)
         for (const k of selfGroups!.frame.slice(0, this.selfLimit.frame)) {
           current = null; // the same pipeline runs on the triangle and the edge tables
@@ -420,14 +429,16 @@ export class GpuClothSolver {
           pass.dispatchWorkgroups(bandCount);
           current = null;
         }
-        // Motion mode (tether.ts): the cloth held by its tethers to the skeleton, no self-collision.
-        if (tethered) run(tether, bg.tether0, bg.tether1[s], n);
+        // Motion mode (tether.ts): the cloth held by its tethers to the skeleton, then on its way back to its drape, no self-collision.
+        if (unlayered) run(tether, bg.tether0, bg.tether1[s], n);
         else if (selfPasses && (s + 1) % selfEvery === 0)
           for (const k of selfGroups!.pass(s).slice(0, this.selfLimit.pass)) run(k.pipe, k.g0, k.g1, k.count);
         run(contacts, bg.contacts0, bg.contacts1[s], n);
         run(velocity, bg.velocity0, bg.velocity1[s], n);
       }
       pass.end();
+      // Left behind, the sides the self-collisions keep would be those of the cloth as the run began.
+      if (unlayered && sides) encoder.copyBufferToBuffer(this.positions, 0, sides, 0, sides.size);
     };
   }
 
@@ -460,6 +471,7 @@ export class GpuClothSolver {
       }
       for (let s = 0; s < p.substeps; s++) {
         const st = substepState(p, this.time + s * h);
+        const home = this.recalled && !this.tethered ? backSpring(this.time + (s + 0.5) * h - this.ranUntil) : 0;
         // Same convention as the CPU solver: the pose at the end of the substep.
         const posed =
           !!poseAt && stride > 0 && poseAt(f * dt + (s + 1) * h, this.boneScratch.subarray(s * stride, (s + 1) * stride));
@@ -467,8 +479,9 @@ export class GpuClothSolver {
         new Float32Array(slot, UNIFORM_SLOT * s, 2).set([st.gravity, st.sewK]);
         new Uint32Array(slot, UNIFORM_SLOT * s + 8, 4).set([st.seamsFree ? 1 : 0, posed ? 1 : 0, (s * stride) / 4, st.selfActive ? 1 : 0]);
         new Float32Array(slot, UNIFORM_SLOT * s + 24, 1)[0] = Math.min(st.claspGoal, 1e9);
-        new Float32Array(slot, UNIFORM_SLOT * s + 28, 3).set([st.lastK, Math.exp(-st.damping * h), Math.min(st.speedCap * h, 1e9)]);
+        new Float32Array(slot, UNIFORM_SLOT * s + 28, 3).set([st.lastK, Math.exp(-Math.max(st.damping, 2 * home) * h), Math.min(st.speedCap * h, 1e9)]);
         new Uint32Array(slot, UNIFORM_SLOT * s + 40, 1)[0] = isWorn(p, this.time + s * h) ? 1 : 0;
+        new Float32Array(slot, UNIFORM_SLOT * s + 44, 1)[0] = !this.bound || !this.recalled ? 0 : this.tethered ? -((TETHER.spring * h) ** 2) : (home * h) ** 2;
         if (stuffing && filling) {
           new Float32Array(filling, UNIFORM_SLOT * s, 4).set([...stuffing.origin, st.filled * stuffing.volume]);
           new Uint32Array(filling, UNIFORM_SLOT * s + 16, 1)[0] = s;
@@ -486,6 +499,11 @@ export class GpuClothSolver {
       if (f === frames - 1) after?.(encoder);
       this.device.queue.submit([encoder.finish()]);
       this.time += dt;
+      if (this.tethered && this.bound) {
+        // What was tangled as the run began is no more.
+        if (this.tangle && this.time > this.ranUntil + 1.5 * dt) this.device.queue.writeBuffer(this.tangle, 0, new Float32Array(this.tangle.size / 4));
+        this.ranUntil = this.time;
+      }
     }
     if (grab && frames > 0) grab.from = grab.to;
   }
@@ -560,12 +578,13 @@ export class GpuClothSolver {
     if (tethers.byteLength !== this.tethers.size) return; // of another mesh
     this.device.queue.writeBuffer(this.tethers, 0, tethers as Float32Array<ArrayBuffer>);
     this.bound = true;
+    this.recalled = recalls(tethers);
   }
 
   /** Where layers cross (untangle.ts output) for the self-collision passes. */
   setTangles(tangle: Float32Array) {
     // Size check: a reply computed for another mesh must never reach this buffer.
-    if (this.tangle && tangle.byteLength === this.tangle.size)
+    if (this.tangle && !this.unlayered && tangle.byteLength === this.tangle.size)
       this.device.queue.writeBuffer(this.tangle, 0, tangle as Float32Array<ArrayBuffer>);
   }
 

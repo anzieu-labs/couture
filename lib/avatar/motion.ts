@@ -420,6 +420,15 @@ export class Animator {
     this.notBefore = time;
   }
 
+  /**
+   * Whether nothing asked for has started by `time` (holdUntil): the body stands, but for an arm
+   * waiting to go to its target, already posed by inverse kinematics (sample: its elbow turned by
+   * some 8°).
+   */
+  waiting(time: number): boolean {
+    return time <= this.notBefore;
+  }
+
   /** Whether the walk is on (requested, possibly not started yet). */
   get walking(): boolean {
     return !!this.walk && this.walk.stop === Infinity;

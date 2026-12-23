@@ -6,8 +6,9 @@
 
 import { BELT, CLASP, LATE, PLINTH } from "../model";
 import { COLLAR, TRUNK } from "../layers";
-import { IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE } from "../posedBody";
+import { IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE, SAME_PLACE } from "../posedBody";
 import { LAYER, LAYER_FACING, LAYER_OVER, TRUNK_FACING, UNTANGLE_STEP, NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
+import { TETHER } from "../tether";
 
 export const WORKGROUP = 64;
 
@@ -16,9 +17,9 @@ const common = /* wgsl */ `
 struct Frame { h: f32, pad0: f32, friction: f32, offset: f32, halfThickness: f32, floorFriction: f32, pad1: f32, pad2: f32 }
 // seamsFree: the seams may cross the body (model.ts SEAMS_FREE); damp: velocity kept over the substep;
 // maxStep: the furthest a point goes in it (m; substepState's speedCap);
-// worn: the garment is on (model.ts isWorn);
+// worn: the garment is on (model.ts isWorn); back: share of the way to its drape it is taken, after a run (tether.ts backSpring); negative: in motion mode;
 // lastK: sewK for the seams sewn last (model.ts LATE); posed: the body is animated; bones: first vec4 of this substep's bone transforms.
-struct Substep { gravity: f32, sewK: f32, seamsFree: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, lastK: f32, damp: f32, maxStep: f32, worn: u32, pad1: f32 }
+struct Substep { gravity: f32, sewK: f32, seamsFree: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, lastK: f32, damp: f32, maxStep: f32, worn: u32, back: f32 }
 struct Range { start: u32, count: u32, pad0: u32, pad1: u32 }
 
 fn getP(i: u32) -> vec3f { return vec3f(pos[3u * i], pos[3u * i + 1u], pos[3u * i + 2u]); }
@@ -398,12 +399,12 @@ fn applyInverse(a: Affine, p: vec3f) -> vec3f {
 
 /**
  * Motion mode (lib/sim/tether.ts): each vertex kept within its reach of its support, where
- * the bones take it. tether: per vertex, the support's place when bound and the reach (< 0:
- * free), then the place the bones are read at (the same).
+ * the bones take it; or, once the run is over (substep.back), taken back to where it hung when
+ * bound. tether: per vertex, TETHER_STRIDE.
  */
 export const tetherWGSL = /* wgsl */ `
 @group(0) @binding(0) var<storage, read_write> pos: array<f32>;
-@group(0) @binding(1) var<storage, read> tether: array<vec4f>;
+@group(0) @binding(1) var<storage, read> tether: array<vec4u>;
 @group(0) @binding(2) var<storage, read> skin: array<u32>;
 @group(0) @binding(3) var<storage, read> bones: array<vec4f>;
 @group(1) @binding(0) var<uniform> substep: Substep;
@@ -413,11 +414,30 @@ ${skinFieldWGSL}
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
-  if (2u * i + 1u >= arrayLength(&tether)) { return; }
-  let bound = tether[2u * i];
+  if (3u * i + 2u >= arrayLength(&tether)) { return; }
+  let bound = bitcast<vec4f>(tether[3u * i]);
   if (bound.w < 0.0) { return; }
+  if (substep.back != 0.0) {
+    var place = bitcast<vec4f>(tether[3u * i + 1u]).xyz;
+    if (substep.posed != 0u) {
+      let carriers = tether[3u * i + 2u];
+      let w = unpack4x8unorm(carriers.y);
+      var a = Affine(vec4f(0.0), vec4f(0.0), vec4f(0.0));
+      for (var n = 0u; n < 4u; n++) {
+        let b = substep.bones + 3u * ((carriers.x >> (8u * n)) & 0xffu);
+        a.r0 += w[n] * bones[b];
+        a.r1 += w[n] * bones[b + 1u];
+        a.r2 += w[n] * bones[b + 2u];
+      }
+      place = applyAffine(a, place);
+    }
+    let way = place - getP(i);
+    // Running: a spring, that pulls no harder than TETHER.give away.
+    addP(i, way * select(substep.back, -substep.back * min(1.0, ${TETHER.give} / max(length(way), 1e-6)), substep.back < 0.0));
+    if (substep.back > 0.0) { return; }
+  }
   var anchor = bound.xyz;
-  if (substep.posed != 0u) { anchor = applyAffine(blendAt(tether[2u * i + 1u].xyz), bound.xyz); }
+  if (substep.posed != 0u) { anchor = applyAffine(blendAt(bound.xyz), bound.xyz); }
   let off = getP(i) - anchor;
   let d = length(off);
   if (d <= bound.w) { return; }
@@ -559,6 +579,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       // The capsule as posed (the limb's bone is rigid): a cheap first test.
       if (toSegment2(p0, applyAffine(bone, capsule.xyz), applyAffine(bone, tip.xyz)) > capsule.w * capsule.w) { continue; }
       let ql = applyInverse(bone, p0);
+      // Where the vertex already lies: its own preimage knows better (posedBody.ts SAME_PLACE).
+      if (consistent && distance(ql, q) < ${SAME_PLACE}) { continue; }
       let dl = sampleSdf(ql);
       if (dl >= deepest) { continue; }
       let al = blendAt(ql);
