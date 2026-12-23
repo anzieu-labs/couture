@@ -1,4 +1,4 @@
-import type { Layers } from "./layers";
+import { TRUNK, type Layers } from "./layers";
 import { LAYER, PrimitiveHash, type SelfCollisionModel } from "./selfCollision";
 
 /**
@@ -53,21 +53,25 @@ export function findTangles(pos: Float32Array, triangles: Uint32Array, self: Sel
 }
 
 /** Labels the vertices that go over another layer, with the way they face: their normal, away from the body. */
-function labelLayers(pos: Float32Array, triangles: Uint32Array, { rank, outward }: Layers, result: Float32Array) {
-  for (let i = 0; i < rank.length; i++) if (rank[i]) result.fill(0, 4 * i, 4 * i + 4);
+export function labelLayers(pos: Float32Array, triangles: Uint32Array, { rank, outward }: Layers, result: Float32Array) {
+  // What the analysis found of the trunk on itself stands.
+  const own = (i: number) => rank[i] > 0 && !(rank[i] === TRUNK && result[4 * i + 3] !== 0 && result[4 * i + 3] < LAYER);
+  const labelled = Uint8Array.from(rank, (_, i) => (own(i) ? 1 : 0));
+  for (let i = 0; i < rank.length; i++) if (labelled[i]) result.fill(0, 4 * i, 4 * i + 4);
   for (let t = 0; t < triangles.length; t += 3) {
     const i = triangles[t], j = triangles[t + 1], k = triangles[t + 2];
-    if (!rank[i] && !rank[j] && !rank[k]) continue;
+    if (!labelled[i] && !labelled[j] && !labelled[k]) continue;
     const ux = pos[3 * j] - pos[3 * i], uy = pos[3 * j + 1] - pos[3 * i + 1], uz = pos[3 * j + 2] - pos[3 * i + 2];
     const vx = pos[3 * k] - pos[3 * i], vy = pos[3 * k + 1] - pos[3 * i + 1], vz = pos[3 * k + 2] - pos[3 * i + 2];
-    const s = outward[i], nx = s * (uy * vz - uz * vy), ny = s * (uz * vx - ux * vz), nz = s * (ux * vy - uy * vx);
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     for (const v of [i, j, k]) {
-      if (!rank[v]) continue;
-      result[4 * v] += nx; result[4 * v + 1] += ny; result[4 * v + 2] += nz;
+      if (!labelled[v]) continue;
+      const s = outward[v];
+      result[4 * v] += s * nx; result[4 * v + 1] += s * ny; result[4 * v + 2] += s * nz;
     }
   }
   for (let i = 0; i < rank.length; i++) {
-    if (!rank[i]) continue;
+    if (!labelled[i]) continue;
     const l = Math.hypot(result[4 * i], result[4 * i + 1], result[4 * i + 2]) || 1;
     for (let a = 0; a < 3; a++) result[4 * i + a] /= l;
     result[4 * i + 3] = LAYER + rank[i];

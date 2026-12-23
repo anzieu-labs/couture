@@ -129,14 +129,14 @@ export class CpuClothSolver {
     const { m, pos, prev, vel, grab } = this;
     const p = m.params, invMass = m.invMass;
     const h = dt / p.substeps;
-    const damp = Math.exp(-p.damping * h);
     const plans = assembling(p, this.time) ? this.sweeps.assembling : this.sweeps.draping;
     const selfEvery = selfInterval(p, !!grab || this.time < this.heldUntil);
     // The candidates of the frame's self-collision passes (if they are on by its end), from where the cloth is as it starts.
     if (this.self && m.self!.perFrame && !(this.tethered && this.tethers) && selfEvery > 0 && selfEvery <= p.substeps && substepState(p, this.time + dt - h).selfActive)
       this.self.detect(pos);
     for (let s = 0; s < p.substeps; s++) {
-      const { gravity, sewK, sewing, selfActive, claspGoal, filled } = substepState(p, this.time);
+      const { gravity, sewK, lastK, speedCap, damping, seamsFree, selfActive, claspGoal, filled } = substepState(p, this.time);
+      const damp = Math.exp(-damping * h);
       const posed = !!(poseAt && this.bones && poseAt(this.time + h, this.bones));
       if (m.stuffing && filled > 0) this.stuff(filled * m.stuffing.volume, h);
       for (let i = 0; i < m.vertexCount; i++) {
@@ -158,7 +158,7 @@ export class CpuClothSolver {
       for (const { reverse, bending } of plans[s & 1]) {
         this.solveStretch(h, reverse);
         if (bending) this.solveBending(h, reverse);
-        this.solveSeams(sewK, claspGoal, reverse);
+        this.solveSeams(sewK, lastK, claspGoal, reverse);
       }
       this.solveBands(this.time);
       // Motion mode (tether.ts): the cloth held by its tethers to the skeleton, no self-collision.
@@ -172,11 +172,24 @@ export class CpuClothSolver {
         if (selfActive && !m.self!.perFrame) this.self.detect(pos);
         this.self.solve(pos, invMass, selfActive);
       }
-      this.solveContacts(sewing, posed, h);
+      this.solveContacts(seamsFree, posed, h);
+      if (speedCap < Infinity) this.capMotion(speedCap * h);
       for (let i = 0; i < pos.length; i++) vel[i] = (pos[i] - prev[i]) / h;
       this.time += h;
     }
     if (grab) grab.from = grab.to;
+  }
+
+  /** No vertex further from where it started the substep than `max` (model.ts speedCap). */
+  private capMotion(max: number) {
+    const { pos, prev } = this;
+    for (let i = 0; i < pos.length; i += 3) {
+      const dx = pos[i] - prev[i], dy = pos[i + 1] - prev[i + 1], dz = pos[i + 2] - prev[i + 2];
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d <= max) continue;
+      const k = max / d;
+      pos[i] = prev[i] + dx * k; pos[i + 1] = prev[i + 1] + dy * k; pos[i + 2] = prev[i + 2] + dz * k;
+    }
   }
 
   /** Volume the cloth encloses (m³): its triangles face outwards (model.ts StuffingModel). */
@@ -348,7 +361,7 @@ export class CpuClothSolver {
     }
   }
 
-  private solveSeams(sewK: number, claspGoal: number, reverse: boolean) {
+  private solveSeams(sewK: number, lastK: number, claspGoal: number, reverse: boolean) {
     const { pos } = this;
     const { invMass, seams, seamStart } = this.m;
     const n = seamStart.length;
@@ -359,7 +372,7 @@ export class CpuClothSolver {
       const wa = invMass[a], wb = invMass[b], w = wa + wb;
       const dx = pos[3 * a] - pos[3 * b], dy = pos[3 * a + 1] - pos[3 * b + 1], dz = pos[3 * a + 2] - pos[3 * b + 2];
       const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      const target = pairGoal(seamStart[s], sewK, claspGoal);
+      const target = pairGoal(seamStart[s], sewK, claspGoal, lastK);
       if (len <= target || len < 1e-9 || !w) continue;
       const f = (len - target) / (len * w);
       pos[3 * a] -= dx * f * wa; pos[3 * a + 1] -= dy * f * wa; pos[3 * a + 2] -= dz * f * wa;
@@ -372,7 +385,7 @@ export class CpuClothSolver {
    * restPos holds the rest-space position of `prev`, so friction acts on the
    * motion relative to the skin. Then the floor (model.ts PLINTH).
    */
-  private solveContacts(sewing: boolean, posed: boolean, h: number) {
+  private solveContacts(seamsFree: boolean, posed: boolean, h: number) {
     const { pos, prev, restPos: r, sdf, grad, blend: M, blend0: M0, q, q0 } = this;
     const { params: p, onSeam } = this.m;
     const base = p.skinGap + p.thickness / 2;
@@ -403,7 +416,7 @@ export class CpuClothSolver {
       }
       let qx = q[0], qy = q[1], qz = q[2];
       // Seam vertices may cross the body while the seams are being closed.
-      const free = sewing && onSeam[i / 3];
+      const free = seamsFree && onSeam[i / 3];
       const d = !consistent || free ? Infinity : sdf.sample(qx, qy, qz);
       // Impact: cloth moving fast relative to the skin of a limb (posedBody.ts) — 0: none, 1: full.
       // The skin offset then grows with that speed.

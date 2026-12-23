@@ -3,7 +3,7 @@ import { Animator, MOTION_DELAY } from "../avatar/motion";
 import { BONE_STRIDE, Skeleton } from "../avatar/skeleton";
 import { CpuClothSolver } from "../sim/cloth";
 import { GRAB, selectGrab } from "../sim/grab";
-import { type ClothModel, type ClothParams, restDeadline, RestDetector, selfFrom, tensileModuli } from "../sim/model";
+import { type ClothModel, type ClothParams, restDeadline, RestDetector, assembledAt, tensileModuli } from "../sim/model";
 import type { BodySdf } from "../sim/bodySdf";
 import { bindTethers } from "../sim/tether";
 import { findTangles } from "../sim/untangle";
@@ -61,7 +61,7 @@ async function dress(req: DressRequest) {
     thickness: params.thickness,
     tensile: tensileModuli(params),
     initial,
-    grabFrom: selfFrom(params),
+    grabFrom: assembledAt(params),
     piece: mesh.piece,
     pieceIds: mesh.pieceIds,
     outline: mesh.edges,
@@ -170,7 +170,7 @@ function grab(req: GrabRequest) {
   const j = job;
   if (!j || j.id !== current) return;
   const { solver } = j;
-  if (req.start && solver.time >= selfFrom(j.params)) {
+  if (req.start && solver.time >= assembledAt(j.params)) {
     const patch = selectGrab(j.model, solver.pos, req.start.triangle, req.start.point);
     solver.setGrab(patch, req.start.point);
     j.holding = !!patch;

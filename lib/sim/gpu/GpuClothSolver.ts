@@ -2,6 +2,7 @@ import { BONE_STRIDE } from "../../avatar/skeleton";
 import type { SdfGrid } from "../bodySdf";
 import type { PoseAt } from "../cloth";
 import { GRAB, selfInterval, type GrabPatch } from "../grab";
+import { labelLayers } from "../untangle";
 import { assembling, bandLimit, stuffingLimit, stuffingMax, substepState, sweepPlan, type ClothModel } from "../model";
 import { TETHER_STRIDE } from "../tether";
 import { SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_VT_LIST } from "../selfCollision";
@@ -34,7 +35,7 @@ import {
 } from "./shaders";
 
 const UNIFORM_SLOT = 256; // minUniformBufferOffsetAlignment
-const SUBSTEP_SIZE = 32;
+const SUBSTEP_SIZE = 48;
 const GRAB_SIZE = 32;
 const STUFF_SIZE = 48;
 
@@ -267,7 +268,10 @@ export class GpuClothSolver {
       const snapshot = storage(initial);
       const vtOut = storage(new Float32Array(4 * n)), eeOut = storage(new Float32Array(8 * edgeCount));
       const vertexEdgeStart = storage(self.vertexEdgeStart), vertexEdges = storage(self.vertexEdges);
-      const tangle = (this.tangle = storage(new Float32Array(4 * n)));
+      // The layers are known from the start (layers.ts); the rest, from the first analysis.
+      const known = new Float32Array(4 * n);
+      if (self.layers) labelLayers(initial, m.triangles, self.layers, known);
+      const tangle = (this.tangle = storage(known));
       const params = uniform(32);
       const pd = new ArrayBuffer(32);
       new Float32Array(pd, 0, 5).set([self.listTriCell, self.listEdgeCell, self.distance, self.reach, self.listEdgeGrow]);
@@ -331,7 +335,7 @@ export class GpuClothSolver {
       tether0: group(tether, 0, [this.positions, this.tethers, skin, this.bones]),
       tether1: substeps.map((s) => group(tether, 1, [substepSlot(s), grid])),
       velocity0: group(velocity, 0, [this.positions, prev, vel]),
-      velocity1: group(velocity, 1, [frame]),
+      velocity1: substeps.map((s) => group(velocity, 1, [frame, substepSlot(s)])),
     };
 
     const groups = (count: number) => Math.max(1, Math.ceil(count / WORKGROUP));
@@ -413,7 +417,7 @@ export class GpuClothSolver {
         else if (selfPasses && (s + 1) % selfEvery === 0)
           for (const k of selfGroups!.pass(s).slice(0, this.selfLimit.pass)) run(k.pipe, k.g0, k.g1, k.count);
         run(contacts, bg.contacts0, bg.contacts1[s], n);
-        run(velocity, bg.velocity0, bg.velocity1, 3 * n);
+        run(velocity, bg.velocity0, bg.velocity1[s], n);
       }
       pass.end();
     };
@@ -428,7 +432,7 @@ export class GpuClothSolver {
     const p = this.m.params;
     const h = dt / p.substeps;
     const offset = p.skinGap + p.thickness / 2;
-    this.device.queue.writeBuffer(this.frameUniform, 0, new Float32Array([h, Math.exp(-p.damping * h), p.friction, offset, p.thickness / 2, Math.max(p.friction, p.floorGrip), 0, 0]));
+    this.device.queue.writeBuffer(this.frameUniform, 0, new Float32Array([h, 0, p.friction, offset, p.thickness / 2, Math.max(p.friction, p.floorGrip), 0, 0]));
     const slot = new ArrayBuffer(UNIFORM_SLOT * p.substeps);
     const stride = this.boneCount * BONE_STRIDE;
     const grab = this.grab;
@@ -453,8 +457,9 @@ export class GpuClothSolver {
           !!poseAt && stride > 0 && poseAt(f * dt + (s + 1) * h, this.boneScratch.subarray(s * stride, (s + 1) * stride));
         anyPosed ||= posed;
         new Float32Array(slot, UNIFORM_SLOT * s, 2).set([st.gravity, st.sewK]);
-        new Uint32Array(slot, UNIFORM_SLOT * s + 8, 4).set([st.sewing ? 1 : 0, posed ? 1 : 0, (s * stride) / 4, st.selfActive ? 1 : 0]);
+        new Uint32Array(slot, UNIFORM_SLOT * s + 8, 4).set([st.seamsFree ? 1 : 0, posed ? 1 : 0, (s * stride) / 4, st.selfActive ? 1 : 0]);
         new Float32Array(slot, UNIFORM_SLOT * s + 24, 1)[0] = Math.min(st.claspGoal, 1e9);
+        new Float32Array(slot, UNIFORM_SLOT * s + 28, 3).set([st.lastK, Math.exp(-st.damping * h), Math.min(st.speedCap * h, 1e9)]);
         if (stuffing && filling) {
           new Float32Array(filling, UNIFORM_SLOT * s, 4).set([...stuffing.origin, st.filled * stuffing.volume]);
           new Uint32Array(filling, UNIFORM_SLOT * s + 16, 1)[0] = s;

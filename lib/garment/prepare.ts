@@ -70,6 +70,12 @@ const HAND_INFLATE = 0.012;
  * tested on their own against the cloth, see lib/sim/posedBody.ts.
  */
 const LIMBS = ["lowerarm01.L", "lowerarm01.R", "wrist.L", "wrist.R", "lowerleg01.L", "lowerleg01.R", "foot.L", "foot.R"];
+/**
+ * How long the sewing of a garment with a collar takes (s), and the share of it kept for the collar,
+ * sewn last. The body waits `settle` s more before it moves: until the cloth has come down and the
+ * buttons are fastened (model.ts RELEASE, CLASP) — walked in before, a jersey shirt knotted its hem.
+ */
+const COLLAR_SEWING = { time: 1.7, last: 0.3, settle: 2 };
 /** Room below the garment's starting position for it to fall into (m). */
 const DEFAULT_FALL = 0.25;
 /** Cell budget of the collision field: past it the grid gets coarser. */
@@ -221,7 +227,11 @@ export function prepareGarment(req: Pick<DressRequest, "mode" | "pattern" | "bod
     ...(hints.damping !== undefined && { damping: hints.damping }),
     ...(hints.duration !== undefined && { duration: hints.duration }),
     ...(hints.settleTime !== undefined && { settleTime: hints.settleTime }),
+    // A collar is sewn on its stand last, once the neckline has gone under it (model.ts LATE).
+    ...(mesh.zones.includes("collar") && { sewTime: COLLAR_SEWING.time, sewLast: COLLAR_SEWING.last, settleTime: COLLAR_SEWING.settle }),
     floorY: torso.floorY,
   };
+  // Sleeves are laid beside the trunk, crossing nothing: kept so from the start, or they go into it as they are sewn.
+  if (mesh.zones.some((z) => z === "armL" || z === "armR")) params.selfDelay = -params.sewTime;
   return { mesh, initial, sdf, params, model: buildClothModel(mesh, initial, params) };
 }

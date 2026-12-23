@@ -73,7 +73,7 @@ const QUICK: Scenario[] = [
   // What laps over itself (lib/sim/layers.ts): fronts and cuffs buttoned, a collar turned down.
   { name: "shirt gingham rest", garment: "shirt", textile: "gingham", mode: "cpu", duration: 7 },
   { name: "shirt femme gingham walk, on a woman", garment: "shirt.femme", textile: "gingham", mode: "cpu", duration: 10, walk: true, phenotype: { gender: 1 } },
-  { name: "jacket denim walk", garment: "jacket", textile: "denim", mode: "cpu", duration: 10, walk: true },
+  { name: "jacket denim walk", garment: "jacket", textile: "denim", mode: "cpu", duration: 12, walk: true },
   { name: "catalogue: skirt femme, waist gathered by 10 %, walk", garment: "skirt.femme", textile: "jersey", mode: "cpu", duration: 9, walk: true, phenotype: { gender: 1 }, belts: [{ piece: "front", edge: "waist+", stretch: -0.1 }] },
   // Things that stand by themselves (lib/pattern/plush.ts): no body, sewn shut, filled.
   { name: "object: cushion jersey, fibre", garment: "cushion", textile: "jersey", mode: "cpu", duration: 5 },
@@ -98,12 +98,22 @@ const GRAB: Scenario[] = [
   { name: "grab: tshirt jersey, hem lifted (gpu preset)", garment: "tshirt", textile: "jersey", mode: "gpu", duration: 7.5, grab: { where: "hem", at: 3, pull: [0.1, 0.2, 0.15], ramp: 0.5, hold: 1 } },
   // Folded up against the body, to the chest: the layers slide on each other under the hand.
   { name: "grab: tshirt jersey, hem folded up (gpu preset)", garment: "tshirt", textile: "jersey", mode: "gpu", duration: 7.5, grab: { where: "hem", at: 3, pull: [-0.2, 0.3, 0], ramp: 0.5, hold: 1 } },
+  // The tail of a buttoned front, free under its last button: it has to come back down, not knot (sim/layers.ts lapFrom).
+  { name: "grab: shirt satin, hem folded up (gpu preset)", garment: "shirt", textile: "satin", mode: "gpu", duration: 7.5, grab: { where: "hem", at: 4.5, pull: [0.02, 0.3, 0.12], ramp: 0.4, hold: 0.1 } },
   { name: "grab: tshirt jersey, hem pulled down (gpu preset)", garment: "tshirt", textile: "jersey", mode: "gpu", duration: 7.5, grab: { where: "hem", at: 3, pull: [0, -0.5, 0], ramp: 0.5, hold: 1 } },
 ];
 /** The GPU solver's settings (1 cm mesh, 20 substeps) on the CPU: slow, the reference for what ships. */
 const FULL: Scenario[] = [
   { name: "tshirt denim rest (gpu preset)", garment: "tshirt", textile: "denim", mode: "gpu", duration: 5 },
   { name: "tshirt jersey walk (gpu preset)", garment: "tshirt", textile: "jersey", mode: "gpu", duration: 7, walk: true },
+  { name: "shirt gingham rest (gpu preset)", garment: "shirt", textile: "gingham", mode: "gpu", duration: 6 },
+  // Jersey, the fabric the app starts with, and satin: what a collar falling too fast crumpled most (model.ts RELEASE).
+  { name: "shirt jersey rest (gpu preset)", garment: "shirt", textile: "jersey", mode: "gpu", duration: 6 },
+  { name: "shirt satin rest (gpu preset)", garment: "shirt", textile: "satin", mode: "gpu", duration: 6 },
+  { name: "jacket jersey rest (gpu preset)", garment: "jacket", textile: "jersey", mode: "gpu", duration: 6 },
+  { name: "shirt satin walk (gpu preset)", garment: "shirt", textile: "satin", mode: "gpu", duration: 9, walk: true },
+  { name: "shirt jersey walk (gpu preset)", garment: "shirt", textile: "jersey", mode: "gpu", duration: 9, walk: true },
+  { name: "jacket denim walk (gpu preset)", garment: "jacket", textile: "denim", mode: "gpu", duration: 9, walk: true },
   { name: "skirt jersey walk (gpu preset)", garment: "skirt.femme", textile: "jersey", mode: "gpu", duration: 7, walk: true },
   // The cape: folds over folds, where the self-collision candidates of a frame (lib/sim/selfCollision.ts) are put to the test.
   { name: "cape jersey rest (gpu preset)", garment: "cape", textile: "jersey", mode: "gpu", duration: 8 },

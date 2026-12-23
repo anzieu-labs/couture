@@ -1,4 +1,4 @@
-import type { Layers } from "./layers";
+import { TRUNK, type Layers } from "./layers";
 
 /**
  * Cloth self-collisions: vertex ↔ triangle and edge ↔ edge proximity, spatial
@@ -92,8 +92,16 @@ const SELF_CATCH = 0.005;
 export const UNTANGLE_INTERVAL = 0.2;
 /** Labels from this one up, among the regions of a tangle, are the layers' (layers.ts): this plus the rank. */
 export const LAYER = 1000;
+/** Labels from this one up are of what is worn over the rest (layers.ts COLLAR). */
+export const LAYER_OVER = LAYER + 3;
 /** Least cosine between the way a layer faces and the way from one element to the other for one to be over the other. */
 export const LAYER_FACING = 0.3;
+/**
+ * The same for the trunk under a sleeve (layers.ts TRUNK): told for layers that lie well against each
+ * other only. At the armhole one carries on from the other, at any angle: told there too, the order
+ * drove a walking t-shirt's sleeves into its sides (24 crossings instead of 0.4).
+ */
+export const TRUNK_FACING = 0.75;
 /** Barycentric margin of the "near another layer" test (enables edge ↔ edge). */
 export const NEAR_MARGIN = 0.5;
 /** Most cells covered by a grown box, per axis. */
@@ -268,13 +276,21 @@ export function pairSide(
   if (labelA === labelB) return snapshotSide;
   if (labelA >= LAYER || labelB >= LAYER) {
     const o = labelA > labelB ? fixA[oa] * nx + fixA[oa + 1] * ny + fixA[oa + 2] * nz : -(fixB[ob] * nx + fixB[ob + 1] * ny + fixB[ob + 2] * nz);
-    return o > LAYER_FACING ? 1 : o < -LAYER_FACING ? -1 : snapshotSide;
+    const facing = Math.max(labelA, labelB) === LAYER + TRUNK ? TRUNK_FACING : LAYER_FACING;
+    return o > facing ? 1 : o < -facing ? -1 : snapshotSide;
   }
   const d = labelA !== 0
     ? fixA[oa] * nx + fixA[oa + 1] * ny + fixA[oa + 2] * nz
     : -(fixB[ob] * nx + fixB[ob + 1] * ny + fixB[ob + 2] * nz);
   return d > 0 ? 1 : d < 0 ? -1 : snapshotSide;
 }
+
+/**
+ * Share of a correction that goes to the first of two elements: half — but where one is worn over
+ * the other (from LAYER_OVER up), all of it to the one over: the one under lies on the body, which
+ * would push it straight back.
+ */
+export const pairShare = (labelA: number, labelB: number) => (labelA === labelB || Math.max(labelA, labelB) < LAYER_OVER ? 0.5 : labelA > labelB ? 1 : 0);
 
 /** Closest points of segments p1q1 and p2q2: parameters [s, t] (Ericson, Real-Time Collision Detection 5.1.9). */
 export function closestSegments(
@@ -473,7 +489,8 @@ export class SelfCollider {
         const side = pairSide(G[4 * v + 3], G, 4 * v, G[4 * i0 + 3], G, 4 * i0, nx, ny, nz, snap);
         const gap = side * x;
         if (gap >= s.distance) continue;
-        const push = 0.5 * (s.distance - gap) * side;
+        const push = pairShare(G[4 * v + 3], G[4 * i0 + 3]) * (s.distance - gap) * side;
+        if (!push) continue;
         acc[4 * v] += push * nx; acc[4 * v + 1] += push * ny; acc[4 * v + 2] += push * nz;
         acc[4 * v + 3]++;
       }
@@ -517,7 +534,9 @@ export class SelfCollider {
         const C = side * dist - s.distance;
         if (C >= 0) continue;
         // PBD: this edge's share; the other edge computes its own.
-        const k0 = (-C * side) / ((1 - u) ** 2 + u * u + (1 - w) ** 2 + w * w);
+        const share = 2 * pairShare(G[4 * a + 3], G[4 * c + 3]);
+        if (!share) continue;
+        const k0 = (-C * side * share) / ((1 - u) ** 2 + u * u + (1 - w) ** 2 + w * w);
         for (const [v, wt] of [[a, 1 - u], [b, u]] as const) {
           acc[4 * v] += k0 * wt * nx; acc[4 * v + 1] += k0 * wt * ny; acc[4 * v + 2] += k0 * wt * nz;
           acc[4 * v + 3]++;

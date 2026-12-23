@@ -165,14 +165,18 @@ const MIN_CLEARANCE = 0.015;
  * panels' half width, so wrapping them does not stretch the fabric; and the
  * angle reached at each arc length (to wrap without distortion).
  */
-function torsoWrap(torso: TorsoFrame, halfWidth: number) {
-  let lo = MIN_CLEARANCE, hi = 0.3;
+function torsoWrap(torso: TorsoFrame, halfWidth: number, clearance = MIN_CLEARANCE) {
+  let lo = clearance, hi = 0.3;
   for (let i = 0; i < 40; i++) {
     const d = (lo + hi) / 2;
     if (quarterPerimeter(torso.halfWidth + d, torso.halfDepth + d) < halfWidth) lo = d;
     else hi = d;
   }
-  const rx = torso.halfWidth + lo, rz = torso.halfDepth + lo;
+  return ellipseWrap(torso.halfWidth + lo, torso.halfDepth + lo);
+}
+
+/** An elliptic cylinder, and the angle reached on it at each arc length. */
+function ellipseWrap(rx: number, rz: number) {
   // Arc length → angle table on [0, π/2] (angle measured from the centre front).
   const N = 256;
   const arc = new Float64Array(N + 1);
@@ -188,6 +192,48 @@ function torsoWrap(torso: TorsoFrame, halfWidth: number) {
     return Math.sign(s) * ((k - 1 + t) / N) * (Math.PI / 2);
   };
   return { rx, rz, angleAt };
+}
+
+/**
+ * Room between the trunk and the sleeves before sewing (m): what the arm keeps inside its sleeve
+ * drawn aside, how far down the arm it is (an adult's: further down, the arm is clear of the
+ * trunk) and over what length that fades, how far the trunk stays from a sleeve, the least half width it is narrowed to (a
+ * share of the torso's), the rows its width is told by, and how fast it
+ * changes with the height (gently: the panels slope with it, and start stretched by as much).
+ */
+const SIDE = { arm: 0.004, free: 0.35, fade: 0.15, gap: 0.006, narrowest: 0.7, row: 0.01, slope: 0.15 };
+
+/**
+ * The wrap of the trunk (torsoWrap) at each height: as wide as it asks, but no further out than
+ * the sleeves (`inner`: how near the middle they come, by row) — deeper then, for its length to
+ * stay the panels'. A sleeve hangs along the trunk: laid through it, it would be sewn through it.
+ */
+function trunkWraps(torso: TorsoFrame, halfWidth: number, inner: Map<number, number>) {
+  const wrap = torsoWrap(torso, halfWidth);
+  if (!inner.size) return () => wrap;
+  const least = SIDE.narrowest * torso.halfWidth;
+  const room = [...inner].map(([row, x]) => ({ y: row * SIDE.row, half: Math.max(least, x - SIDE.gap) }));
+  const wraps = new Map<number, ReturnType<typeof torsoWrap>>();
+  return (y: number) => {
+    let half = wrap.rx;
+    for (const r of room) half = Math.min(half, r.half + SIDE.slope * Math.abs(y - r.y));
+    if (half > wrap.rx - 1e-4) return wrap;
+    const key = Math.round(half * 1e4);
+    let w = wraps.get(key);
+    if (!w) wraps.set(key, (w = ellipseWrap(half, depthFor(half, halfWidth))));
+    return w;
+  };
+}
+
+/** Half depth of the ellipse of that half width whose quarter perimeter is `quarter`. */
+function depthFor(halfWidth: number, quarter: number): number {
+  let lo = 0, hi = 2 * quarter;
+  for (let i = 0; i < 40; i++) {
+    const d = (lo + hi) / 2;
+    if (quarterPerimeter(halfWidth, d) < quarter) lo = d;
+    else hi = d;
+  }
+  return lo;
 }
 
 /**
@@ -251,17 +297,16 @@ function across(mesh: GarmentMesh, piece: number): [number, number] {
 }
 
 /**
- * Where a collar is put on: the height of the stand's neck edge from the shoulder line at the
- * back and at the front (m), how far the collar stands off the stand it is turned down over, and
- * the angle it leans out at (rad): it must start outside the fronts, which the seams draw in to
- * the neck under it.
+ * Where a collar is put on (m): the height of the stand's neck edge from the shoulder line at the
+ * back and at the front, its room round the neck, and how far over all the rest the collar waits.
  */
-const COLLAR = { back: 0.02, front: -0.015, off: 0.006, lean: 0.6 };
+const COLLAR = { back: 0.02, front: -0.015, clear: 0.006, above: 0.01 };
 
 /**
  * A shirt's collar (lib/pattern/shirt.ts): the stand upright round the neck, from the middle of
- * the back to its two ends at the front, and the collar already turned down outside it, leaning
- * out. The crease between the two is their seam, which nothing holds flat.
+ * the back to its two ends at the front. The collar is sewn last (sim/model.ts LATE), and waits
+ * above, turned down round the head: put on at once, it was in the way of the neckline, which has to
+ * go under it to reach the stand. The crease between the two is their seam, which nothing holds flat.
  */
 function placeCollar(mesh: GarmentMesh, out: Float32Array, torso: TorsoFrame) {
   const stands = mesh.zones.flatMap((z, p) => (z === "collarStand" ? [p] : [])), collars = mesh.zones.flatMap((z, p) => (z === "collar" ? [p] : []));
@@ -269,15 +314,14 @@ function placeCollar(mesh: GarmentMesh, out: Float32Array, torso: TorsoFrame) {
   if (first === undefined) return;
   const n = mesh.piece.length;
   // The ring goes from the centre back to the centre front along the edge the two are sewn by: as long as the collar's.
-  let half = 0, height = 0;
+  let half = 0;
   for (let k = 0; k + 1 < mesh.seams.length; k += 2) {
     const [a, b] = [mesh.seams[k], mesh.seams[k + 1]];
     const [za, zb] = [mesh.zones[mesh.piece[a]], mesh.zones[mesh.piece[b]]];
     if ((za === "collar" && zb === "collarStand") || (za === "collarStand" && zb === "collar")) half = Math.max(half, Math.abs(mesh.rest[2 * a]), Math.abs(mesh.rest[2 * b]));
   }
   if (!half) half = Math.max(...across(mesh, first).map(Math.abs));
-  for (let i = 0; i < n; i++) if (mesh.zones[mesh.piece[i]] === "collarStand" && Math.abs(mesh.rest[2 * i]) < half / 4) height = Math.max(height, mesh.rest[2 * i + 1]);
-  const ring = torsoWrap({ ...torso, halfWidth: torso.neckHalfWidth, halfDepth: torso.neckHalfDepth }, half / 2);
+  const ring = torsoWrap({ ...torso, halfWidth: torso.neckHalfWidth, halfDepth: torso.neckHalfDepth }, half / 2, COLLAR.clear);
   // A neck too thick for the collar: laid out all round it all the same, the seams draw it in.
   const quarter = Math.max(half / 2, quarterPerimeter(ring.rx, ring.rz)), round = (2 * quarter) / half;
   // Angle from the back, by the length from the centre back; past the centre front, on along the ring.
@@ -285,21 +329,36 @@ function placeCollar(mesh: GarmentMesh, out: Float32Array, torso: TorsoFrame) {
     const l = Math.abs(s) * round, a = l <= quarter ? ring.angleAt(l) : Math.PI - ring.angleAt(2 * quarter - l);
     return Math.sign(s) * a;
   };
+  // The collar: above all the rest, round the head.
+  let above = -Infinity, low = Infinity;
+  for (let i = 0; i < n; i++) {
+    const zone = mesh.zones[mesh.piece[i]];
+    if (zone === "front" || zone === "back") above = Math.max(above, out[3 * i + 1]);
+    else if (zone === "collarStand") above = Math.max(above, torso.hpsY + COLLAR.back + mesh.rest[2 * i + 1]);
+    else if (zone === "collar") low = Math.min(low, mesh.rest[2 * i + 1]);
+  }
+  const headDepth = (torso.headFrontZ - torso.headBackZ) / 2, headZ = (torso.headFrontZ + torso.headBackZ) / 2;
+  const hoop = torsoWrap({ ...torso, halfWidth: torso.headHalfWidth, halfDepth: headDepth }, half / 2), hoopQuarter = quarterPerimeter(hoop.rx, hoop.rz);
   const { ends } = lapping(mesh);
   for (let i = 0; i < n; i++) {
     const p = mesh.piece[i], zone = mesh.zones[p];
-    if (zone !== "collarStand" && zone !== "collar") continue;
+    if (zone === "collar") {
+      const x = mesh.rest[2 * i], l = Math.abs(x), a = Math.sign(x) * (l <= hoopQuarter ? hoop.angleAt(l) : Math.PI - hoop.angleAt(2 * hoopQuarter - l));
+      out[3 * i] = hoop.rx * Math.sin(a);
+      out[3 * i + 1] = above + COLLAR.above + mesh.rest[2 * i + 1] - low;
+      out[3 * i + 2] = headZ - hoop.rz * Math.cos(a);
+      continue;
+    }
+    if (zone !== "collarStand") continue;
     const x = mesh.rest[2 * i], y = mesh.rest[2 * i + 1];
     // The end that laps over starts outside the other.
     const lap = ((ends.get(p) ?? 0) * (x / half) * LAP) / 2;
-    const off = zone === "collar" ? COLLAR.off - y * Math.sin(COLLAR.lean) : lap;
-    // Leaning out, the collar goes round a wider ring: as long as it is, it turns less.
+    // Leaning out, the end goes round a wider ring: as long as it is, it turns less.
     const mean = (ring.rx + ring.rz) / 2;
-    const a = angle((x * mean) / (mean + off));
-    const base = torso.hpsY + COLLAR.back + ((COLLAR.front - COLLAR.back) * (1 - Math.cos(a))) / 2;
-    out[3 * i] = (ring.rx + off) * Math.sin(a);
-    out[3 * i + 1] = base + (zone === "collar" ? height + y * Math.cos(COLLAR.lean) : y);
-    out[3 * i + 2] = torso.neckCenterZ - (ring.rz + off) * Math.cos(a);
+    const a = angle((x * mean) / (mean + lap));
+    out[3 * i] = (ring.rx + lap) * Math.sin(a);
+    out[3 * i + 1] = torso.hpsY + COLLAR.back + ((COLLAR.front - COLLAR.back) * (1 - Math.cos(a))) / 2 + y;
+    out[3 * i + 2] = torso.neckCenterZ - (ring.rz + lap) * Math.cos(a);
   }
 }
 
@@ -400,7 +459,6 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
     ...[...halfWidth].filter(([p]) => mesh.zones[p] === "front" || mesh.zones[p] === "back").map(([, w]) => w),
     0.05,
   );
-  const wrap = torsoWrap(torso, panelHalfWidth);
   const top = torso.hpsY + 0.02;
   const { over } = lapping(mesh);
 
@@ -418,11 +476,33 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
   const laid = mesh.zones.some(isFlat) ? laidHeight(mesh, shape, torso, (i) => isFlat(mesh.zones[mesh.piece[i]])) : null;
   const hoodY = laid === null ? top : laid + 0.02;
 
+  // The sleeves first: the trunk is laid between them.
+  const inner = new Map<number, number>();
+  for (let i = 0; i < n; i++) {
+    const zone = mesh.zones[mesh.piece[i]];
+    if (zone !== "armL" && zone !== "armR") continue;
+    const o = 3 * i;
+    const hw = halfWidth.get(mesh.piece[i])!;
+    // Circumference = sleeve width, unless the arm is wider (tight sleeve).
+    const radius = Math.max(hw / Math.PI, torso.upperArmRadius + 0.008);
+    const along = -0.03 * small - r[2 * i + 1] + sleeveStart;
+    // Drawn aside from the trunk, along the upper arm, by the room there is round it.
+    const aside = Math.max(0, radius - torso.upperArmRadius - SIDE.arm) * Math.min(1, Math.max(0, (SIDE.free - along / small) / SIDE.fade));
+    const phi = r[2 * i] / radius;
+    const { center, up, fwd } = arms[zone](along);
+    const c = Math.cos(phi) * radius + aside, sn = Math.sin(phi) * radius;
+    for (let a = 0; a < 3; a++) out[o + a] = center[a] + up[a] * c + fwd[a] * sn;
+    const row = Math.round(out[o + 1] / SIDE.row);
+    inner.set(row, Math.min(inner.get(row) ?? Infinity, Math.abs(out[o])));
+  }
+  const wrapAt = trunkWraps(torso, panelHalfWidth, inner);
+
   for (let i = 0; i < n; i++) {
     const zone = mesh.zones[mesh.piece[i]];
     const x = r[2 * i], y = r[2 * i + 1];
     const o = 3 * i;
     if (zone === "front" || zone === "back") {
+      const wrap = wrapAt(top + y);
       const theta = wrap.angleAt(x), lap = over.has(mesh.piece[i]) ? LAP : 0;
       out[o] = (wrap.rx + lap) * Math.sin(theta);
       out[o + 1] = top + y;
@@ -439,15 +519,8 @@ function placeTShirt(mesh: GarmentMesh, shape: BodyShape, torso: TorsoFrame): Fl
       // A collar, a cuff: placeCollar, placeCuffs.
     } else if (isLeg(zone)) {
       // Trousers: placeLegs, once every piece is placed.
-    } else {
-      const hw = halfWidth.get(mesh.piece[i])!;
-      // Circumference = sleeve width, unless the arm is wider (tight sleeve).
-      const radius = Math.max(hw / Math.PI, torso.upperArmRadius + 0.008);
-      const phi = x / radius;
-      const { center, up, fwd } = arms[zone as "armL" | "armR"](-0.03 * small - y + sleeveStart);
-      const c = Math.cos(phi) * radius, sn = Math.sin(phi) * radius;
-      for (let a = 0; a < 3; a++) out[o + a] = center[a] + up[a] * c + fwd[a] * sn;
     }
+    // A sleeve: placed above.
   }
   return out;
 }

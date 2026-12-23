@@ -12,11 +12,20 @@ import { isDoubled } from "../pattern/types";
 export interface Layers {
   /** Per vertex: 0 for what has no order; else the higher one goes over whatever is lower. */
   rank: Uint8Array;
-  /** Per vertex: whether the normal of its piece's triangles points away from the body (1) or to it (-1). */
+  /**
+   * Per vertex: the way it goes over the others, along the normal of its piece's triangles (1) or
+   * against it (-1): away from the body, but for the trunk — under the sleeves, on the body's side.
+   */
   outward: Int8Array;
 }
 
-const LAP = 1, COLLAR = 2;
+/**
+ * The trunk against what has no order, the sleeves: whatever the arms do, a sleeve is on the outer
+ * side of it. Under the arms the two hang against each other from their seam down: once swapped
+ * there, nothing told it — the crossing ends on the seam and encloses nothing (untangle.ts).
+ */
+export const TRUNK = 1;
+const LAP = 2, COLLAR = 3;
 /** How much wider than the lap itself the strip that goes over is taken. */
 const STRIP = 1.4;
 
@@ -58,11 +67,32 @@ export function lapStrips(mesh: GarmentMesh): Int8Array {
   return strips;
 }
 
+/**
+ * From what height up (m, in the piece) each front goes over the other one, in a garment with
+ * sleeves: halfway between its first two buttons. There the collar's seams drag them through each
+ * other. Below, self-collisions, on from the start (prepare.ts), keep them as they are laid: given
+ * an order too, a tail that a leg or a hand folded up was pulled through itself, and knotted.
+ */
+function lapFrom(mesh: GarmentMesh): Map<number, number> {
+  const heights = new Map<number, number[]>();
+  for (const v of mesh.clasps) {
+    const p = mesh.piece[v];
+    if (mesh.zones[p] === "front") heights.set(p, [...(heights.get(p) ?? []), mesh.rest[2 * v + 1]]);
+  }
+  return new Map(Array.from(heights, ([p, y]) => {
+    const [first, second = -Infinity] = y.sort((a, b) => b - a);
+    return [p, (first + second) / 2];
+  }));
+}
+
 /** The layers of a garment as it is put on (`placed`, before sewing: lib/garment/place.ts); null when nothing of it lies over the rest. */
 export function buildLayers(mesh: GarmentMesh, placed: Float32Array, strips = lapStrips(mesh)): Layers | null {
   const n = mesh.piece.length;
-  const rank = Uint8Array.from(strips, (s) => (s > 0 ? LAP : 0));
+  const sleeved = mesh.zones.some((z) => z === "armL" || z === "armR");
+  const from = sleeved ? lapFrom(mesh) : new Map<number, number>();
+  const rank = Uint8Array.from(strips, (s, i) => (s > 0 && mesh.rest[2 * i + 1] >= (from.get(mesh.piece[i]) ?? -Infinity) ? LAP : 0));
   for (let i = 0; i < n; i++) if (mesh.zones[mesh.piece[i]] === "collar") rank[i] = COLLAR;
+  if (sleeved) for (let i = 0; i < n; i++) if (!rank[i] && ["front", "back"].includes(mesh.zones[mesh.piece[i]])) rank[i] = TRUNK;
   if (!rank.some((r) => r)) return null;
 
   // Away from the middle of what goes round the body: the trunk as a whole, a band by itself.
@@ -82,5 +112,5 @@ export function buildLayers(mesh: GarmentMesh, placed: Float32Array, strips = la
     const normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     for (let a = 0; a < 3; a++) facing[p] += normal[a] * (placed[i + a] - c[a] / c[3]);
   }
-  return { rank, outward: Int8Array.from(mesh.piece, (p) => (facing[p] < 0 ? -1 : 1)) };
+  return { rank, outward: Int8Array.from(mesh.piece, (p, i) => (facing[p] < 0 ? -1 : 1) * (rank[i] === TRUNK ? -1 : 1)) };
 }

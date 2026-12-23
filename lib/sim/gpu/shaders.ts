@@ -4,17 +4,20 @@
  * Each constraint kernel solves one colour: no two threads touch the same vertex.
  */
 
-import { BELT, CLASP, PLINTH } from "../model";
+import { BELT, CLASP, LATE, PLINTH } from "../model";
+import { TRUNK } from "../layers";
 import { IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE } from "../posedBody";
-import { LAYER, LAYER_FACING, NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
+import { LAYER, LAYER_FACING, LAYER_OVER, TRUNK_FACING, NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
 
 export const WORKGROUP = 64;
 
 const common = /* wgsl */ `
 // floorFriction: the cloth's friction on the floor (model.ts ClothParams.floorGrip).
-struct Frame { h: f32, damp: f32, friction: f32, offset: f32, halfThickness: f32, floorFriction: f32, pad1: f32, pad2: f32 }
-// posed: the body is animated; bones: first vec4 of this substep's bone transforms.
-struct Substep { gravity: f32, sewK: f32, sewing: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, pad2: u32 }
+struct Frame { h: f32, pad0: f32, friction: f32, offset: f32, halfThickness: f32, floorFriction: f32, pad1: f32, pad2: f32 }
+// seamsFree: the seams may cross the body (model.ts SEAMS_FREE); damp: velocity kept over the substep;
+// maxStep: the furthest a point goes in it (m; substepState's speedCap);
+// lastK: sewK for the seams sewn last (model.ts LATE); posed: the body is animated; bones: first vec4 of this substep's bone transforms.
+struct Substep { gravity: f32, sewK: f32, seamsFree: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, lastK: f32, damp: f32, maxStep: f32, pad0: f32, pad1: f32 }
 struct Range { start: u32, count: u32, pad0: u32, pad1: u32 }
 
 fn getP(i: u32) -> vec3f { return vec3f(pos[3u * i], pos[3u * i + 1u], pos[3u * i + 2u]); }
@@ -41,7 +44,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   vel[o + 1u] += substep.gravity * frame.h;
   for (var a = 0u; a < 3u; a++) {
     prev[o + a] = pos[o + a];
-    pos[o + a] += vel[o + a] * frame.damp * frame.h;
+    pos[o + a] += vel[o + a] * substep.damp * frame.h;
   }
 }`;
 
@@ -74,7 +77,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
 export const stuffApplyWGSL = /* wgsl */ `
 ${stuffStruct}
-struct Frame { h: f32, damp: f32, friction: f32, offset: f32, halfThickness: f32, pad0: f32, pad1: f32, pad2: f32 }
+struct Frame { h: f32, pad3: f32, friction: f32, offset: f32, halfThickness: f32, pad0: f32, pad1: f32, pad2: f32 }
 @group(0) @binding(0) var<storage, read> pos: array<f32>;
 @group(0) @binding(1) var<storage, read_write> vel: array<f32>;
 @group(0) @binding(2) var<storage, read> invMass: array<f32>;
@@ -234,7 +237,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let start = seamStart[s];
   let lapped = start <= -${CLASP.lapped}.0;
   let apart = -start - select(0.0, ${CLASP.lapped}.0, lapped);
-  let goal = select(start * substep.sewK, max(select(0.0, ${CLASP.gap}, lapped), min(substep.claspGoal, apart)), start < 0.0);
+  let seam = select(start * substep.sewK, (start - ${LATE}.0) * substep.lastK, start >= ${LATE}.0);
+  let goal = select(seam, max(select(0.0, ${CLASP.gap}, lapped), min(substep.claspGoal, apart)), start < 0.0);
   if (len <= goal || len < 1e-9 || w == 0.0) { return; }
   let f = (len - goal) / (len * w);
   addP(a, -d * (f * wa));
@@ -509,7 +513,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     consistent = dot(e, e) < ${POSE_TOLERANCE * POSE_TOLERANCE};
   }
   // Seam vertices may cross the body while the seams are being closed.
-  let free = substep.sewing != 0u && onSeam[i] != 0u;
+  let free = substep.seamsFree != 0u && onSeam[i] != 0u;
   let d = select(sampleSdf(q), 1e9, !consistent || free);
   // Impact: cloth moving fast relative to the skin of a limb (posedBody.ts) — 0: none, 1: full.
   // The skin offset then grows with that speed.
@@ -638,15 +642,29 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }`;
 
 export const velocityWGSL = /* wgsl */ `
-@group(0) @binding(0) var<storage, read> pos: array<f32>;
+@group(0) @binding(0) var<storage, read_write> pos: array<f32>;
 @group(0) @binding(1) var<storage, read> prev: array<f32>;
 @group(0) @binding(2) var<storage, read_write> vel: array<f32>;
 @group(1) @binding(0) var<uniform> frame: Frame;
-struct Frame { h: f32, damp: f32, friction: f32, offset: f32, halfThickness: f32, pad0: f32, pad1: f32, pad2: f32 }
+@group(1) @binding(1) var<uniform> substep: Substep;
+${common}
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= arrayLength(&vel)) { return; }
-  vel[id.x] = (pos[id.x] - prev[id.x]) / frame.h;
+  let o = 3u * id.x;
+  if (o >= arrayLength(&vel)) { return; }
+  let before = vec3f(prev[o], prev[o + 1u], prev[o + 2u]);
+  var d = getP(id.x) - before;
+  // No faster than the substep's cap (model.ts SEW_SPEED, RELEASE).
+  let l = length(d);
+  if (l > substep.maxStep) {
+    d *= substep.maxStep / l;
+    pos[o] = before.x + d.x;
+    pos[o + 1u] = before.y + d.y;
+    pos[o + 2u] = before.z + d.z;
+  }
+  vel[o] = d.x / frame.h;
+  vel[o + 1u] = d.y / frame.h;
+  vel[o + 2u] = d.z / frame.h;
 }`;
 
 /**
@@ -678,7 +696,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 // pass: the lists only.
 // tangle (untangle.ts): per vertex correction direction (xyz) and region label (w; < 0: released).
 
-const substepStruct = "struct Substep { gravity: f32, sewK: f32, sewing: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, pad2: u32 }";
+const substepStruct = "struct Substep { gravity: f32, sewK: f32, seamsFree: u32, posed: u32, bones: u32, selfActive: u32, claspGoal: f32, lastK: f32, damp: f32, maxStep: f32, pad0: f32, pad1: f32 }";
 
 const selfCommon = /* wgsl */ `
 // The margins of the lists are the per-frame ones (a model with SelfCollisionModel.perFrame).
@@ -701,10 +719,16 @@ fn pairSide(ta: vec4f, tb: vec4f, n: vec3f, snap: f32) -> f32 {
   if (ta.w == tb.w) { return snap; }
   if (max(ta.w, tb.w) >= ${LAYER}.0) {
     let o = select(-dot(tb.xyz, n), dot(ta.xyz, n), ta.w > tb.w);
-    return select(select(snap, -1.0, o < -${LAYER_FACING}), 1.0, o > ${LAYER_FACING});
+    let facing = select(${LAYER_FACING}, ${TRUNK_FACING}, max(ta.w, tb.w) == ${LAYER + TRUNK}.0);
+    return select(select(snap, -1.0, o < -facing), 1.0, o > facing);
   }
   let d = select(-dot(tb.xyz, n), dot(ta.xyz, n), ta.w != 0.0);
   return select(select(snap, -1.0, d < 0.0), 1.0, d > 0.0);
+}
+/** Share of a correction that goes to the first of two elements (selfCollision.ts pairShare). */
+fn pairShare(a: f32, b: f32) -> f32 {
+  if (a == b || max(a, b) < ${LAYER_OVER}.0) { return 0.5; }
+  return select(0.0, 1.0, a > b);
 }
 fn getS(i: u32) -> vec3f { return vec3f(snapshot[3u * i], snapshot[3u * i + 1u], snapshot[3u * i + 2u]); }
 `;
@@ -999,7 +1023,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let side = pairSide(tv, tangle[i0], n, snap);
       let gap = side * x;
       if (gap >= params.distance) { continue; }
-      acc += vec4f((0.5 * (params.distance - gap) * side) * n, 1.0);
+      let share = pairShare(tv.w, tangle[i0].w);
+      if (share == 0.0) { continue; }
+      acc += vec4f((share * (params.distance - gap) * side) * n, 1.0);
     }
   }
   vtOut[v] = acc + vec4f(0.0, 0.0, 0.0, select(0.0, 0.5, near));
@@ -1067,7 +1093,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       if (C >= 0.0) { continue; }
       let u = st.x;
       let w = st.y;
-      let k0 = (-C * side) / ((1.0 - u) * (1.0 - u) + u * u + (1.0 - w) * (1.0 - w) + w * w);
+      let share = 2.0 * pairShare(ta.w, tc.w);
+      if (share == 0.0) { continue; }
+      let k0 = (-C * side * share) / ((1.0 - u) * (1.0 - u) + u * u + (1.0 - w) * (1.0 - w) + w * w);
       outA += vec4f((k0 * (1.0 - u)) * n, 1.0);
       outB += vec4f((k0 * u) * n, 1.0);
     }

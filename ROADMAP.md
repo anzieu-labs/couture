@@ -671,7 +671,7 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
     repoussée à travers ; contour ouvert (bord libre, couture repliée) → sommets « libérés »
     (aucun côté imposé) jusqu'à la prochaine analyse, l'élasticité les démêle. Sur GPU, positions
     relues de façon asynchrone et analyse dans le worker ;
-  - une passe tous les 2 sous-pas (GPU), 5 (CPU) ; démarre 0,4 s après la couture (`SELF_DELAY`,
+  - une passe tous les 2 sous-pas (GPU), 5 (CPU) ; démarre 0,4 s après la couture, ou dès le départ avec des manches (`SELF_DELAY`,
     filet de sécurité : le démêlage défait aussi un croisement figé dès la fin de la couture).
   Mesures (croisements arête ↔ triangle en moyenne, maillage et réglages GPU) : marche bras à 20°
   106 sans auto-collision → 4,8 sommet ↔ triangle seul → 0 avec arête ↔ arête et démêlage ; bras à
@@ -680,6 +680,28 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   *Limites* : bras sous 20° (épaule écrasée par le skinning : c'est la peau qui pince la manche) ; une île plus grande que 15 % du
   vêtement n'est pas retournée (heuristique de Baraff : la petite région est la fautive) ; pour
   plusieurs vêtements, il faudra ordonner les couches (côté imposé entre vêtements).
+- [x] **Habillage sans croisement des vêtements à manches et à col** (2026-12-23, `place.ts`,
+  `prepare.ts`, `model.ts`, `layers.ts`) : les croisements de la chemise et de la veste venaient de
+  la façon de les poser et de les coudre, pas de l'auto-collision.
+  - Les manches étaient posées **à travers** le tronc (219 à 339 croisements avant même de coudre) :
+    le tronc est posé entre elles, et l'auto-collision agit dès le départ, le tissu ne dépassant pas
+    0,6 m/s pendant la couture (`SEW_SPEED`) ;
+  - le **col est cousu en dernier** (`LATE`), une fois l'encolure passée dessous ; poids, vitesse et
+    amortissement viennent ensuite peu à peu (`RELEASE`), et le corps ne bouge qu'une fois les boutons
+    fermés ;
+  - une bande entoilée ne plie jamais plus facilement que son entoilage (`DOUBLED.interfacing`, ordre
+    de grandeur, non mesuré) ;
+  - **ordre des couches** : le tronc sous les manches ; « ce devant passe sur l'autre » ne vaut plus
+    que près du premier bouton. Imposé jusqu'en bas, il tirait à travers lui-même un pan replié par
+    une jambe ou par la main, et le nouait.
+  Mesuré sur la carte graphique du Mac (tirages propres, avant → après) : chemise satin 9/12 → 6/6 au
+  repos, 4/6 → 6/6 en se mettant à marcher ; chemise jersey 11/12 → 12/12 et 5/6 → 6/6 ; veste jersey
+  10/12 → 9/12 et 4/6 → 4/6. Ourlet de chemise satin relevé puis lâché (banc) : 590 à 1760 croisements
+  → 121 à 158.
+  *Limites* : une pointe de col de la veste en jersey rentre parfois sous le devant (comme avant) ;
+  en repli CPU, plus de croisements à l'aisselle du t-shirt femme (47 au lieu d'une vingtaine), et une
+  arête de 1 cm de la couture d'épaule du t-shirt jersey tendue de 45 % au lieu de 32 %. Le démêlage
+  reste nécessaire : sans lui, les bancs sont moins bons.
 - [x] **Animation du mannequin** (onglet « Pose » + boutons Marche / Tour) : par défaut, une fois le
   vêtement cousu, bras le long du corps (20°, `ARM_SPREAD`) et coudes relâchés (jusqu'à 35°
   d'extension quand les bras descendent : la pose de repos a les coudes pliés de 44°, avant-bras vers

@@ -12,7 +12,7 @@ import { NO_EDITS, standsAlone, type Belt, type BodyMeasures, type Clasp, type S
 import { BodySdf } from "../../lib/sim/bodySdf";
 import { CpuClothSolver } from "../../lib/sim/cloth";
 import { grabPoint, selectGrab } from "../../lib/sim/grab";
-import { floorAt, RestDetector, selfFrom, type ClothParams } from "../../lib/sim/model";
+import { floorAt, RestDetector, assembledAt, weightFrom, WEIGHT_TIME, type ClothParams } from "../../lib/sim/model";
 import { TEXTILES } from "../../lib/textiles/catalog";
 import { fillingMechanics, fillingOf } from "../../lib/textiles/fillings";
 import { loadMannequin, vertexNormals } from "./mannequin";
@@ -301,8 +301,9 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
       rest.reset();
     }
     if (rest.update(solver.pos, FRAME_DT, t > model.fastenedAt + 0.5 && t > movedAt + 0.5) && restAt === null) restAt = t;
-    // The garment's top: the highest 5 % of the vertices just after sewing.
-    if (!top && t >= params.sewTime + 0.3) {
+    // The garment's top: the highest 5 % of the vertices just after sewing (once it has fallen as
+    // far as in 0.3 s of its full weight, which comes on over WEIGHT_TIME).
+    if (!top && t >= weightFrom(params) + WEIGHT_TIME / 2 + 0.3) {
       const order = Array.from({ length: model.vertexCount }, (_, i) => i).sort((i, j) => solver.pos[3 * j + 1] - solver.pos[3 * i + 1]);
       top = order.slice(0, Math.max(1, Math.round(0.05 * model.vertexCount)));
       topY0 = topY();
@@ -311,11 +312,11 @@ export function runScenario(body: Body, sc: Scenario, log: (line: string) => voi
       const v = speed(solver.pos, before, FRAME_DT);
       const c = crossings(solver.pos, model);
       const s = strain(solver.pos, model);
-      if (t > selfFrom(params) + 0.3) {
+      if (t > assembledAt(params) + 0.3) {
         cross.push(c);
         strainP99Max = Math.max(strainP99Max, s.p99);
       }
-      if (!alone && t > selfFrom(params) + 0.3) {
+      if (!alone && t > assembledAt(params) + 0.3) {
         const field = bodyField(t, solver.pos);
         const p = penetration(solver.pos, field, clearance);
         // (bodyField has just posed the body at t.)

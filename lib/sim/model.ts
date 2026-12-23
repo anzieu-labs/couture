@@ -38,6 +38,11 @@ export interface ClothParams {
   substeps: number;
   /** Seconds to close the seams; gravity starts afterwards. */
   sewTime: number;
+  /**
+   * Share of the sewing, at its end, kept for the seams sewn last (LATE): the others are closed
+   * before. 0: none are.
+   */
+  sewLast: number;
   /** Seconds after that before self-collisions start (SELF_DELAY). */
   selfDelay: number;
   /**
@@ -104,6 +109,7 @@ export const DEFAULT_CLOTH: ClothParams = {
   skinGap: 0.003,
   substeps: 20,
   sewTime: 1.2,
+  sewLast: 0,
   selfDelay: 0.4,
   settleTime: 0,
   duration: 5,
@@ -172,10 +178,12 @@ export const REFERENCE_LOAD = 20;
 /**
  * A band of two layers, one of them interfaced (pattern/types.ts isDoubled: a collar, its stand,
  * a cuff) — or the edge of a front, faced where it buttons —, against the single cloth of the
- * rest: its weight, its tensile stiffness, its bending rigidity. Two layers fused to an interfacing bend as one thick one, far stiffer than twice one:
- * an order of magnitude, not measured.
+ * rest: its weight, its tensile stiffness, its bending rigidity. Two layers fused to an interfacing
+ * bend as one thick one, far stiffer than twice one, and never less than the interfacing itself
+ * (`interfacing`, N·m), whatever the cloth: the collar of a satin shirt, as soft as twelve satins,
+ * turned over as soon as the body walked. Orders of magnitude, not measured.
  */
-export const DOUBLED = { mass: 2.4, tensile: 2.5, bending: 12 };
+export const DOUBLED = { mass: 2.4, tensile: 2.5, bending: 12, interfacing: 1e-4 };
 const MAX_TENSILE = 2e4;
 
 /** Tensile moduli (N/m) along the warp (pattern y) and the weft (pattern x). */
@@ -206,12 +214,20 @@ export function tensileModuli(p: ClothParams): { warp: number; weft: number } {
 export const CLASP = { delay: 1.5, reach: 0.6, speed: 0.5, slack: 0.1, lapped: 10, gap: 0.003 };
 
 /**
+ * Added to the start (ClothModel.seamStart) of the pairs sewn last, once the others are: a collar
+ * on its stand. The neckline has to go under the collar to reach the stand; the collar waits above
+ * it all, and is brought down over the neckline once that is sewn — as one sews it.
+ */
+export const LATE = 100;
+
+/**
  * How far apart the two points of a stitched pair may be (m), from its `start` (ClothModel.seamStart):
  * a seam's comes down to 0 as it is sewn; a clasp's, to 0 once it is fastened, and until then no
  * further than they were put on. A button through two layers that lap (`start` past -CLASP.lapped)
  * leaves room for the cloth: the layers stay one over the other, told apart by self-collisions.
  */
-export function pairGoal(start: number, sewK: number, claspGoal: number): number {
+export function pairGoal(start: number, sewK: number, claspGoal: number, lastK = sewK): number {
+  if (start >= LATE) return (start - LATE) * lastK;
   if (start >= 0) return start * sewK;
   if (start <= -CLASP.lapped) return Math.max(CLASP.gap, Math.min(claspGoal, -start - CLASP.lapped));
   return Math.min(claspGoal, -start);
@@ -460,7 +476,7 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
     const c01 = cot(a, b, c), c02 = cot(a, b, d), c03 = cot(b, a, c), c04 = cot(b, a, d);
     bIdx.push(a, b, c, d);
     bK.push(c03 + c04, c01 + c02, -c01 - c03, -c02 - c04);
-    bComp.push(A / (3 * p.bending * (band ? DOUBLED.bending : 1)));
+    bComp.push(A / (3 * (band ? Math.max(DOUBLED.bending * p.bending, DOUBLED.interfacing) : p.bending)));
   }
 
   const seamStart = new Float32Array(mesh.seams.length / 2);
@@ -477,7 +493,8 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
       seamStart[s] = strips[a] && strips[b] ? -(CLASP.lapped + apart) : -Math.max(apart, zone === "front" || isDoubled(zone) ? 0 : CLASP.slack);
       continue;
     }
-    seamStart[s] = apart;
+    const zones = [mesh.zones[mesh.piece[a]], mesh.zones[mesh.piece[b]]];
+    seamStart[s] = p.sewLast > 0 && zones.includes("collar") ? LATE + apart : apart;
     onSeam[a] = onSeam[b] = 1;
   }
 
@@ -524,20 +541,58 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
  */
 export const SELF_DELAY = DEFAULT_CLOTH.selfDelay;
 
+/**
+ * Fastest a point of the cloth moves while the garment is sewn (m/s): what is laid a little
+ * stretched, or a seam that starts inside the body, comes back at once — further in a substep than
+ * self-collisions can catch, the cloth went through what lay beside it (227 crossings in the first
+ * frame of a shirt laid without any).
+ */
+export const SEW_SPEED = 0.6;
+/**
+ * Share of the sewing during which the seams may cross the body. The rest of it is for them to come
+ * out: let out all at once as the weight came on, an armpit's seam went through the sleeve.
+ */
+const SEAMS_FREE = 0.6;
+/** Time the weight takes to come on once the garment is sewn (s). */
+export const WEIGHT_TIME = 0.3;
+/**
+ * How a garment with seams sewn last (LATE: a collar) is let go. Its weight and its freedom coming
+ * at once as those seams close, the neckline fell 5 to 8 cm, bounced, and turned the collar over
+ * (664 crossings on a jersey shirt). So the weight waits for `hold` s, SEW_SPEED holds until `cap` s
+ * after it comes, rising by `grow` times itself per second, and a damping of `calm` (1/s) from the
+ * end of the sewing dies out over `calmTime` s, most of it at the end: the front of a shirt, laid
+ * away from the body, takes that long to come back to it. Let go in 1.2 s, a satin one swung in at
+ * once, buckled and pulled its collar over (four draws out of six on a graphics card).
+ */
+const RELEASE = { hold: 0.2, cap: 0.5, grow: 6, calm: 40, calmTime: 2.5 };
+
+/** When the garment's weight starts to come on (s). */
+export const weightFrom = (p: Pick<ClothParams, "sewTime" | "sewLast">) => p.sewTime + (p.sewLast > 0 ? RELEASE.hold : 0);
+
+/** When the garment is put together, seams closed and the worst of its folds undone (s): it may be taken hold of. */
+export const assembledAt = (p: Pick<ClothParams, "sewTime" | "selfDelay">) => p.sewTime + (p.selfDelay < 0 ? SELF_DELAY : p.selfDelay);
+
 /** When self-collisions start (s). */
 export const selfFrom = (p: Pick<ClothParams, "sewTime" | "selfDelay">) => p.sewTime + p.selfDelay;
 
 /** Whether the garment is still being put together at `time`: seams closing, then untangling (sweepPlan). */
-export const assembling = (p: ClothParams, time: number) => time <= selfFrom(p);
+export const assembling = (p: ClothParams, time: number) => time <= assembledAt(p);
 
 /** Per-substep scalars (same formulas on CPU and GPU). */
 export function substepState(p: ClothParams, time: number) {
+  const weighed = time - weightFrom(p), sewn = time - p.sewTime, late = p.sewLast > 0;
   return {
     selfActive: time > selfFrom(p),
-    gravity: time > p.sewTime ? -9.81 : 0,
+    gravity: weighed > 0 ? -9.81 * Math.min(1, weighed / WEIGHT_TIME) : 0,
     /** Seam rest length factor: 1 → 0 while sewing. */
-    sewK: Math.max(0, 1 - time / p.sewTime),
-    sewing: time < p.sewTime,
+    sewK: Math.max(0, 1 - time / (p.sewTime * (1 - p.sewLast))),
+    /** The same for the seams sewn last (LATE). */
+    lastK: p.sewLast > 0 ? Math.min(1, Math.max(0, (1 - time / p.sewTime) / p.sewLast)) : 0,
+    /** Fastest a point may move (m/s; SEW_SPEED, RELEASE): Infinity once the garment is let go. */
+    speedCap: sewn < 0 || (late && weighed < RELEASE.cap) ? SEW_SPEED * (1 + RELEASE.grow * Math.max(0, weighed)) : Infinity,
+    /** Velocity damping (1/s). */
+    damping: p.damping + (late && sewn > 0 && sewn < RELEASE.calmTime ? RELEASE.calm * (1 - (sewn / RELEASE.calmTime) ** 3) : 0),
+    seamsFree: time < SEAMS_FREE * p.sewTime,
     /** Share of the filling put in so far (STUFFING): from none when the seams close to all of it. */
     filled: Math.min(1, Math.max(0, (time - p.sewTime) / STUFFING.time)),
     /** Largest distance left between the two points of a clasp (m; CLASP): Infinity until they are fastened, then down to 0. */

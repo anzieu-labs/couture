@@ -61,10 +61,11 @@ interface Internals {
   tethers: Float32Array | null;
   grab: unknown;
   heldUntil: number;
-  solveSeams(sewK: number, claspGoal: number, reverse: boolean): void;
+  solveSeams(sewK: number, lastK: number, claspGoal: number, reverse: boolean): void;
   solveBands(time: number): void;
   solveTethers(posed: boolean): void;
-  solveContacts(sewing: boolean, posed: boolean, h: number): void;
+  solveContacts(seamsFree: boolean, posed: boolean, h: number): void;
+  capMotion(max: number): void;
 }
 
 export class PcgGarmentSolver extends CpuClothSolver {
@@ -143,11 +144,11 @@ export class PcgGarmentSolver extends CpuClothSolver {
     const p = m.params, invMass = m.invMass, n = m.vertexCount;
     if (assembling(p, this.time - this.options.delay)) return super.step(dt, poseAt);
     const h = dt / p.substeps;
-    const damp = Math.exp(-p.damping * h);
     const selfEvery = selfInterval(p, !!s.grab || this.time < s.heldUntil);
     if (s.self && m.self!.perFrame && !(this.tethered && s.tethers)) s.self.detect(pos); // the frame's candidates (cloth.ts step)
     for (let sub = 0; sub < p.substeps; sub++) {
-      const { gravity, sewK, sewing, selfActive, claspGoal } = substepState(p, this.time);
+      const { gravity, sewK, lastK, speedCap, damping, seamsFree, selfActive, claspGoal } = substepState(p, this.time);
+      const damp = Math.exp(-damping * h);
       const posed = !!(poseAt && s.bones && poseAt(this.time + h, s.bones));
       if (!this.merged || this.merged.clasps !== (claspGoal === 0)) this.merge(claspGoal === 0);
       const { rep, shared, share, system } = this.merged!;
@@ -186,7 +187,7 @@ export class PcgGarmentSolver extends CpuClothSolver {
         pos[o] += system.delta[r]; pos[o + 1] += system.delta[r + 1]; pos[o + 2] += system.delta[r + 2];
       }
       // Clasps not fastened yet (the pairs already merged are no further apart than they may be).
-      s.solveSeams(sewK, claspGoal, false);
+      s.solveSeams(sewK, lastK, claspGoal, false);
       s.solveBands(this.time);
       const tethered = this.tethered && !!s.tethers;
       if (tethered) s.solveTethers(posed);
@@ -198,7 +199,8 @@ export class PcgGarmentSolver extends CpuClothSolver {
         if (selfActive && !m.self!.perFrame) s.self.detect(pos);
         s.self.solve(pos, invMass, selfActive);
       }
-      s.solveContacts(sewing, posed, h);
+      s.solveContacts(seamsFree, posed, h);
+      if (speedCap < Infinity) s.capMotion(speedCap * h);
       for (let i = 0; i < pos.length; i++) vel[i] = (pos[i] - prev[i]) / h;
       this.time += h;
     }
