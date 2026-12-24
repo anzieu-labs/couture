@@ -65,6 +65,10 @@ import type { BodySdf } from "./bodySdf";
  * And the cloth stays on a hand that swings: after a run, a cape kept hold of a walker's hands
  * and was stretched round them for good. So a garment that is called back to its drape
  * (tether.ts) sticks while the body runs only; from there on it slides off, and falls straight.
+ * Nor is there any impact on a sleeve or a leg of trousers (pattern/types.ts isRoundLimb): the
+ * limb is inside it, never arrives on it from outside, and the cloth moves fast along the skin
+ * by itself. Sticking there held single vertices back, or threw them off: spikes of up to 2.5 cm
+ * at a walker's knees, 7 mm without, and nothing comes through.
  *
  * Same formulas as the contact kernels of the GPU solver (lib/sim/gpu/shaders.ts).
  */

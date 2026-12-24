@@ -540,7 +540,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     consistent = dot(e, e) < ${POSE_TOLERANCE * POSE_TOLERANCE};
   }
   // Seam vertices may cross the body while the seams are being closed.
-  let free = substep.seamsFree != 0u && onSeam[i] != 0u;
+  let free = substep.seamsFree != 0u && (onSeam[i] & 1u) != 0u;
   var through = false;
   if (posed && substep.back > 0.0) {
     for (var l = 0u; l < arrayLength(&limbs) / 2u; l++) {
@@ -553,7 +553,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   // The skin offset then grows with that speed.
   let rel = distance(q, r);
   var impact = 0.0;
-  if (posed && rel > ${IMPACT_SPEED.from.toFixed(2)} * frame.h) {
+  if (posed && (onSeam[i] & 2u) == 0u && rel > ${IMPACT_SPEED.from.toFixed(2)} * frame.h) {
     for (var l = 0u; l < arrayLength(&limbs) / 2u; l++) {
       let capsule = limbs[2u * l];
       if (toSegment2(q, capsule.xyz, limbs[2u * l + 1u].xyz) <= capsule.w * capsule.w) {

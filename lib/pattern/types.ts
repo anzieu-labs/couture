@@ -79,6 +79,10 @@ export type HumanZone = "front" | "back" | "armL" | "armR" | "hoodL" | "hoodR" |
  */
 export type DogZone = "dogBack" | "dogBelly" | "dogLegL" | "dogLegR" | "dogNeck";
 
+/** A piece worn round an arm or a leg — a sleeve, its cuff, a leg of trousers —: it moves with the limb it goes round. */
+export const isRoundLimb = (zone: Zone | undefined): boolean =>
+  zone !== undefined && ["armL", "armR", "cuffL", "cuffR", "legFrontL", "legFrontR", "legBackL", "legBackR", "dogLegL", "dogLegR"].includes(zone);
+
 /**
  * A band made of two layers sewn round their edges and turned, one of them interfaced: a collar,
  * its stand, a cuff. Drawn and simulated as one piece — stiffer and heavier (lib/pattern/mesh.ts

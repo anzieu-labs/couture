@@ -1,5 +1,5 @@
 import type { GarmentMesh } from "../pattern/mesh";
-import { isDoubled } from "../pattern/types";
+import { isDoubled, isRoundLimb } from "../pattern/types";
 import { buildLayers, lapStrips } from "./layers";
 import { buildSelfCollision, type SelfCollisionModel } from "./selfCollision";
 
@@ -261,7 +261,7 @@ export interface ClothModel {
   seamColors: ColorRanges;
   /** Simulated time from which the garment is all put together: its seams closed, its clasps fastened (s). */
   fastenedAt: number;
-  /** 1 for vertices on a seam (they may cross the body while sewing). */
+  /** Bit 1: a vertex on a seam (it may cross the body while sewing); bit 2: on a piece worn round a limb (no impact: posedBody.ts). */
   onSeam: Uint32Array;
   triangles: Uint32Array;
   /** Self-collisions (null: off). */
@@ -502,6 +502,7 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
     seamStart[s] = p.sewLast > 0 && zones.includes("collar") ? LATE + apart : apart;
     onSeam[a] = onSeam[b] = 1;
   }
+  for (let i = 0; i < n; i++) if (isRoundLimb(mesh.zones[mesh.piece[i]])) onSeam[i] |= 2;
 
   const E = Uint32Array.from(edges), B = Uint32Array.from(bIdx);
   const maxEdge = rest.reduce((m, l) => Math.max(m, l), 0);

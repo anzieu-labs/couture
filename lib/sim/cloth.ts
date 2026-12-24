@@ -464,7 +464,7 @@ export class CpuClothSolver {
       }
       let qx = q[0], qy = q[1], qz = q[2];
       // Seam vertices may cross the body while the seams are being closed.
-      const free = seamsFree && onSeam[i / 3];
+      const free = seamsFree && (onSeam[i / 3] & 1) !== 0;
       // Taken back to its drape, the cloth goes through the feet (posedBody.ts FOOT_HEIGHT).
       let through = false;
       if (homing && posed)
@@ -475,7 +475,7 @@ export class CpuClothSolver {
       // The skin offset then grows with that speed.
       const rel = Math.sqrt((qx - r[i]) ** 2 + (qy - r[i + 1]) ** 2 + (qz - r[i + 2]) ** 2);
       let impact = 0;
-      if (posed && rel > IMPACT_SPEED.from * h) {
+      if (posed && !(onSeam[i / 3] & 2) && rel > IMPACT_SPEED.from * h) {
         for (let l = 0; l < L.length; l += LIMB_STRIDE) {
           if (toSegment2(qx, qy, qz, L, l, l + 4) > L[l + 3] * L[l + 3]) continue;
           const k = Math.min(1, (rel / h - IMPACT_SPEED.from) / (IMPACT_SPEED.to - IMPACT_SPEED.from));
