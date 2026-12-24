@@ -227,6 +227,7 @@ export function prepareGarment(req: Pick<DressRequest, "mode" | "pattern" | "bod
     ...req.cloth,
     ...(hints.damping !== undefined && { damping: hints.damping }),
     ...(hints.duration !== undefined && { duration: hints.duration }),
+    ...(hints.crisp !== undefined && { crisp: hints.crisp }),
     ...(hints.settleTime !== undefined && { settleTime: hints.settleTime }),
     // A collar is sewn on its stand last, once the neckline has gone under it (model.ts LATE).
     ...(mesh.zones.includes("collar") && { sewTime: COLLAR_SEWING.time, sewLast: COLLAR_SEWING.last, settleTime: COLLAR_SEWING.settle }),

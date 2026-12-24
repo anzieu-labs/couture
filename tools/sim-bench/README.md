@@ -14,6 +14,9 @@ Une bande de tissu seule, sans corps ni couture, comparée à une valeur connue
   Un solveur XPBD pas convergé s'allonge bien plus (l'excès croît avec le nombre de rangs du
   maillage) : c'est la mesure directe de l'étirement parasite. La colonne « peak » dit si la
   bande rebondit quand on la lâche ;
+- **enroulement** : un carré posé sans étirement sur un cylindre ; l'énergie de flexion du modèle
+  sur sa valeur connue (B κ² / 2 par unité d'aire). Loin de 1, tous les tissus sont trop raides
+  ou trop souples, ce que le porte-à-faux, comparé au même solveur, ne voit pas ;
 - **porte-à-faux** : une bande tenue à l'horizontale fléchit sous son poids ; comparée au même
   essai avec 8 × plus de sous-pas (la réponse convergée du solveur), elle dit si la flexion
   est assez résolue ;

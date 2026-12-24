@@ -247,6 +247,7 @@ export function draftCape(b: BodyMeasures, p: CapeParams = DEFAULT_CAPE, edits: 
       // is a fifth of the cloth, and gets a finer mesh.
       spacingScale: L < 70 ? 1.4 : 2.2,
       fallRoom: 2,
+      crisp: 3,
       // The flat circle swings down from the shoulders like a pendulum: overdamped, it
       // reaches the vertical without overshooting, so the hem does not whip in under
       // the cape and get trapped (terminal speed g / damping ≈ 1.6 m/s).

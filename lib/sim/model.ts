@@ -11,8 +11,10 @@ import { buildSelfCollision, type SelfCollisionModel } from "./selfCollision";
  *    weft (pattern x) for each edge direction;
  *  - bending: isometric quadratic bending (Bergou et al. 2006) — for a flat rest
  *    state the bending energy of the two triangles around an edge is
- *    (3B / (A0 + A1)) · |Σ Kᵢ xᵢ|², with constant cotangent weights Kᵢ: a
- *    linear, singularity-free constraint driven by the bending rigidity B (N·m);
+ *    (B / 2(A0 + A1)) · |Σ Kᵢ xᵢ|², with constant cotangent weights Kᵢ: a
+ *    linear, singularity-free constraint driven by the bending rigidity B (N·m).
+ *    A third of the article's: summed over the three directions of edges, its energy
+ *    is three times B κ² / 2 per area on cloth that folds one way (`bench:physics`);
  *  - sewing: seam vertex pairs pulled together, rest length ramping to 0;
  *  - clasps: vertex pairs fastened once the garment is on (see CLASP);
  *  - stuffing: the pressure of the filling of a thing sewn shut (see STUFFING);
@@ -27,6 +29,8 @@ export interface ClothParams {
   density: number;
   /** Bending rigidity (N·m). */
   bending: number;
+  /** How many times as stiff in bending as its fabric a garment is made (lib/pattern/types.ts sim.crisp), but where it is doubled. */
+  crisp: number;
   /** Elongation under a light load (%), along the warp (pattern y) and weft (pattern x). */
   stretchWarp: number;
   stretchWeft: number;
@@ -102,6 +106,7 @@ export const floorAt = (floorY: number, x: number, z: number) => (x * x + z * z 
 export const DEFAULT_CLOTH: ClothParams = {
   density: 0.16,
   bending: 5e-6,
+  crisp: 1,
   stretchWarp: 8,
   stretchWeft: 25,
   thickness: 0.0006,
@@ -180,10 +185,10 @@ export const REFERENCE_LOAD = 20;
  * a cuff) — or the edge of a front, faced where it buttons —, against the single cloth of the
  * rest: its weight, its tensile stiffness, its bending rigidity. Two layers fused to an interfacing
  * bend as one thick one, far stiffer than twice one, and never less than the interfacing itself
- * (`interfacing`, N·m), whatever the cloth: the collar of a satin shirt, as soft as twelve satins,
+ * (`interfacing`, N·m), whatever the cloth: the collar of a satin shirt, as soft as so many satins,
  * turned over as soon as the body walked. Orders of magnitude, not measured.
  */
-export const DOUBLED = { mass: 2.4, tensile: 2.5, bending: 12, interfacing: 1e-4 };
+export const DOUBLED = { mass: 2.4, tensile: 2.5, bending: 36, interfacing: 3e-4 };
 const MAX_TENSILE = 2e4;
 
 /** Tensile moduli (N/m) along the warp (pattern y) and the weft (pattern x). */
@@ -476,7 +481,7 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
     const c01 = cot(a, b, c), c02 = cot(a, b, d), c03 = cot(b, a, c), c04 = cot(b, a, d);
     bIdx.push(a, b, c, d);
     bK.push(c03 + c04, c01 + c02, -c01 - c03, -c02 - c04);
-    bComp.push(A / (3 * (band ? Math.max(DOUBLED.bending * p.bending, DOUBLED.interfacing) : p.bending)));
+    bComp.push(A / (band ? Math.max(DOUBLED.bending * p.bending, DOUBLED.interfacing) : p.crisp * p.bending));
   }
 
   const seamStart = new Float32Array(mesh.seams.length / 2);

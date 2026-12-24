@@ -18,6 +18,7 @@ import { VBD_DEFAULTS, VbdClothSolver, type VbdOptions } from "./vbd";
  *    excess grows with the number of mesh rows — so this isolates the solver's
  *    error from the fabric's real elasticity. The overshoot when the strip is let
  *    go from its unstretched state tells whether the solver rings;
+ *  - roll: the energy cloth bent round a cylinder stores, against B κ² / 2;
  *  - cantilever: how far a strip held by one end bends, against the solver's converged answer;
  *  - swing (--nedo, --pcg): the strip let go from the horizontal, hinged on its top edge, swings
  *    down like a pendulum — large rotations and a load that changes at every step, where the
@@ -175,6 +176,30 @@ function droop(textileId: string, substeps: number, length: number, overrides: P
 }
 
 /**
+ * Roll: a 30 cm square laid without stretching on a cylinder (`radius`, m) whose axis is `angle`
+ * degrees from the warp. Returns the bending energy the model stores, over the closed form
+ * B κ² / 2 per area: 1 if the cloth bends as its rigidity says. No solver involved.
+ */
+function roll(spacing: number, angle: number, radius = 0.2): number {
+  const { mesh, initial } = strip(0.3, 0.3, spacing);
+  const c = Math.cos((angle * Math.PI) / 180), s = Math.sin((angle * Math.PI) / 180);
+  const pos = Float64Array.from({ length: initial.length }, (_, k) => {
+    const i = Math.floor(k / 3), x = mesh.rest[2 * i], y = mesh.rest[2 * i + 1];
+    const around = (x * c - y * s) / radius;
+    return [radius * Math.sin(around), x * s + y * c, radius * Math.cos(around)][k % 3];
+  });
+  const { bendIdx, bendK, bendCompliance, params } = buildClothModel(mesh, initial, DEFAULT_CLOTH);
+  let energy = 0;
+  for (let e = 0; e < bendCompliance.length; e++)
+    for (let a = 0; a < 3; a++) {
+      let sum = 0;
+      for (let k = 0; k < 4; k++) sum += bendK[4 * e + k] * pos[3 * bendIdx[4 * e + k] + a];
+      energy += (sum * sum) / (2 * bendCompliance[e]);
+    }
+  return energy / ((params.bending * 0.3 * 0.3) / (2 * radius * radius));
+}
+
+/**
  * Swing: the 60 cm strip let go from the horizontal, pinned along its top edge only (a hinge):
  * it swings down and back for `seconds`. At the bottom of the first swing a rigid strip pulls
  * on its hinge with 2.5 times its weight: the cloth should stretch by about that many times
@@ -282,6 +307,11 @@ function checkXpbd() {
         `${textile.padEnd(8)} ${spacing.toFixed(1).padStart(4)} cm ${String(substeps).padStart(8)} ${r.elongation.toFixed(3).padStart(10)} ${r.expected.toFixed(3).padStart(12)} ${r.peak.toFixed(3).padStart(8)} ${r.jitter.toFixed(2).padStart(11)} ${r.ms.toFixed(1).padStart(10)}`,
       );
     }
+
+  console.log("\nRolled on a cylinder: bending energy, over the closed form (1: as stiff as the fabric's rigidity says)\n");
+  console.log("spacing   axis 0°      30°      45°      90°");
+  for (const spacing of [1.5, 1, 0.5])
+    console.log(`${spacing.toFixed(1).padStart(4)} cm ${[0, 30, 45, 90].map((angle) => roll(spacing, angle).toFixed(3).padStart(8)).join(" ")}`);
 
   console.log("\nCantilever, 12 cm past the clamp: how far the tip comes down (cm)\n");
   console.log("textile  substeps   measured   converged (8x substeps)");

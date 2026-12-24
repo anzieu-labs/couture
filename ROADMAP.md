@@ -985,6 +985,13 @@ Référence pour les prochaines étapes. Mettre à jour les cases et les notes �
   libère les orteils pris dans un coin. Sur le GPU réel, 16 courses suivies d'une marche : rien
   à travers la cape en marchant. *Reste* : un tibia traverse parfois brièvement pendant la
   course ; aucun banc ne joue la course puis la marche.
+  **Plis trois fois trop raides** (2026-12-24) : l'énergie de flexion était comptée une fois par
+  direction d'arête, donc trois fois ; un carré enroulé sur un cylindre la mesure maintenant à
+  7 % près au plus (`bench:physics`, « enroulement »). Cols, poignets et boutonnières gardent
+  leur raideur, et les capes aussi (`sim.crisp`) : plus souples, elles sortaient d'une course
+  chiffonnées, nouées en jersey. *Reste* : la cape en jersey se démêle mal après une course, même
+  ainsi ; bosses aux genoux du pantalon qui marche ; « skirt jersey, no waistband (falls) » (jupe
+  qui tombe exprès) sort de son budget au banc.
 - [ ] **Pistes d'optimisation (littérature)** :
   - ~~reconstruire le hachage une fois par image au lieu de chaque passe, avec une marge~~ : fait
     (« Performance », point 5). *Reste* : ne refaire la détection que quand assez de sommets

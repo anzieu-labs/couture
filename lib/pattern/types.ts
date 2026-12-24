@@ -382,6 +382,12 @@ export interface Pattern {
     /** Velocity damping (1/s) and maximum simulated time (s), when the default does not suit. */
     damping?: number;
     duration?: number;
+    /**
+     * How many times as stiff in bending as its fabric the garment is simulated. A cape is, 3 times: as limp
+     * as a real one, it comes out of a run in small folds that untangling does not undo (a jersey one
+     * above all: lib/sim/tether.ts).
+     */
+    crisp?: number;
     /** Time to fall into the drape after sewing, before the body may move (s). */
     settleTime?: number;
     /**

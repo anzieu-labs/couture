@@ -61,7 +61,7 @@ export const isLeg = (zone: Zone): zone is "legFrontL" | "legFrontR" | "legBackL
  */
 const MESH = { area: 12000, coarsest: 2.4 };
 /** What a cape needs of the simulation (lib/pattern/cape.ts says why): room to fall, damping, time. */
-const CAPE_SIM = { fallRoom: 2, damping: 6, duration: 8, settleTime: 3 };
+const CAPE_SIM = { fallRoom: 2, crisp: 3, damping: 6, duration: 8, settleTime: 3 };
 
 /**
  * How an edge goes from its first point to its second: through `mid` half-way (a parabola), or
