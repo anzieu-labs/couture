@@ -70,8 +70,21 @@ import type { BodySdf } from "./bodySdf";
  * by itself. Sticking there held single vertices back, or threw them off: spikes of up to 2.5 cm
  * at a walker's knees, 7 mm without, and nothing comes through.
  *
+ * Legs of trousers: a runner's thighs brush past each other, and the iteration above, which only
+ * follows the cloth from where it was, took the cloth of one inner thigh over to the other, where
+ * it stayed: skin showed through at every step of the walk that followed. So below the crotch
+ * (ClothParams.crotchY) a leg of trousers knows its own leg only: a rest-space point past the
+ * mid-plane, or nearer it than OWN_LEG, takes the bones of the skin on its own side (onOwnLeg),
+ * the body ends at the mid-plane for it, and the other leg's shin and foot push it out (a toe
+ * went through the hem) without its being followed on them from then on.
+ *
  * Same formulas as the contact kernels of the GPU solver (lib/sim/gpu/shaders.ts).
  */
+
+/** How far from the mid-plane (m) the skin influences of a leg are its own only: the grid's are interpolated over a cell (BodySdf.h). */
+export const OWN_LEG = 0.015;
+/** x of a rest-space point kept at least `least` on its own side of the mid-plane (side: 1, x > 0; −1; 0: either) below the crotch. */
+export const onOwnLeg = (x: number, y: number, side: number, crotchY: number, least: number) => (side === 0 || y > crotchY ? x : side * Math.max(side * x, least));
 
 /** Largest |M₁·q₀ − p| (m) for which the rest-space preimage is trusted. */
 export const POSE_TOLERANCE = 0.005;

@@ -80,6 +80,8 @@ export interface ClothParams {
   bendSweeps: number;
   /** Height of the floor under the feet (m, body frame): the top of the plinth. −Infinity: no floor. */
   floorY: number;
+  /** Height the legs part at (m), below which a leg of trousers stays on its own leg (posedBody.ts onOwnLeg); −∞: no legs. */
+  crotchY: number;
   /** Volume of the filling of a thing sewn shut, a cushion (m³; see STUFFING). 0: none. */
   stuffing: number;
   /** How hard the filling pushes back when squeezed (Pa per unit of compression), and its weight as it bears on the cloth (Pa per metre of depth): STUFFING. */
@@ -125,6 +127,7 @@ export const DEFAULT_CLOTH: ClothParams = {
   stretchSweeps: 4,
   bendSweeps: 1,
   floorY: -Infinity,
+  crotchY: -Infinity,
   stuffing: 0,
   stuffingStiffness: 600,
   stuffingWeight: 0,
@@ -261,7 +264,7 @@ export interface ClothModel {
   seamColors: ColorRanges;
   /** Simulated time from which the garment is all put together: its seams closed, its clasps fastened (s). */
   fastenedAt: number;
-  /** Bit 1: a vertex on a seam (it may cross the body while sewing); bit 2: on a piece worn round a limb (no impact: posedBody.ts). */
+  /** Bit 1: a vertex on a seam (it may cross the body while sewing); bit 2: on a piece worn round a limb (no impact); bit 3: round the left leg (x > 0), bit 4: the right one (posedBody.ts). */
   onSeam: Uint32Array;
   triangles: Uint32Array;
   /** Self-collisions (null: off). */
@@ -502,7 +505,12 @@ export function buildClothModel(mesh: GarmentMesh, initial: Float32Array, p: Clo
     seamStart[s] = p.sewLast > 0 && zones.includes("collar") ? LATE + apart : apart;
     onSeam[a] = onSeam[b] = 1;
   }
-  for (let i = 0; i < n; i++) if (isRoundLimb(mesh.zones[mesh.piece[i]])) onSeam[i] |= 2;
+  for (let i = 0; i < n; i++) {
+    const zone = mesh.zones[mesh.piece[i]];
+    if (isRoundLimb(zone)) onSeam[i] |= 2;
+    if (zone === "legFrontL" || zone === "legBackL") onSeam[i] |= 4;
+    if (zone === "legFrontR" || zone === "legBackR") onSeam[i] |= 8;
+  }
 
   const E = Uint32Array.from(edges), B = Uint32Array.from(bIdx);
   const maxEdge = rest.reduce((m, l) => Math.max(m, l), 0);

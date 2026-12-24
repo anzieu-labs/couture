@@ -168,11 +168,11 @@ export class GpuClothSolver {
 
     this.frameUniform = uniform(32);
     this.substepUniform = uniform(UNIFORM_SLOT * p.substeps);
-    const grid = uniform(32);
-    const g = new ArrayBuffer(32);
+    const grid = uniform(48);
+    const g = new ArrayBuffer(48);
     new Float32Array(g, 0, 4).set([sdf.min[0], sdf.min[1], sdf.min[2], sdf.h]);
     new Uint32Array(g, 16, 3).set([sdf.nx, sdf.ny, sdf.nz]);
-    new Float32Array(g, 28, 1)[0] = Math.max(p.floorY, -1e9); // the floor (−∞: none)
+    new Float32Array(g, 28, 2).set([Math.max(p.floorY, -1e9), Math.max(p.crotchY, -1e9)]); // the floor and the crotch (−∞: none)
     device.queue.writeBuffer(grid, 0, g);
 
     const colorRanges = [...m.edgeColors, ...m.bendColors, ...m.seamColors];

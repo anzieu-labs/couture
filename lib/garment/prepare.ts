@@ -232,6 +232,7 @@ export function prepareGarment(req: Pick<DressRequest, "mode" | "pattern" | "bod
     // A collar is sewn on its stand last, once the neckline has gone under it (model.ts LATE).
     ...(mesh.zones.includes("collar") && { sewTime: COLLAR_SEWING.time, sewLast: COLLAR_SEWING.last, settleTime: COLLAR_SEWING.settle }),
     floorY: torso.floorY,
+    crotchY: torso.crotchY,
   };
   // Sleeves are laid beside the trunk, crossing nothing: kept so from the start, or they go into it as they are sewn.
   if (mesh.zones.some((z) => z === "armL" || z === "armR")) params.selfDelay = -params.sewTime;

@@ -6,7 +6,7 @@
 
 import { BELT, CLASP, LATE, PLINTH } from "../model";
 import { COLLAR, TRUNK } from "../layers";
-import { IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "../posedBody";
+import { IMPACT_MARGIN, IMPACT_SPEED, OWN_LEG, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "../posedBody";
 import { LAYER, LAYER_FACING, LAYER_OVER, TRUNK_FACING, UNTANGLE_STEP, NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
 import { TETHER } from "../tether";
 
@@ -351,7 +351,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
  */
 const skinFieldWGSL = /* wgsl */ `
 // floor: height of the floor under the feet, the top of the plinth (model.ts PLINTH); very low: none.
-struct Grid { min: vec3f, h: f32, dims: vec3u, floor: f32 }
+struct Grid { min: vec3f, h: f32, dims: vec3u, floor: f32, crotch: f32 }
 /** 3×4 affine transform, one row per vector. */
 struct Affine { r0: vec4f, r1: vec4f, r2: vec4f }
 
@@ -512,6 +512,12 @@ fn toSegment2(p: vec3f, a: vec3f, b: vec3f) -> f32 {
   return dot(d, d);
 }
 
+// Below the crotch, a rest-space point kept on its own side of the mid-plane (posedBody.ts onOwnLeg).
+fn onOwnLeg(q: vec3f, side: f32, least: f32) -> vec3f {
+  if (side == 0.0 || q.y > grid.crotch) { return q; }
+  return vec3f(side * max(side * q.x, least), q.y, q.z);
+}
+
 // Taken back to its drape, the cloth goes through the feet (posedBody.ts FOOT_HEIGHT).
 fn letsBy(l: u32) -> bool {
   return substep.back > 0.0 && max(limbs[2u * l].y, limbs[2u * l + 1u].y) < grid.floor + ${FOOT_HEIGHT};
@@ -529,11 +535,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var q = p0;
   var a: Affine;
   var consistent = true;
+  // The leg a leg of trousers goes round (posedBody.ts).
+  let side = select(select(0.0, -1.0, (onSeam[i] & 8u) != 0u), 1.0, (onSeam[i] & 4u) != 0u);
   let posed = substep.posed != 0u;
   if (posed) {
     // Fixed point: weights at the previous rest position, then at the first estimate.
-    let q0 = applyInverse(blendAt(r), p0);
-    a = blendAt(q0);
+    let q0 = applyInverse(blendAt(onOwnLeg(r, side, ${OWN_LEG})), p0);
+    a = blendAt(onOwnLeg(q0, side, ${OWN_LEG}));
     q = applyInverse(a, p0);
     // a·q0 should land back on p (see posedBody.ts): else free space, no contact.
     let e = applyAffine(a, q0) - p0;
@@ -548,7 +556,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       if (letsBy(l) && toSegment2(q, capsule.xyz, limbs[2u * l + 1u].xyz) <= capsule.w * capsule.w) { through = true; }
     }
   }
-  let d = select(sampleSdf(q), 1e9, !consistent || free || through);
+  let own = onOwnLeg(q, side, 0.0);
+  let d = select(sampleSdf(own) + abs(own.x - q.x), 1e9, !consistent || free || through);
   // Impact: cloth moving fast relative to the skin of a limb (posedBody.ts) — 0: none, 1: full.
   // The skin offset then grows with that speed.
   let rel = distance(q, r);
@@ -584,6 +593,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     var deepest = offset;
     var hit = vec3f(0.0);
     var hitA: Affine;
+    var other = false;
     for (var l = 0u; l < arrayLength(&limbs) / 2u; l++) {
       if (letsBy(l)) { continue; }
       let capsule = limbs[2u * l];
@@ -603,10 +613,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       deepest = dl;
       hit = ql;
       hitA = al;
+      other = side * capsule.x < 0.0;
     }
     if (deepest < offset) {
       q = hit + sdfGradient(hit) * (offset - deepest);
       p = applyAffine(hitA, q);
+      // Pushed out by the other leg, the cloth is still followed on its own.
+      if (other) { q = applyInverse(a, p); }
     }
   }
   if (d < offset) {
@@ -624,7 +637,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       entry = r + path * lo;
       stick = select(impact, 0.0, substep.slides != 0u);
     }
-    let g = sdfGradient(q);
+    let g = sdfGradient(own);
     let push = offset - d;
     q += g * push;
     // Coulomb friction (Macklin et al. 2014), proportional to the contact push:

@@ -2,7 +2,7 @@ import { BONE_STRIDE } from "../avatar/skeleton";
 import { LIMB_STRIDE, type BodySdf } from "./bodySdf";
 import { GRAB, selfInterval, solveGrab, type GrabPatch } from "./grab";
 import { assembling, bandLimit, BELT, isWorn, pairGoal, PLINTH, stuffingLimit, stuffingPressure, substepState, sweepPlan, type ClothModel, type Sweep } from "./model";
-import { applyAffine, applyInverse, blendAt, IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "./posedBody";
+import { applyAffine, applyInverse, blendAt, onOwnLeg, OWN_LEG, IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "./posedBody";
 import { backSpring, bindTethers, recalls, TETHER, TETHER_STRIDE } from "./tether";
 import { SelfCollider, UNTANGLE_INTERVAL } from "./selfCollision";
 import { findTangles, labelLayers } from "./untangle";
@@ -448,11 +448,13 @@ export class CpuClothSolver {
       }
     for (let i = 0; i < pos.length; i += 3) {
       let consistent = true;
+      // The leg a leg of trousers goes round (posedBody.ts).
+      const side = onSeam[i / 3] & 4 ? 1 : onSeam[i / 3] & 8 ? -1 : 0;
       if (posed) {
         // Fixed point: weights at the previous rest position, then at the first estimate.
-        blendAt(sdf, this.bones!, r[i], r[i + 1], r[i + 2], M0);
+        blendAt(sdf, this.bones!, onOwnLeg(r[i], r[i + 1], side, p.crotchY, OWN_LEG), r[i + 1], r[i + 2], M0);
         applyInverse(M0, pos[i], pos[i + 1], pos[i + 2], q0);
-        blendAt(sdf, this.bones!, q0[0], q0[1], q0[2], M);
+        blendAt(sdf, this.bones!, onOwnLeg(q0[0], q0[1], side, p.crotchY, OWN_LEG), q0[1], q0[2], M);
         applyInverse(M, pos[i], pos[i + 1], pos[i + 2], q);
         // M·q₀ should land back on p (see posedBody.ts): else free space, no contact.
         const ex = M[0] * q0[0] + M[1] * q0[1] + M[2] * q0[2] + M[3] - pos[i];
@@ -470,7 +472,8 @@ export class CpuClothSolver {
       if (homing && posed)
         for (let l = 0; l < L.length; l += LIMB_STRIDE)
           if (isFoot(l) && toSegment2(qx, qy, qz, L, l, l + 4) <= L[l + 3] * L[l + 3]) through = true;
-      const d = !consistent || free || through ? Infinity : sdf.sample(qx, qy, qz);
+      const own = onOwnLeg(qx, qy, side, p.crotchY, 0);
+      const d = !consistent || free || through ? Infinity : sdf.sample(own, qy, qz) + Math.abs(own - qx);
       // Impact: cloth moving fast relative to the skin of a limb (posedBody.ts) — 0: none, 1: full.
       // The skin offset then grows with that speed.
       const rel = Math.sqrt((qx - r[i]) ** 2 + (qy - r[i + 1]) ** 2 + (qz - r[i + 2]) ** 2);
@@ -503,7 +506,8 @@ export class CpuClothSolver {
         // No contact where the vertex comes from: a limb swung far from its rest place may still
         // be going through it (posedBody.ts). The deepest one pushes it out.
         const B = this.limbBone, ML = this.limbBlend;
-        let deepest = offset, hx = 0, hy = 0, hz = 0;
+        if (side) M0.set(M); // M is worked on below
+        let deepest = offset, hx = 0, hy = 0, hz = 0, other = false;
         for (let l = 0; l < L.length; l += LIMB_STRIDE) {
           if (homing && isFoot(l)) continue;
           const e = (6 * l) / LIMB_STRIDE;
@@ -521,6 +525,7 @@ export class CpuClothSolver {
           if (ex * ex + ey * ey + ez * ez >= POSE_TOLERANCE * POSE_TOLERANCE) continue;
           deepest = dl;
           hx = q0[0]; hy = q0[1]; hz = q0[2];
+          other = side * L[l] < 0;
           ML.set(M);
         }
         if (deepest < offset) {
@@ -529,6 +534,11 @@ export class CpuClothSolver {
           // From now on the vertex is followed on the limb (its rest-space position there).
           qx = hx + grad[0] * push; qy = hy + grad[1] * push; qz = hz + grad[2] * push;
           applyAffine(ML, qx, qy, qz, pos, i);
+          if (other) {
+            // Pushed out by the other leg, the cloth is still followed on its own.
+            applyInverse(M0, pos[i], pos[i + 1], pos[i + 2], q0);
+            qx = q0[0]; qy = q0[1]; qz = q0[2];
+          }
         }
       }
       if (d < offset) {
@@ -546,7 +556,7 @@ export class CpuClothSolver {
           ex = r[i] + ux * lo; ey = r[i + 1] + uy * lo; ez = r[i + 2] + uz * lo;
           stick = slides ? 0 : impact;
         }
-        sdf.gradient(qx, qy, qz, grad);
+        sdf.gradient(own, qy, qz, grad);
         const push = offset - d;
         qx += grad[0] * push; qy += grad[1] * push; qz += grad[2] * push;
         // Coulomb friction (Macklin et al. 2014), proportional to the contact push:
