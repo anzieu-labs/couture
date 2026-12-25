@@ -2,7 +2,7 @@ import { BONE_STRIDE } from "../avatar/skeleton";
 import { LIMB_STRIDE, type BodySdf } from "./bodySdf";
 import { GRAB, selfInterval, solveGrab, type GrabPatch } from "./grab";
 import { assembling, bandLimit, BELT, isWorn, pairGoal, PLINTH, stuffingLimit, stuffingPressure, substepState, sweepPlan, type ClothModel, type Sweep } from "./model";
-import { applyAffine, applyInverse, blendAt, onOwnLeg, OWN_LEG, IMPACT_MARGIN, IMPACT_SPEED, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "./posedBody";
+import { applyAffine, applyInverse, blendAt, onOwnLeg, OWN_LEG, IMPACT_MARGIN, IMPACT_SPEED, PELVIS, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "./posedBody";
 import { backSpring, bindTethers, recalls, TETHER, TETHER_STRIDE } from "./tether";
 import { SelfCollider, UNTANGLE_INTERVAL } from "./selfCollision";
 import { findTangles, labelLayers } from "./untangle";
@@ -480,7 +480,7 @@ export class CpuClothSolver {
       let impact = 0;
       if (posed && !(onSeam[i / 3] & 2) && rel > IMPACT_SPEED.from * h) {
         for (let l = 0; l < L.length; l += LIMB_STRIDE) {
-          if (toSegment2(qx, qy, qz, L, l, l + 4) > L[l + 3] * L[l + 3]) continue;
+          if (L[l + 3] < 0 || toSegment2(qx, qy, qz, L, l, l + 4) > L[l + 3] * L[l + 3]) continue;
           const k = Math.min(1, (rel / h - IMPACT_SPEED.from) / (IMPACT_SPEED.to - IMPACT_SPEED.from));
           impact = k * k * (3 - 2 * k);
           break;
@@ -510,11 +510,21 @@ export class CpuClothSolver {
         let deepest = offset, hx = 0, hy = 0, hz = 0, other = false;
         for (let l = 0; l < L.length; l += LIMB_STRIDE) {
           if (homing && isFoot(l)) continue;
+          // The pelvis: for the legs of trousers only (posedBody.ts, Seated).
+          const pelvis = L[l + 3] < 0;
+          if (pelvis && !side) continue;
           const e = (6 * l) / LIMB_STRIDE;
           if (toSegment2(pos[i], pos[i + 1], pos[i + 2], LE, e, e + 3) > L[l + 3] * L[l + 3]) continue;
           const o = L[l + 7] * BONE_STRIDE;
           for (let e = 0; e < BONE_STRIDE; e++) B[e] = this.bones![o + e];
           applyInverse(B, pos[i], pos[i + 1], pos[i + 2], q0);
+          if (pelvis) {
+            // Its skin is blended with the thighs': the iteration, from the bone's own preimage.
+            for (let n = 0; n < PELVIS.steps; n++) {
+              blendAt(sdf, this.bones!, q0[0], q0[1], q0[2], M);
+              applyInverse(M, pos[i], pos[i + 1], pos[i + 2], q0);
+            }
+          }
           if (consistent && (q0[0] - q[0]) ** 2 + (q0[1] - q[1]) ** 2 + (q0[2] - q[2]) ** 2 < SAME_PLACE * SAME_PLACE) continue;
           const dl = sdf.sample(q0[0], q0[1], q0[2]);
           if (dl >= deepest) continue;
@@ -522,10 +532,11 @@ export class CpuClothSolver {
           const ex = M[0] * q0[0] + M[1] * q0[1] + M[2] * q0[2] + M[3] - pos[i];
           const ey = M[4] * q0[0] + M[5] * q0[1] + M[6] * q0[2] + M[7] - pos[i + 1];
           const ez = M[8] * q0[0] + M[9] * q0[1] + M[10] * q0[2] + M[11] - pos[i + 2];
-          if (ex * ex + ey * ey + ez * ez >= POSE_TOLERANCE * POSE_TOLERANCE) continue;
+          const tolerance = pelvis ? PELVIS.tolerance : POSE_TOLERANCE;
+          if (ex * ex + ey * ey + ez * ez >= tolerance * tolerance) continue;
           deepest = dl;
           hx = q0[0]; hy = q0[1]; hz = q0[2];
-          other = side * L[l] < 0;
+          other = !pelvis && side * L[l] < 0;
           ML.set(M);
         }
         if (deepest < offset) {

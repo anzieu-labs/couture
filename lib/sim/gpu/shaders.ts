@@ -6,7 +6,7 @@
 
 import { BELT, CLASP, LATE, PLINTH } from "../model";
 import { COLLAR, TRUNK } from "../layers";
-import { IMPACT_MARGIN, IMPACT_SPEED, OWN_LEG, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "../posedBody";
+import { IMPACT_MARGIN, IMPACT_SPEED, OWN_LEG, PELVIS, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "../posedBody";
 import { LAYER, LAYER_FACING, LAYER_OVER, TRUNK_FACING, UNTANGLE_STEP, NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
 import { TETHER } from "../tether";
 
@@ -565,7 +565,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (posed && (onSeam[i] & 2u) == 0u && rel > ${IMPACT_SPEED.from.toFixed(2)} * frame.h) {
     for (var l = 0u; l < arrayLength(&limbs) / 2u; l++) {
       let capsule = limbs[2u * l];
-      if (toSegment2(q, capsule.xyz, limbs[2u * l + 1u].xyz) <= capsule.w * capsule.w) {
+      if (capsule.w > 0.0 && toSegment2(q, capsule.xyz, limbs[2u * l + 1u].xyz) <= capsule.w * capsule.w) {
         impact = smoothstep(${IMPACT_SPEED.from.toFixed(2)}, ${IMPACT_SPEED.to.toFixed(2)}, rel / frame.h);
         break;
       }
@@ -598,22 +598,29 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       if (letsBy(l)) { continue; }
       let capsule = limbs[2u * l];
       let tip = limbs[2u * l + 1u];
+      // The pelvis: for the legs of trousers only (posedBody.ts, Seated).
+      let pelvis = capsule.w < 0.0;
+      if (pelvis && side == 0.0) { continue; }
       let bi = substep.bones + 3u * u32(tip.w);
       let bone = Affine(bones[bi], bones[bi + 1u], bones[bi + 2u]);
       // The capsule as posed (the limb's bone is rigid): a cheap first test.
       if (toSegment2(p0, applyAffine(bone, capsule.xyz), applyAffine(bone, tip.xyz)) > capsule.w * capsule.w) { continue; }
-      let ql = applyInverse(bone, p0);
+      var ql = applyInverse(bone, p0);
+      // Its skin is blended with the thighs': the iteration, from the bone's own preimage.
+      if (pelvis) {
+        for (var n = 0; n < ${PELVIS.steps}; n++) { ql = applyInverse(blendAt(ql), p0); }
+      }
       // Where the vertex already lies: its own preimage knows better (posedBody.ts SAME_PLACE).
       if (consistent && distance(ql, q) < ${SAME_PLACE}) { continue; }
       let dl = sampleSdf(ql);
       if (dl >= deepest) { continue; }
       let al = blendAt(ql);
       let el = applyAffine(al, ql) - p0;
-      if (dot(el, el) >= ${POSE_TOLERANCE * POSE_TOLERANCE}) { continue; }
+      if (dot(el, el) >= select(${POSE_TOLERANCE * POSE_TOLERANCE}, ${PELVIS.tolerance * PELVIS.tolerance}, pelvis)) { continue; }
       deepest = dl;
       hit = ql;
       hitA = al;
-      other = side * capsule.x < 0.0;
+      other = !pelvis && side * capsule.x < 0.0;
     }
     if (deepest < offset) {
       q = hit + sdfGradient(hit) * (offset - deepest);

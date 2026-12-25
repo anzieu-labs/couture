@@ -66,10 +66,19 @@ const LARGEST_TRIANGLE = 1.75;
 /** Hands' collision offset (m): about a finger's thickness, fills the gaps between fingers. */
 const HAND_INFLATE = 0.012;
 /**
+ * Collision offset of the knees and the top of the shins (m): bent hard by a run, they are sharper
+ * than on the standing body the field is made of, and went about 1 mm through trousers, between
+ * the vertices of the cloth. Heights are counted down from the knee, in lengths of the shin: full
+ * within `full` of `below`, faded out `fade` further. Not at the back, where the knee folds.
+ */
+const KNEE = { offset: 0.006, below: 0.13, full: 0.1, fade: 0.25 };
+/**
  * Limbs that swing far from where they are in the standing pose (a runner's forearms and heels):
  * tested on their own against the cloth, see lib/sim/posedBody.ts.
  */
 const LIMBS = ["lowerarm01.L", "lowerarm01.R", "wrist.L", "wrist.R", "lowerleg01.L", "lowerleg01.R", "foot.L", "foot.R"];
+/** The bone of the pelvis, which the legs of trousers are tested against (lib/sim/posedBody.ts, Seated). */
+const PELVIS = "spine05";
 /**
  * How long the sewing of a garment with a collar takes (s), and the share of it kept for the collar,
  * sewn last. The body waits `settle` s more before it moves: until the cloth has come down and the
@@ -197,6 +206,26 @@ function prepareOnDog(req: Pick<DressRequest, "mode" | "pattern" | "cloth" | "do
   return { mesh, initial, sdf, params, model: buildClothModel(mesh, initial, params) };
 }
 
+/** Inflation of each vertex of the standing body at the knees (KNEE). */
+function kneeInflation(body: DressRequest["body"], stand: { positions: Float32Array; normals: Float32Array }): Float32Array {
+  const { index, weight } = body.skin, out = new Float32Array(stand.positions.length / 3);
+  for (const s of ["L", "R"]) {
+    const knee = body.joints[`lowerleg01.${s}`], ankle = body.joints[`foot.${s}`];
+    const bones = ["upperleg01", "lowerleg01"].map((l) => body.rig.labels.indexOf(`${l}.${s}`));
+    if (!knee || !ankle) continue;
+    const shin = Math.hypot(ankle[0] - knee[0], ankle[1] - knee[1], ankle[2] - knee[2]);
+    for (let v = 0; v < out.length; v++) {
+      const down = (knee[1] - stand.positions[3 * v + 1]) / shin;
+      const t = Math.max(0, Math.abs(down - KNEE.below) - KNEE.full) / KNEE.fade;
+      if (t >= 1) continue;
+      let leg = 0;
+      for (let k = 0; k < 4; k++) if (bones.includes(index[4 * v + k])) leg += weight[4 * v + k] / 255;
+      out[v] += KNEE.offset * leg * (1 - t * t) ** 2 * Math.min(1, Math.max(0, 1 + 2 * stand.normals[3 * v + 2]));
+    }
+  }
+  return out;
+}
+
 export function prepareGarment(req: Pick<DressRequest, "mode" | "pattern" | "body" | "torso" | "cloth" | "dog">): PreparedGarment {
   const { mode, pattern, body, torso } = req;
   const spacing = SPACING[mode] * (pattern.sim?.spacingScale ?? 1);
@@ -212,7 +241,8 @@ export function prepareGarment(req: Pick<DressRequest, "mode" | "pattern" | "bod
   // Hands as mittens: fingers are thinner than a cloth triangle (see BodySdf).
   const hands = ["wrist.L", "wrist.R"].map((l) => body.rig.labels.indexOf(l)).filter((i) => i >= 0);
   const limbs = LIMBS.map((l) => body.rig.labels.indexOf(l)).filter((i) => i >= 0);
-  const sdf = new BodySdf(stand.positions, stand.normals, min, max, h, 0.05, body.skin, { joints: hands, offset: HAND_INFLATE }, limbs, body.indices, (LARGEST_TRIANGLE * spacing) / 100);
+  const pelvis = body.rig.labels.indexOf(PELVIS);
+  const sdf = new BodySdf(stand.positions, stand.normals, min, max, h, 0.05, body.skin, { joints: hands, offset: HAND_INFLATE, skin: kneeInflation(body, stand) }, limbs, body.indices, (LARGEST_TRIANGLE * spacing) / 100, pelvis);
   sdf.trunk = skeleton.trunk();
   seatGarment(mesh, initial, torso, sdf);
   orientOutward(mesh, initial, sdf);

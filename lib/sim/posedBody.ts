@@ -78,6 +78,12 @@ import type { BodySdf } from "./bodySdf";
  * the body ends at the mid-plane for it, and the other leg's shin and foot push it out (a toe
  * went through the hem) without its being followed on them from then on.
  *
+ * Seated: with the thighs raised, the pelvis fills the space that is free between them when the
+ * body stands. The cloth of the crotch followed the thighs there, 15 mm off any skin as far as the
+ * iteration knew, and the pelvis came out between the two legs. So a leg of trousers is also
+ * brought back by the bone of the pelvis, like a limb above; as its skin is blended with the
+ * thighs' nearly everywhere there, a few steps of the iteration follow (PELVIS).
+ *
  * Same formulas as the contact kernels of the GPU solver (lib/sim/gpu/shaders.ts).
  */
 
@@ -88,6 +94,13 @@ export const onOwnLeg = (x: number, y: number, side: number, crotchY: number, le
 
 /** Largest |M₁·q₀ − p| (m) for which the rest-space preimage is trusted. */
 export const POSE_TOLERANCE = 0.005;
+/**
+ * The pelvis against a leg of trousers (Seated, above): steps of the iteration from its bone's own
+ * preimage, and the POSE_TOLERANCE (m) they are trusted at. The weights change so fast from the
+ * pelvis to the thighs that one step at 5 mm missed a third to half of the cloth 3 to 12 mm under
+ * the skin of the crotch; these miss a tenth of it on a man, a quarter on a woman.
+ */
+export const PELVIS = { steps: 2, tolerance: 0.01 };
 /**
  * A limb's rigid preimage this near (m) the one the vertex is followed at is the same place on
  * the body, which the followed one knows better: see Limbs above.

@@ -37,6 +37,8 @@ import type { SkinWeights } from "../avatar/anny";
 export interface Inflation {
   joints: number[];
   offset: number;
+  /** What each body vertex is inflated by besides (m): the knees (garment/prepare.ts KNEE). */
+  skin?: Float32Array;
 }
 /** Regular grid of signed distances (x fastest), as uploaded to the GPU. */
 export interface SdfGrid {
@@ -54,7 +56,7 @@ export interface SdfGrid {
   /**
    * Limbs tested on their own (lib/sim/posedBody.ts), 8 floats each: a capsule around the
    * limb's skin in the field's pose — one end of its axis and its radius, then the other end
-   * and the limb's bone index.
+   * and the limb's bone index. The pelvis comes last, its radius negative.
    */
   readonly limbs: Float32Array;
 }
@@ -100,6 +102,8 @@ export class BodySdf implements SdfGrid {
     triangles?: ArrayLike<number>,
     /** Size of the cloth's largest triangles (m): the body's sharp parts are inflated for them (0: not). */
     chord = 0,
+    /** Bone of the pelvis, tested after them for the legs of trousers only (−1: none). */
+    pelvis = -1,
   ) {
     const nx = (this.nx = Math.ceil((max[0] - min[0]) / h) + 1);
     const ny = (this.ny = Math.ceil((max[1] - min[1]) / h) + 1);
@@ -194,6 +198,8 @@ export class BodySdf implements SdfGrid {
         for (let k = 0; k < 4; k++) if (inflate.joints.includes(skin.index[4 * v + k])) share[v] += skin.weight[4 * v + k] / 255;
       for (let c = 0; c < n; c++) if (nearest[c] >= 0 && share[nearest[c]] > 0) sdf[c] -= inflate.offset * share[nearest[c]];
     }
+    const more = inflate?.skin;
+    if (more && nearest) for (let c = 0; c < n; c++) if (nearest[c] >= 0) sdf[c] -= more[nearest[c]];
 
     if (skin && nearest) this.skin = skinGrid(nearest, skin, nx, ny, nz);
 
@@ -202,9 +208,10 @@ export class BodySdf implements SdfGrid {
     // not a sphere: a forearm's sphere is 21 cm in radius, and with the arms along the body it
     // takes in the hip and the thigh — whose cloth then got the treatment meant for the cloth
     // a swinging forearm hits (posedBody.ts: pushed 3 cm off the skin, a skirt stretched by 180 %).
-    this.limbs = new Float32Array(LIMB_STRIDE * (skin ? limbs.length : 0));
+    const tested = pelvis < 0 ? limbs : [...limbs, pelvis];
+    this.limbs = new Float32Array(LIMB_STRIDE * (skin ? tested.length : 0));
     if (skin)
-      limbs.forEach((bone, l) => {
+      tested.forEach((bone, l) => {
         const own: number[] = [];
         for (let v = 0; v < positions.length / 3; v++)
           for (let k = 0; k < 4; k++) if (skin.index[4 * v + k] === bone && skin.weight[4 * v + k] >= 128) own.push(v);
@@ -234,7 +241,7 @@ export class BodySdf implements SdfGrid {
           hi = Math.max(hi, t);
           radius = Math.max(radius, Math.sqrt(Math.max(0, d[0] * d[0] + d[1] * d[1] + d[2] * d[2] - t * t)));
         }
-        this.limbs.set([c[0] + u[0] * lo, c[1] + u[1] * lo, c[2] + u[2] * lo, radius + 0.03, c[0] + u[0] * hi, c[1] + u[1] * hi, c[2] + u[2] * hi], LIMB_STRIDE * l);
+        this.limbs.set([c[0] + u[0] * lo, c[1] + u[1] * lo, c[2] + u[2] * lo, bone === pelvis ? -radius - 0.03 : radius + 0.03, c[0] + u[0] * hi, c[1] + u[1] * hi, c[2] + u[2] * hi], LIMB_STRIDE * l);
       });
   }
 
