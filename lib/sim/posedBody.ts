@@ -84,6 +84,13 @@ import type { BodySdf } from "./bodySdf";
  * brought back by the bone of the pelvis, like a limb above; as its skin is blended with the
  * thighs' nearly everywhere there, a few steps of the iteration follow (PELVIS).
  *
+ * Sharp bends: squatting, the skin of the buttocks and of the knees turns so much over so short a
+ * way that the iteration swings from one side of the answer to the other: the cloth was let through,
+ * and followed from the last wrong place it had been given — the front of a knee, behind it. A leg
+ * of trousers is always near its own skin, so there the iteration goes on, eased (BEND), and a vertex
+ * it still fails for is carried by the skin where it was last known: the cloth pinched behind a
+ * bent knee, let go, went through it, and the calf was outside the trousers once the body stood up.
+ *
  * Same formulas as the contact kernels of the GPU solver (lib/sim/gpu/shaders.ts).
  */
 
@@ -94,6 +101,13 @@ export const onOwnLeg = (x: number, y: number, side: number, crotchY: number, le
 
 /** Largest |M₁·q₀ − p| (m) for which the rest-space preimage is trusted. */
 export const POSE_TOLERANCE = 0.005;
+/**
+ * Sharp bends: see above. Steps of the iteration a vertex of a leg of trousers gets when the usual
+ * one fails, the share of each it takes, and how much of the way back to its place on the skin a
+ * vertex it still fails for is taken at each substep — all of it up to `near` (m) from the skin, none
+ * from twice that: a wide leg hangs, and was crumpled. The pelvis pushes such a vertex out all the same.
+ */
+export const BEND = { steps: 6, share: 0.5, hold: 0.2, near: 0.015 };
 /**
  * The pelvis against a leg of trousers (Seated, above): steps of the iteration from its bone's own
  * preimage, and the POSE_TOLERANCE (m) they are trusted at. The weights change so fast from the

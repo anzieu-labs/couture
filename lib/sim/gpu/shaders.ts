@@ -6,7 +6,7 @@
 
 import { BELT, CLASP, LATE, PLINTH } from "../model";
 import { COLLAR, TRUNK } from "../layers";
-import { IMPACT_MARGIN, IMPACT_SPEED, OWN_LEG, PELVIS, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "../posedBody";
+import { BEND, IMPACT_MARGIN, IMPACT_SPEED, OWN_LEG, PELVIS, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "../posedBody";
 import { LAYER, LAYER_FACING, LAYER_OVER, TRUNK_FACING, UNTANGLE_STEP, NEAR_MARGIN, SELF_CELLS_PER_AXIS, SELF_EE_LIST, SELF_LIST_BARY, SELF_LIST_EDGE_BARY, SELF_LIST_SCAN, SELF_VT_LIST } from "../selfCollision";
 import { TETHER } from "../tether";
 
@@ -532,9 +532,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (i >= arrayLength(&onSeam)) { return; }
   let r = getR(i);
   let p0 = getP(i);
+  var p = p0;
   var q = p0;
   var a: Affine;
   var consistent = true;
+  var held = false;
   // The leg a leg of trousers goes round (posedBody.ts).
   let side = select(select(0.0, -1.0, (onSeam[i] & 8u) != 0u), 1.0, (onSeam[i] & 4u) != 0u);
   let posed = substep.posed != 0u;
@@ -546,6 +548,23 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     // a·q0 should land back on p (see posedBody.ts): else free space, no contact.
     let e = applyAffine(a, q0) - p0;
     consistent = dot(e, e) < ${POSE_TOLERANCE * POSE_TOLERANCE};
+    if (!consistent && side != 0.0) {
+      // A sharp bend (posedBody.ts): the iteration again, eased.
+      var start = r;
+      for (var n = 0; n <= ${BEND.steps} && !consistent; n++) {
+        a = blendAt(onOwnLeg(start, side, ${OWN_LEG}));
+        q = applyInverse(a, p0);
+        let off = applyAffine(a, start) - p0;
+        consistent = dot(off, off) < ${POSE_TOLERANCE * POSE_TOLERANCE};
+        start += (q - start) * ${BEND.share};
+      }
+      if (!consistent) {
+        held = true;
+        q = r;
+        a = blendAt(onOwnLeg(r, side, ${OWN_LEG}));
+        p = mix(p0, applyAffine(a, r), ${BEND.hold} * clamp(2.0 - sampleSdf(r) / ${BEND.near}, 0.0, 1.0));
+      }
+    }
   }
   // Seam vertices may cross the body while the seams are being closed.
   let free = substep.seamsFree != 0u && (onSeam[i] & 1u) != 0u;
@@ -585,7 +604,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let held = max(frame.offset, min(margin, before));
     offset = mix(held, margin, smoothstep(${IMPACT_SPEED.from.toFixed(2)}, ${IMPACT_SPEED.to.toFixed(2)}, skin));
   }
-  var p = p0;
   if (posed && !free && d >= offset) {
     // No contact where the vertex comes from: a limb swung far from its rest place may still be
     // going through it (posedBody.ts). The deepest one pushes it out, and the vertex is followed
@@ -600,7 +618,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let tip = limbs[2u * l + 1u];
       // The pelvis: for the legs of trousers only (posedBody.ts, Seated).
       let pelvis = capsule.w < 0.0;
-      if (pelvis && side == 0.0) { continue; }
+      if (select(held, side == 0.0, pelvis)) { continue; }
       let bi = substep.bones + 3u * u32(tip.w);
       let bone = Affine(bones[bi], bones[bi + 1u], bones[bi + 2u]);
       // The capsule as posed (the limb's bone is rigid): a cheap first test.

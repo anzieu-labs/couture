@@ -2,7 +2,7 @@ import { BONE_STRIDE } from "../avatar/skeleton";
 import { LIMB_STRIDE, type BodySdf } from "./bodySdf";
 import { GRAB, selfInterval, solveGrab, type GrabPatch } from "./grab";
 import { assembling, bandLimit, BELT, isWorn, pairGoal, PLINTH, stuffingLimit, stuffingPressure, substepState, sweepPlan, type ClothModel, type Sweep } from "./model";
-import { applyAffine, applyInverse, blendAt, onOwnLeg, OWN_LEG, IMPACT_MARGIN, IMPACT_SPEED, PELVIS, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "./posedBody";
+import { applyAffine, applyInverse, BEND, blendAt, onOwnLeg, OWN_LEG, IMPACT_MARGIN, IMPACT_SPEED, PELVIS, POSE_TOLERANCE, FOOT_HEIGHT, SAME_PLACE } from "./posedBody";
 import { backSpring, bindTethers, recalls, TETHER, TETHER_STRIDE } from "./tether";
 import { SelfCollider, UNTANGLE_INTERVAL } from "./selfCollision";
 import { findTangles, labelLayers } from "./untangle";
@@ -45,6 +45,8 @@ export class CpuClothSolver {
   /** Scratch: a limb's bone transform, and the blended transform of the deepest limb contact. */
   private readonly limbBone = new Float64Array(12);
   private readonly limbBlend = new Float64Array(12);
+  /** Scratch: a rest-space point posed again. */
+  private readonly back = new Float64Array(3);
   /** Scratch: the two ends of each limb's capsule as posed (6 per limb). */
   private readonly limbEnds: Float64Array;
   private readonly q = new Float64Array(3);
@@ -447,7 +449,7 @@ export class CpuClothSolver {
             LE[e + 3 * end + a] = b[o + 4 * a] * L[l + 4 * end] + b[o + 4 * a + 1] * L[l + 4 * end + 1] + b[o + 4 * a + 2] * L[l + 4 * end + 2] + b[o + 4 * a + 3];
       }
     for (let i = 0; i < pos.length; i += 3) {
-      let consistent = true;
+      let consistent = true, held = false;
       // The leg a leg of trousers goes round (posedBody.ts).
       const side = onSeam[i / 3] & 4 ? 1 : onSeam[i / 3] & 8 ? -1 : 0;
       if (posed) {
@@ -461,6 +463,27 @@ export class CpuClothSolver {
         const ey = M[4] * q0[0] + M[5] * q0[1] + M[6] * q0[2] + M[7] - pos[i + 1];
         const ez = M[8] * q0[0] + M[9] * q0[1] + M[10] * q0[2] + M[11] - pos[i + 2];
         consistent = ex * ex + ey * ey + ez * ez < POSE_TOLERANCE * POSE_TOLERANCE;
+        if (!consistent && side) {
+          // A sharp bend (posedBody.ts): the iteration again, eased.
+          q0[0] = r[i]; q0[1] = r[i + 1]; q0[2] = r[i + 2];
+          for (let n = 0; n <= BEND.steps && !consistent; n++) {
+            blendAt(sdf, this.bones!, onOwnLeg(q0[0], q0[1], side, p.crotchY, OWN_LEG), q0[1], q0[2], M);
+            applyInverse(M, pos[i], pos[i + 1], pos[i + 2], q);
+            applyAffine(M, q0[0], q0[1], q0[2], this.back);
+            const { back } = this;
+            consistent = (back[0] - pos[i]) ** 2 + (back[1] - pos[i + 1]) ** 2 + (back[2] - pos[i + 2]) ** 2 < POSE_TOLERANCE * POSE_TOLERANCE;
+            for (let a = 0; a < 3; a++) q0[a] += (q[a] - q0[a]) * BEND.share;
+          }
+          if (!consistent) {
+            held = true;
+            q[0] = r[i]; q[1] = r[i + 1]; q[2] = r[i + 2];
+            blendAt(sdf, this.bones!, onOwnLeg(q[0], q[1], side, p.crotchY, OWN_LEG), q[1], q[2], M);
+            const { back } = this;
+            applyAffine(M, q[0], q[1], q[2], back);
+            const hold = BEND.hold * Math.min(1, Math.max(0, 2 - sdf.sample(q[0], q[1], q[2]) / BEND.near));
+            for (let a = 0; a < 3; a++) pos[i + a] += (back[a] - pos[i + a]) * hold;
+          }
+        }
       } else {
         q[0] = pos[i]; q[1] = pos[i + 1]; q[2] = pos[i + 2];
       }
@@ -512,7 +535,7 @@ export class CpuClothSolver {
           if (homing && isFoot(l)) continue;
           // The pelvis: for the legs of trousers only (posedBody.ts, Seated).
           const pelvis = L[l + 3] < 0;
-          if (pelvis && !side) continue;
+          if (pelvis ? !side : held) continue;
           const e = (6 * l) / LIMB_STRIDE;
           if (toSegment2(pos[i], pos[i + 1], pos[i + 2], LE, e, e + 3) > L[l + 3] * L[l + 3]) continue;
           const o = L[l + 7] * BONE_STRIDE;
